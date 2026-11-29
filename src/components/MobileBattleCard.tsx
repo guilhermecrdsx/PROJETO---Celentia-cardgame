@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { Eye, Lock, Sparkles, Swords, Shield, Flame } from 'lucide-react';
 import { CardInstance } from '../types/game';
 import {
-  TIER_CONFIG,
   ELEMENT_CONFIG,
   getCardArtCandidates,
   advanceCardArtFallback,
@@ -12,6 +11,7 @@ import { getCardConditionItems } from '../utils/conditionEffectsConfig';
 import { calculateCardCombatResistance, getEffectivePower } from '../logic/combat';
 import { getForgedPalette } from '../utils/cardForgeTheme';
 import { CardFiligreeCorners } from './CardFiligreeSVG';
+import { getSkillManaCost } from '../logic/manaSystem';
 
 interface MobileBattleCardProps {
   card: CardInstance;
@@ -24,9 +24,12 @@ interface MobileBattleCardProps {
   isAssignedDefender?: boolean;
   assignedToAttackerName?: string;
   hasAliancaAngiris?: boolean;
+  isMiltonTelluricBuffed?: boolean;
   hasOVazioActive?: boolean;
   hasZykExtraAttack?: boolean;
   actionLabel?: string;
+  manaMode?: boolean;
+  canAffordMana?: boolean;
   onClick?: () => void;
   onInspect?: (e: React.MouseEvent) => void;
 }
@@ -34,6 +37,7 @@ interface MobileBattleCardProps {
 const SHORT_LOCK_REASON = (reason?: string, tier?: number): string => {
   if (!reason) return 'Bloq.';
   const lower = reason.toLowerCase();
+  if (lower.includes('fractal') || lower.includes('mana')) return 'Mana🔒';
   if (lower.includes('rodada') || lower.includes('tier')) return `T${tier ?? '?'}🔒`;
   if (lower.includes('limite') || lower.includes('invoca')) return 'Max';
   if (lower.includes('turno') || lower.includes('aguarde')) return 'Vez';
@@ -56,9 +60,12 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
   isAssignedDefender = false,
   assignedToAttackerName,
   hasAliancaAngiris = false,
+  isMiltonTelluricBuffed = false,
   hasOVazioActive = false,
   hasZykExtraAttack = false,
   actionLabel,
+  manaMode = false,
+  canAffordMana,
   onClick,
   onInspect,
 }) => {
@@ -66,7 +73,7 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
 
   useEffect(() => {
     setImageError(false);
-  }, [card.instanceId, card.templateId, card.level, card.isRevealedFaleziel, card.name]);
+  }, [card.instanceId, card.templateId, card.level, card.isRevealedFaleziel, card.isRedeemedAtlaziel, card.name]);
 
   const elementCfg = ELEMENT_CONFIG[card.element] || ELEMENT_CONFIG.Neutro;
   const isSkill = card.type === 'skill';
@@ -80,10 +87,15 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
   const artCandidates = getCardArtCandidates(card.templateId, {
     isLvl2: card.level === 2,
     isRevealedFaleziel: card.isRevealedFaleziel,
+    isRedeemedAtlaziel: card.isRedeemedAtlaziel,
     isPack: card.isPack,
     name: card.name,
   });
-  const thematicFallback = getThematicCardArt(card.templateId, card.element, isSkill);
+  const thematicFallback = getThematicCardArt(
+    card.isRevealedFaleziel ? 'm_faleziel' : card.isRedeemedAtlaziel ? 'm_atlaziel_redimido' : card.templateId,
+    card.element,
+    isSkill
+  );
   const currentArtUrl = artCandidates[0] || '';
 
   const conditionItems = isSkill ? [] : getCardConditionItems(card);
@@ -205,9 +217,9 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
             </span>
             <span
               className="w-3.5 h-3.5 rounded bg-black/80 border border-white/20 flex items-center justify-center text-[8px] leading-none shrink-0"
-              title={card.element}
+              title={isSkill ? speedMeta.label : card.element}
             >
-              {elementCfg.icon}
+              {isSkill ? (card.speed === 'lenta' ? '⏳' : '🌪️') : elementCfg.icon}
             </span>
             {!isSkill && card.level === 2 && (
               <span
@@ -319,15 +331,43 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
             </span>
           </div>
 
-          {isSkill ? (
-            <div className="w-full flex items-center justify-center gap-0.5">
-              <span
-                className={`px-1.5 py-[1px] rounded border text-[7px] sm:text-[8px] font-mono font-black leading-none flex items-center gap-0.5 ${speedMeta.cls}`}
+          {isSkill ? (() => {
+            const skillCost = getSkillManaCost(card);
+            return (
+              <div
+                className="w-full flex items-center justify-center gap-0.5"
+                title={`Custo: ${skillCost} ${skillCost === 1 ? 'Fractal' : 'Fractais'} de Mana · ${speedMeta.label}`}
               >
-                {speedMeta.label}
-              </span>
-            </div>
-          ) : (
+                <div
+                  className={`px-2 py-[2px] rounded border leading-none flex flex-col items-center justify-center gap-[1.5px] ${
+                    canAffordMana === false
+                      ? 'bg-rose-950/90 text-rose-200 border-rose-400/80'
+                      : 'bg-sky-950/90 text-cyan-100 border-cyan-400/75 shadow-[0_0_6px_rgba(56,189,248,0.35)]'
+                  }`}
+                >
+                  <span
+                    className={`text-[5.5px] font-sans font-bold uppercase tracking-wider leading-none ${
+                      canAffordMana === false ? 'text-rose-300/90' : 'text-sky-300/90'
+                    }`}
+                  >
+                    Custo
+                  </span>
+                  <span className="text-[7.5px] sm:text-[8.5px] font-mono font-black tabular-nums leading-none flex items-center gap-1">
+                    <svg viewBox="0 0 24 22" width={9} height={9} aria-hidden="true" className="shrink-0">
+                      <polygon
+                        points="12,1.5 22.5,20 1.5,20"
+                        fill={canAffordMana === false ? '#4c0519' : '#0c2d4d'}
+                        stroke={canAffordMana === false ? '#fb7185' : '#38bdf8'}
+                        strokeWidth="2.4"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                    <span>{skillCost} MANA</span>
+                  </span>
+                </div>
+              </div>
+            );
+          })() : (
             <div
               className="w-full grid grid-cols-4 gap-[2px] rounded-md px-[2px] py-[2px] font-mono tabular-nums border"
               style={{
@@ -354,11 +394,29 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
               </div>
 
               {/* ATK */}
-              <div className="flex flex-col items-center leading-none" title="Ataque">
+              <div
+                className={`relative flex flex-col items-center leading-none rounded ${
+                  isMiltonTelluricBuffed ? 'milton-atk-buff-well bg-lime-950/35' : ''
+                }`}
+                title={isMiltonTelluricBuffed ? `Ataque: ${card.atk} (🪨 Milton: +30% Dano Telúrico)` : 'Ataque'}
+              >
+                {isMiltonTelluricBuffed && (
+                  <div className="pointer-events-none absolute -inset-1 z-30 overflow-visible" aria-hidden="true">
+                    <span className="milton-pebble-a absolute -top-0.5 -left-0.5 w-[4.5px] h-[4px] rounded-[40%_60%_55%_45%] bg-gradient-to-br from-amber-300 via-stone-400 to-stone-700 border border-lime-300/80 shadow-[0_0_4px_rgba(163,230,53,0.9)]" />
+                    <span
+                      className="milton-pebble-b absolute top-0.5 -right-0.5 w-[4px] h-[4px] rounded-[55%_45%_40%_60%] bg-gradient-to-br from-lime-200 via-amber-500 to-stone-700 border border-amber-200/80"
+                      style={{ animationDelay: '0.5s' }}
+                    />
+                    <span
+                      className="milton-pebble-c absolute -bottom-0.5 left-0.5 w-[3.5px] h-[3px] rounded-full bg-amber-300 border border-lime-300/75"
+                      style={{ animationDelay: '1.0s' }}
+                    />
+                  </div>
+                )}
                 <span className="text-[5.5px] font-sans font-bold uppercase text-stone-400">ATK</span>
                 <span
                   className={`text-[8px] sm:text-[9px] font-black ${
-                    isBuffedAtk ? 'text-amber-300' : 'text-orange-200'
+                    isMiltonTelluricBuffed ? 'text-lime-200' : isBuffedAtk ? 'text-amber-300' : 'text-orange-200'
                   }`}
                 >
                   {card.atk}
@@ -378,12 +436,24 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
               </div>
 
               {/* POD */}
-              <div className="flex flex-col items-center leading-none" title="Poder">
+              <div
+                className={`relative flex flex-col items-center leading-none rounded ${
+                  card.rainhaLizBuffed && card.hp > 0 ? 'liz-power-buff-well bg-amber-950/40' : ''
+                }`}
+                title={card.rainhaLizBuffed && card.hp > 0 ? `Poder: ${effectivePower} (👑 Potencializado pela Rainha Liz)` : 'Poder'}
+              >
+                {card.rainhaLizBuffed && card.hp > 0 && (
+                  <div className="pointer-events-none absolute -top-3.5 left-1/2 z-30 liz-floating-crown flex items-center justify-center" aria-hidden="true">
+                    <span className="text-[10px] leading-none drop-shadow-[0_0_6px_rgba(251,191,36,0.95)]">👑</span>
+                  </div>
+                )}
                 <span className="text-[5.5px] font-sans font-bold uppercase text-stone-400">POD</span>
                 <span
                   className={`text-[8px] sm:text-[9px] font-black ${
                     votoSilencioActive && card.votoSilencioSavedPower !== undefined
                       ? 'text-stone-400'
+                      : card.rainhaLizBuffed && card.hp > 0
+                      ? 'text-amber-200'
                       : isBuffedPow
                       ? 'text-fuchsia-300'
                       : 'text-purple-200'

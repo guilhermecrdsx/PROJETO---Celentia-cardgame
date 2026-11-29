@@ -61,7 +61,8 @@ export type ConditionVfxType =
   | 'praga'
   | 'corrosao'
   | 'sangramento'
-  | 'hemorragia';
+  | 'hemorragia'
+  | 'enfraquecido';
 
 export interface ConditionVfxEvent {
   id: string;
@@ -132,6 +133,7 @@ const STATIC_CONDITION_LABELS: Record<ConditionVfxType, { icon: string; label: s
   corrosao: { icon: '🧪', label: 'Corrosão', colorClass: 'border-lime-400 text-lime-200' },
   sangramento: { icon: '🩸', label: 'Sangramento', colorClass: 'border-rose-500 text-rose-200' },
   hemorragia: { icon: '🩸', label: 'Hemorragia', colorClass: 'border-red-500 text-red-200' },
+  enfraquecido: { icon: '🔻', label: 'Enfraquecer', colorClass: 'border-purple-400 text-purple-200' },
 };
 
 export const ConditionVisualEffectsOverlay: React.FC<ConditionVisualEffectsOverlayProps> = ({
@@ -1685,7 +1687,7 @@ export const ConditionVisualEffectsOverlay: React.FC<ConditionVisualEffectsOverl
         );
       }
 
-      // 9. SANGRAMENTO / HEMORRAGIA: Cortes carmesins e ruptura de 25% da Vida Máxima
+      // 9. SANGRAMENTO / HEMORRAGIA: Cortes carmesins (-10% Vida Máx/rodada) e ruptura de 30% da Vida Máxima
       else if (cond === 'sangramento' || cond === 'hemorragia') {
         const isHemo = cond === 'hemorragia';
         ctx.save();
@@ -1726,9 +1728,63 @@ export const ConditionVisualEffectsOverlay: React.FC<ConditionVisualEffectsOverl
         drawBadge(
           targetX,
           targetY - cardH / 2 - 24,
-          evt.labelOverride || (isHemo ? '💔🩸 HEMORRAGIA! (-25% DA VIDA MÁXIMA)' : '🩸 SANGRAMENTO (-2 VIDA/RODADA)'),
+          evt.labelOverride || (isHemo ? '💔🩸 HEMORRAGIA! (-30% DA VIDA MÁXIMA)' : '🩸 SANGRAMENTO (-10% VIDA MÁX/RODADA)'),
           isHemo ? '#ef4444' : '#f43f5e',
           '#ffe4e6',
+          masterAlpha
+        );
+      }
+
+      // 9.6 ENFRAQUECER (-40% Dano): Ondas descendentes violeta-abissal e setas de compressão de força
+      else if (cond === 'enfraquecido') {
+        const pulse = Math.sin(progress * Math.PI);
+        const auraGrad = ctx.createRadialGradient(targetX, targetY, 6, targetX, targetY, cardW * 1.15);
+        auraGrad.addColorStop(0, `rgba(168, 85, 247, ${0.42 * masterAlpha})`);
+        auraGrad.addColorStop(0.6, `rgba(88, 28, 135, ${0.28 * masterAlpha})`);
+        auraGrad.addColorStop(1, 'transparent');
+        ctx.fillStyle = auraGrad;
+        ctx.beginPath();
+        ctx.arc(targetX, targetY, cardW * 1.15, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Downward-crushing chevrons
+        for (let i = 0; i < 3; i++) {
+          const drop = ((progress * 2.1 + i * 0.33) % 1);
+          const cy = targetY - cardH * 0.48 + drop * cardH * 0.96;
+          const a = Math.sin(drop * Math.PI) * masterAlpha;
+          ctx.save();
+          ctx.globalAlpha = a;
+          ctx.strokeStyle = i % 2 === 0 ? '#d8b4fe' : '#a855f7';
+          ctx.lineWidth = 3;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.shadowColor = '#9333ea';
+          ctx.shadowBlur = 12;
+          ctx.beginPath();
+          ctx.moveTo(targetX - cardW * 0.36, cy - 10);
+          ctx.lineTo(targetX, cy + 8);
+          ctx.lineTo(targetX + cardW * 0.36, cy - 10);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Contracting dark-violet ring
+        ctx.save();
+        ctx.globalAlpha = pulse * masterAlpha;
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.arc(targetX, targetY, Math.max(18, cardW * (0.95 - progress * 0.42)), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        drawBadge(
+          targetX,
+          targetY - cardH / 2 - 24,
+          evt.labelOverride || '🔻 ENFRAQUECIDO (-40% DANO)',
+          '#a855f7',
+          '#f3e8ff',
           masterAlpha
         );
       }
@@ -2026,6 +2082,9 @@ export const ConditionVisualEffectsOverlay: React.FC<ConditionVisualEffectsOverl
           alianca_angiris: { badge: '👼 PASSIVA: ALIANÇA ANGIRIS', color: '#fbbf24', glow: 'rgba(251, 191, 36, 0.75)' },
           irmaos: { badge: '👥 PASSIVA: IRMÃOS', color: '#fbbf24', glow: 'rgba(251, 191, 36, 0.75)' },
           corte_das_fadas: { badge: '🧚 PASSIVA: CORTE DAS FADAS', color: '#f472b6', glow: 'rgba(244, 114, 182, 0.8)' },
+          pele_de_prata: { badge: '🌔 PELE DE PRATA (-15% DANO)', color: '#e2e8f0', glow: 'rgba(203, 213, 225, 0.78)' },
+          enfraquecido: { badge: '🔻 ENFRAQUECER (-40% DANO)', color: '#fb7185', glow: 'rgba(225, 29, 72, 0.75)' },
+          enfraquecer: { badge: '🔻 ENFRAQUECER (-40% DANO)', color: '#fb7185', glow: 'rgba(225, 29, 72, 0.75)' },
         };
         const m = meta[cond] || { badge: cond.toUpperCase(), color: '#fbbf24', glow: 'rgba(251,191,36,0.5)' };
         ctx.save();

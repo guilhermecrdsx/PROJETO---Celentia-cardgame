@@ -137,9 +137,7 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
       if (ownershipFilter === 'owned' && !isCardUnlocked(card.id)) return false;
       if (kingdomFilter !== 'all' && card.kingdom !== kingdomFilter) return false;
       if (tierFilter !== 'all') {
-        if (tierFilter === 5) {
-          if (card.tier !== 5 && card.tier !== 6) return false;
-        } else if (card.tier !== tierFilter) {
+        if (card.tier !== tierFilter) {
           return false;
         }
       }
@@ -520,14 +518,13 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
                 {deckStats.units} Unid · {deckStats.spells} Hab
               </span>
             </div>
-            <div className="grid grid-cols-6 gap-1 text-center font-mono tabular-nums font-bold text-xs">
+            <div className="grid grid-cols-5 gap-1 text-center font-mono tabular-nums font-bold text-xs">
               {[
                 { t: 1 as TierType, cls: 'bg-slate-900 border-slate-700 text-slate-300' },
                 { t: 2 as TierType, cls: 'bg-sky-950/70 border-sky-700/70 text-sky-300' },
                 { t: 3 as TierType, cls: 'bg-amber-950/70 border-amber-700/70 text-amber-300' },
                 { t: 4 as TierType, cls: 'bg-purple-950/70 border-purple-700/70 text-purple-300' },
                 { t: 5 as TierType, cls: 'bg-amber-500/15 border-amber-400/60 text-amber-200' },
-                { t: 6 as TierType, cls: 'bg-fuchsia-500/15 border-fuchsia-400/60 text-fuchsia-200' },
               ].map((item) => (
                 <div key={item.t} className={`py-1 rounded-lg border ${item.cls}`}>
                   <span className="text-[9px] block opacity-70 leading-none mb-0.5">T{item.t}</span>

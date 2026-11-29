@@ -7,6 +7,8 @@ import {
   Compass,
   Crosshair,
   Crown,
+  FlaskConical,
+  Gem,
   GraduationCap,
   Layers,
   Lock,
@@ -26,13 +28,19 @@ import { getRankInfo, loadRankPoints } from '../utils/rankSystem';
 import { useVisualPreferences } from '../utils/visualTheme';
 import { CosmicSkyEffects } from './CosmicSkyEffects';
 import { advanceCardArtFallback, getCardArtCandidates } from '../utils/cardVisuals';
+import { isManaLabFeatureEnabled } from '../logic/manaSystem';
 
 interface GameModeSelectModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSelectMode: (mode: 'ai', matchType: 'normal' | 'ranked', guided?: boolean) => void;
+  onSelectMode: (
+    mode: 'ai',
+    matchType: 'normal' | 'ranked',
+    guided?: boolean
+  ) => void;
   onOpenOnlineLobby: (matchType: 'normal' | 'ranked') => void;
   onOpenTestingArena: () => void;
+  onOpenManaLab?: () => void;
   onStartTutorial: () => void;
   onOpenDeckBuilder: () => void;
   onOpenDeckSelector: () => void;
@@ -81,6 +89,7 @@ export const GameModeSelectModal: React.FC<GameModeSelectModalProps> = ({
   onSelectMode,
   onOpenOnlineLobby,
   onOpenTestingArena,
+  onOpenManaLab,
   onStartTutorial,
   onOpenDeckBuilder,
   onOpenDeckSelector,
@@ -92,6 +101,7 @@ export const GameModeSelectModal: React.FC<GameModeSelectModalProps> = ({
   const { rankPolicy } = useRankPolicy();
   const [isTutorialIntroOpen, setIsTutorialIntroOpen] = useState(false);
   if (!isOpen) return null;
+  const showManaLab = isManaLabFeatureEnabled() && Boolean(onOpenManaLab);
 
   const rankInfo = getRankInfo(playerState?.rankPoints ?? loadRankPoints(), {
     globalBlockedFromTier: rankPolicy.blockedFromTier,
@@ -970,6 +980,56 @@ export const GameModeSelectModal: React.FC<GameModeSelectModalProps> = ({
             </button>
           </div>
         </div>
+
+        {/* ============================================================== */}
+        {/* DEV-ONLY STANDALONE PORTAL: LABORATÓRIO · FRACTAIS DE MANA     */}
+        {/* Strictly hidden & unreachable in production/published builds    */}
+        {/* ============================================================== */}
+        {showManaLab && (
+          <button
+            type="button"
+            onClick={() => {
+              sound.playManaRefill(4);
+              onOpenManaLab?.();
+            }}
+            className={`group relative z-20 w-full rounded-2xl border-[1.5px] border-sky-400/55 hover:border-cyan-300 bg-gradient-to-r from-[#07182c]/95 via-[#101433]/95 to-[#1b0e36]/95 shadow-[0_8px_28px_rgba(2,6,23,0.85)] hover:shadow-[0_12px_34px_rgba(56,189,248,0.28)] transition-all duration-200 cursor-pointer flex items-center justify-between gap-3 text-left overflow-hidden shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${
+              isCompactLandscape ? 'px-3 py-1.5' : 'px-4 py-2.5'
+            }`}
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 inset-x-10 h-[1.5px] bg-gradient-to-r from-transparent via-cyan-300/80 to-transparent"
+            />
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className={`rounded-xl bg-gradient-to-br from-sky-500/25 via-indigo-950 to-violet-950 border border-sky-400/60 flex items-center justify-center shadow-[0_0_16px_rgba(56,189,248,0.3)] shrink-0 ${
+                  isCompactLandscape ? 'w-8 h-8' : 'w-10 h-10'
+                }`}
+              >
+                <Gem size={isCompactLandscape ? 16 : 19} className="text-cyan-200" />
+              </div>
+              <div className="flex flex-col min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-serif font-black text-xs sm:text-sm uppercase tracking-[0.12em] text-transparent bg-clip-text bg-gradient-to-r from-cyan-100 via-sky-200 to-violet-200 whitespace-nowrap">
+                    Laboratório · Fractais de Mana
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/55 text-[9px] font-mono font-black uppercase tracking-wider text-sky-200 whitespace-nowrap">
+                    <FlaskConical size={9} />
+                    Apenas Dev
+                  </span>
+                </div>
+                <span className="text-[10.5px] sm:text-xs text-slate-300 truncate mt-0.5">
+                  Modo separado (oculto ao publicar) · 10 Fractais + 3 Recarga de Habilidade · PvIA com Grimório
+                </span>
+              </div>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/20 group-hover:bg-sky-400/30 border border-sky-300/60 text-cyan-100 font-serif font-black text-[10.5px] sm:text-xs uppercase tracking-widest shrink-0 whitespace-nowrap transition-colors">
+              <span>Testar Mana</span>
+              <ChevronRight size={14} className="group-hover:translate-x-0.5 transition-transform" />
+            </div>
+          </button>
+        )}
 
         {/* ============================================================== */}
         {/* FOOTER: SCULPTED DECK RELIQUARY DOCK                           */}

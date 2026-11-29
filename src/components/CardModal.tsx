@@ -26,6 +26,7 @@ import { FormattedCardDescription } from './FormattedCardDescription';
 import { hasCardLevelUpMechanic, getDefaultAwakenedPowerText } from '../utils/levelUpThemes';
 import { getForgedPalette } from '../utils/cardForgeTheme';
 import { CardFiligreeCorners } from './CardFiligreeSVG';
+import { getSkillManaCost, isGeneratedUnitSkill } from '../logic/manaSystem';
 import {
   X,
   Maximize2,
@@ -49,6 +50,7 @@ interface CardModalProps {
   playButtonLabel?: string;
   canPlayFromModal?: boolean;
   playDisabledReason?: string;
+  manaMode?: boolean;
 }
 
 type OriginBucket = 'passiva_unidade' | 'inerente_carta' | 'adquirido_positivo' | 'adquirido_negativo';
@@ -152,7 +154,6 @@ const TIER_UNLOCK_TABLE: Array<{
   { tier: 3, name: 'Rara', normalRound: 'Rodada 5+', divineRound: 'Rodada 4+' },
   { tier: 4, name: 'Épica', normalRound: 'Rodada 7+', divineRound: 'Rodada 5+' },
   { tier: 5, name: 'Lendária', normalRound: 'Rodada 9+', divineRound: 'Rodada 7+' },
-  { tier: 6, name: 'Supremo', normalRound: 'Rodada 10+', divineRound: 'Rodada 7+' },
 ];
 
 const ORIGIN_STYLES: Record<
@@ -290,6 +291,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
   playButtonLabel,
   canPlayFromModal = false,
   playDisabledReason,
+  manaMode = false,
 }) => {
   const isSkill = card.type === 'skill';
   const hasLevelSystem = hasCardLevelUpMechanic(card);
@@ -314,7 +316,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
     setSelectedConditionKey(null);
     setActiveTab('descricao');
     setActiveTooltip(null);
-  }, [card.instanceId, card.templateId, card.level, card.isRevealedFaleziel, isSkill]);
+  }, [card.instanceId, card.templateId, card.level, card.isRevealedFaleziel, card.isRedeemedAtlaziel, isSkill]);
 
   useEffect(() => {
     setMainArtError(false);
@@ -414,6 +416,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
   const artCandidates = getCardArtCandidates(displayCard.templateId, {
     isLvl2,
     isRevealedFaleziel: displayCard.isRevealedFaleziel,
+    isRedeemedAtlaziel: displayCard.isRedeemedAtlaziel,
     isPack: displayCard.templateId === 'pack_atormentador' || displayCard.isPack,
     name: displayCard.name,
   });
@@ -422,9 +425,11 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
   // Unified Level 1 + Level-Up Requirement + Level 2 description (always shown together in EFEITO ÚNICO)
   const effectBreakdown = useMemo(() => {
     const rawBaseText =
-      baseTemplate?.effectDescription ||
-      card.effectDescription ||
-      'Guerreiro convocado para lutar pelo reino nas batalhas ancestrais.';
+      (card.isRedeemedAtlaziel && card.effectDescription)
+        ? card.effectDescription
+        : baseTemplate?.effectDescription ||
+          card.effectDescription ||
+          'Guerreiro convocado para lutar pelo reino nas batalhas ancestrais.';
 
     if (!hasLevelSystem) {
       return {
@@ -573,6 +578,37 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
     } else {
       damageFormulaLines.push(`Ataque (${displayCard.atk}) = ${totalComputedDamage} (+100% Poder somado aos atributos)`);
       defenseFormulaLines.push(`Vida (${displayCard.hp}) + Defesa (${displayCard.def}) = ${totalComputedRes}`);
+    }
+
+    const hasAlliedCraff = Boolean(
+      board &&
+        board.some(
+          (u) =>
+            (u.templateId === 'g_craff' || u.name.toLowerCase().includes('craff')) &&
+            u.hp > 0 &&
+            u.silencedRounds === 0
+        )
+    );
+    if (hasAlliedCraff && displayCard.maxHp > 0) {
+      const craffBonus = Math.floor(displayCard.maxHp * 0.4);
+      if (craffBonus > 0) {
+        damageFormulaLines.push(`Presença Rúnica (Craff): +${craffBonus} Dano (40% da Vida Máx. ${displayCard.maxHp})`);
+      }
+    }
+    if (displayCard.conditions.has('enfraquecido') || (displayCard.enfraquecidoRoundsRemaining ?? 0) > 0) {
+      damageFormulaLines.push('🔻 Enfraquecer: Reduz o dano final causado em -40%.');
+    }
+    if (
+      (displayCard.templateId === 'm_bonetrus' || displayCard.name.toLowerCase().includes('bonetrus')) &&
+      displayCard.silencedRounds === 0
+    ) {
+      damageFormulaLines.push('❄️ Soberano do Gelo: +25% de dano adicional em unidades com CONGELAR.');
+    }
+    if (
+      (displayCard.templateId === 'g_lunario' || displayCard.name.toLowerCase().includes('lunario')) &&
+      displayCard.silencedRounds === 0
+    ) {
+      defenseFormulaLines.push('🌔 Passiva Pele de Prata: Reduz em 15% todo dano recebido.');
     }
 
     const damageValueLabel =
@@ -730,13 +766,22 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
       }
     }
 
-    if (board && hasAliancaAngiris(displayCard, board)) {
+    if (board && hasAliancaAngiris(displayCard, board) && displayCard.templateId !== 'n_zael') {
       list.push({
         key: 'angiris',
         icon: '👼',
         label: 'Aliança Angiris: +50% Dano / -50% Sofrido',
         toneClass: 'border-amber-400/60 bg-amber-950/50 text-amber-200',
         title: 'Bônus ativo com 2+ Arcanjos em mesa.',
+      });
+    }
+    if (displayCard.rainhaLizBuffed) {
+      list.push({
+        key: 'rainha_liz',
+        icon: '👑',
+        label: 'Decreto da Rainha Liz: +15 Poder',
+        toneClass: 'border-amber-300/65 bg-amber-950/45 text-amber-200',
+        title: 'Coroa Real ativa: esta unidade recebeu o aumento de Poder concedido pela Rainha Liz.',
       });
     }
 
@@ -763,10 +808,68 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
     ) {
       list.push({
         key: 'milton',
-        icon: '🌿',
-        label: 'Passiva de Milton: +25% Dano',
+        icon: '🪨',
+        label: 'Passiva de Milton: +30% Dano',
         toneClass: 'border-emerald-400/60 bg-emerald-950/50 text-emerald-200',
-        title: 'Milton em mesa concede +25% de dano a unidades Telúricas.',
+        title: 'Milton em mesa potencializa o dano de unidades Telúricas em +30%.',
+      });
+    }
+
+    if (
+      board &&
+      displayCard.maxHp > 0 &&
+      board.some(
+        (u) =>
+          (u.templateId === 'g_craff' || u.name.toLowerCase().includes('craff')) &&
+          u.hp > 0 &&
+          u.silencedRounds === 0
+      )
+    ) {
+      const craffBonus = Math.floor(displayCard.maxHp * 0.4);
+      if (craffBonus > 0) {
+        list.push({
+          key: 'craff_aura',
+          icon: '🗿',
+          label: `Craff: +${craffBonus} Dano (40% Vida Máx.)`,
+          toneClass: 'border-amber-400/65 bg-amber-950/45 text-amber-200',
+          title: 'Enquanto Craff estiver na mesa, cada unidade aliada recebe 40% de sua própria Vida Máxima como dano bônus.',
+        });
+      }
+    }
+
+    if (
+      (displayCard.templateId === 'g_lunario' || displayCard.name.toLowerCase().includes('lunario')) &&
+      !isSilenced
+    ) {
+      list.push({
+        key: 'lunario_silver_skin',
+        icon: '🌔',
+        label: 'Pele de Prata: -15% Dano Recebido',
+        toneClass: 'border-slate-300/60 bg-slate-900/70 text-slate-200',
+        title: 'Passiva de Lunario: reduz em 15% todo dano recebido.',
+      });
+    }
+
+    if (
+      (displayCard.templateId === 'm_bonetrus' || displayCard.name.toLowerCase().includes('bonetrus')) &&
+      !isSilenced
+    ) {
+      list.push({
+        key: 'bonetrus_frost_bonus',
+        icon: '❄️',
+        label: 'Bonetrus: +25% Dano vs Congelado',
+        toneClass: 'border-cyan-400/60 bg-cyan-950/50 text-cyan-200',
+        title: 'Bonetrus causa +25% de dano adicional em unidades afligidas por Congelar.',
+      });
+    }
+
+    if (displayCard.conditions.has('enfraquecido') || (displayCard.enfraquecidoRoundsRemaining ?? 0) > 0) {
+      list.push({
+        key: 'enfraquecido_debuff',
+        icon: '🔻',
+        label: `Enfraquecer: -40% Dano (${displayCard.enfraquecidoRoundsRemaining || 1}r)`,
+        toneClass: 'border-rose-500/70 bg-rose-950/60 text-rose-200',
+        title: 'Condição negativa ativa: reduz o dano causado por esta unidade em 40%.',
       });
     }
 
@@ -868,9 +971,9 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
       list.push({
         key: 'sangramento',
         icon: '🩸',
-        label: `Sangramento: Marcas ${bleedMarks}/4 para Hemorragia`,
+        label: `Sangramento: -10% Vida Máx/r · Marcas ${bleedMarks}/4`,
         toneClass: 'border-rose-500/60 bg-rose-950/50 text-rose-200',
-        title: 'Na 4ª marca, dispara Hemorragia causando 25% da Vida Máxima.',
+        title: 'Causa 10% da Vida Máxima (arredondado para cima) direto na Vida por rodada, ignorando Defesa. Na 4ª marca, dispara Hemorragia (+30% da Vida Máxima direto na Vida).',
       });
     }
 
@@ -1192,6 +1295,55 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                 )}
               </div>
 
+              {/* Mana Cost Triangle (Exclusively for Skill cards — Units cost 0 Mana) */}
+              {displayCard.type === 'skill' && (() => {
+                const skillManaCost = getSkillManaCost(displayCard);
+                const isGenerated = isGeneratedUnitSkill(displayCard);
+                return (
+                  <div
+                    className="relative w-14 h-[52px] sm:w-[62px] sm:h-[58px] flex items-center justify-center shrink-0"
+                    title={`Custo de Habilidade: ${skillManaCost} ${
+                      skillManaCost === 1 ? 'Fractal de Mana' : 'Fractais de Mana'
+                    }${isGenerated ? ' (Habilidade gerada por unidade)' : ' (Igual ao Tier · também respeita liberação por Rodada)'}`}
+                  >
+                    <svg
+                      viewBox="0 0 100 92"
+                      className="absolute inset-0 w-full h-full drop-shadow-[0_0_12px_rgba(56,189,248,0.45)]"
+                      aria-hidden="true"
+                    >
+                      <defs>
+                        <linearGradient id="cardModalManaTriFill" x1="50%" y1="0%" x2="50%" y2="100%">
+                          <stop offset="0%" stopColor="#12385f" />
+                          <stop offset="100%" stopColor="#07172b" />
+                        </linearGradient>
+                      </defs>
+                      <polygon
+                        points="50,5 95,86 5,86"
+                        fill="url(#cardModalManaTriFill)"
+                        stroke={isGenerated ? '#fbbf24' : '#38bdf8'}
+                        strokeWidth="4.5"
+                        strokeLinejoin="round"
+                      />
+                      <polygon
+                        points="50,15 84,80 16,80"
+                        fill="none"
+                        stroke="rgba(186,230,253,0.38)"
+                        strokeWidth="1.6"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                    <div className="relative z-10 flex flex-col items-center justify-center leading-none pt-4 sm:pt-4.5">
+                      <span className="text-base sm:text-lg font-mono font-black text-sky-100 tabular-nums leading-none">
+                        {skillManaCost}
+                      </span>
+                      <span className="text-[6.5px] sm:text-[7px] font-mono font-bold uppercase tracking-widest text-sky-300 mt-0.5">
+                        MANA
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Tier Pentagon Badge (Hover/Click opens Tier Info + All Rounds Unlock Table) */}
               <div
                 className="relative"
@@ -1250,7 +1402,15 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                           Tier {displayCard.tier} — {tier.name}
                         </div>
                         <div className="text-[11px] text-stone-300">
-                          {combatSummary.isDivinoUnit
+                          {displayCard.type === 'skill'
+                            ? `Custo: ${getSkillManaCost(displayCard)} ${
+                                getSkillManaCost(displayCard) === 1 ? 'Fractal' : 'Fractais'
+                              } de Mana · Liberação: ${
+                                isGeneratedUnitSkill(displayCard)
+                                  ? 'Livre (gerada por unidade)'
+                                  : TIER_UNLOCK_TABLE.find((t) => t.tier === displayCard.tier)?.normalRound
+                              }`
+                            : combatSummary.isDivinoUnit
                             ? `Antecipação Divina ativa: ${
                                 TIER_UNLOCK_TABLE.find((t) => t.tier === displayCard.tier)?.divineRound
                               }`
@@ -1285,16 +1445,27 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                             </span>
                             <span className="text-right">
                               <span>{row.normalRound}</span>
-                              {row.divineRound !== row.normalRound && (
-                                <span className="text-amber-300/90 text-[10px] ml-1.5">
-                                  (⚜️ {row.divineRound})
+                              {displayCard.type === 'skill' ? (
+                                <span className="text-sky-300 text-[10px] ml-1.5 font-bold">
+                                  ({row.tier}◆)
                                 </span>
+                              ) : (
+                                row.divineRound !== row.normalRound && (
+                                  <span className="text-amber-300/90 text-[10px] ml-1.5">
+                                    (⚜️ {row.divineRound})
+                                  </span>
+                                )
                               )}
                             </span>
                           </div>
                         );
                       })}
                     </div>
+                    {displayCard.type === 'skill' && (
+                      <div className="mt-2 pt-2 border-t border-stone-800 text-[10px] text-sky-200/90 leading-snug">
+                        💎 <strong>Fractais de Habilidade (3 + 2 Reserva):</strong> R1–2: 1 Princ. · R3–4: 2 Princ. + 1 Res. · R5+: 3 Princ. + 2 Res. Habilidades geradas por unidades custam <strong>1◆</strong>.
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1355,7 +1526,11 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                         />
                       ) : (() => {
                         const thematic = getThematicCardArt(
-                          displayCard.isRevealedFaleziel ? 'm_faleziel' : displayCard.templateId,
+                          displayCard.isRevealedFaleziel
+                            ? 'm_faleziel'
+                            : displayCard.isRedeemedAtlaziel
+                            ? 'm_atlaziel_redimido'
+                            : displayCard.templateId,
                           displayCard.element,
                           isSkill
                         );
@@ -1420,6 +1595,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                           size="md"
                           isPlayable={true}
                           hasOVazioActive={hasOVazioActive}
+                          manaMode={manaMode}
                         />
                       </div>
                     </div>
@@ -2053,7 +2229,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                 </div>
               ) : (
                 <div className="flex flex-col items-center">
-                  <CardView card={displayCard} size="lg" isPlayable={false} />
+                  <CardView card={displayCard} size="lg" isPlayable={false} manaMode={manaMode} />
                 </div>
               )}
             </div>

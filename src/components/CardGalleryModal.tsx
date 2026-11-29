@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { X, Search, Maximize2, Layers, Eye, LayoutGrid } from 'lucide-react';
-import { CARD_TEMPLATES } from '../data/cards';
+import { CARD_TEMPLATES, isCardDisabled } from '../data/cards';
 import { CardTemplate, ElementType, KingdomType } from '../types/game';
 import { createCardInstance } from '../logic/deckFactory';
 import { ELEMENT_CONFIG, KINGDOM_THEMES, TIER_CONFIG, CONDITION_PILL_CONFIG, getCardArtPrimaryId, getCardArtCandidates, advanceCardArtFallback, getThematicCardArt } from '../utils/cardVisuals';
@@ -275,7 +275,7 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
 
   const filteredCards = useMemo(() => {
     return CARD_TEMPLATES.filter((card) => {
-      if (card.id === 'dummy_target' || card.isSecret) return false;
+      if (card.id === 'dummy_target' || card.isSecret || isCardDisabled(card)) return false;
       if (selectedKingdom !== 'all' && card.kingdom !== selectedKingdom) return false;
       if (selectedElement !== 'all') {
         if (selectedElement === 'Telúrico') {
@@ -285,16 +285,14 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
         }
       }
       if (selectedTier !== 'all') {
-        if (selectedTier === 5) {
-          if (card.tier !== 5 && card.tier !== 6) return false;
-        } else if (card.tier !== selectedTier) {
+        if (card.tier !== selectedTier) {
           return false;
         }
       }
       if (selectedCategory === 'unit' && card.type !== 'unit') return false;
       if (selectedCategory === 'skill' && card.type !== 'skill') return false;
       if (selectedCategory === 'archangel' && !card.isArchangel) return false;
-      if (selectedCategory === 'legendary' && card.tier !== 5 && card.tier !== 6) return false;
+      if (selectedCategory === 'legendary' && card.tier !== 5) return false;
 
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase();
@@ -320,7 +318,7 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
 
   if (!isOpen) return null;
 
-  const totalCatalogCount = CARD_TEMPLATES.filter((c) => c.id !== 'dummy_target' && !c.isSecret).length;
+  const totalCatalogCount = CARD_TEMPLATES.filter((c) => c.id !== 'dummy_target' && !c.isSecret && !isCardDisabled(c)).length;
 
   return (
     <>

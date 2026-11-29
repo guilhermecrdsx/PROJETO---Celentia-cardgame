@@ -162,7 +162,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({
             <p>
               As cartas são liberadas gradativamente de acordo com a rodada da partida:
             </p>
-            <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-[11px] font-mono text-center pt-1">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px] font-mono text-center pt-1">
               <div className="p-2 rounded bg-stone-950 border border-stone-700 text-stone-300">
                 <span className="font-bold block text-stone-200">Rodadas 1 - 2</span>
                 <span className="text-[10px] text-stone-400">Tier 1 (Comuns)</span>
@@ -183,16 +183,38 @@ export const RulesModal: React.FC<RulesModalProps> = ({
                 <span className="font-bold block">Rodada 9+</span>
                 <span className="text-[10px] text-amber-400">Tier 5 (Lendárias)</span>
               </div>
-              <div className="p-2 rounded bg-pink-950/50 border border-pink-500/50 text-pink-300">
-                <span className="font-bold block">Rodada 10+</span>
-                <span className="text-[10px] text-pink-400">Tier 6 (Supremo)</span>
-              </div>
             </div>
             <p className="text-[11px] text-amber-200/95 bg-amber-950/35 p-2 rounded border border-amber-500/35">
-              ⚜️ <strong>Curva Antecipada Divina:</strong> Unidades da classe <strong>Divino</strong> são liberadas mais cedo: <strong>T1</strong> Rodada 1 · <strong>T2</strong> Rodada 2 · <strong>T3</strong> Rodada 4 · <strong>T4</strong> Rodada 5 · <strong>T5/T6</strong> Rodada 7.
+              ⚜️ <strong>Curva Antecipada Divina:</strong> Unidades da classe <strong>Divino</strong> são liberadas mais cedo: <strong>T1</strong> Rodada 1 · <strong>T2</strong> Rodada 2 · <strong>T3</strong> Rodada 4 · <strong>T4</strong> Rodada 5 · <strong>T5</strong> Rodada 7.
             </p>
+            <div className="p-2.5 rounded-lg bg-sky-950/40 border border-cyan-500/35 space-y-1.5 text-[11px] text-sky-100">
+              <div className="font-bold text-cyan-300 flex items-center gap-1.5">
+                <span>💎</span>
+                <span>Fractais de Mana (Exclusivo para Cartas de Habilidade · 3 Principais + 2 Reserva)</span>
+              </div>
+              <p className="text-sky-100/90 leading-relaxed">
+                Cartas de <strong>Habilidade</strong> consomem <strong>Fractais de Mana</strong> (igual ao Tier: <strong>T1=1</strong> até <strong>T5=5</strong>; habilidades geradas por unidades como <em>Rochedo</em>, <em>Labareda Solar</em>, <em>Letargia Lunar</em> e <em>Flecha Elétrica</em> custam <strong>1◆</strong> cada) e continuam obedecendo à liberação de Tier por rodada. Unidades não consomem Mana.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 font-mono text-[10px] text-center pt-0.5">
+                <div className="p-1.5 rounded bg-slate-950/70 border border-sky-500/30">
+                  <strong className="block text-sky-300">Rodadas 1 – 2</strong>
+                  <span>1 Principal · 0 Reserva (1)</span>
+                </div>
+                <div className="p-1.5 rounded bg-slate-950/70 border border-sky-400/40">
+                  <strong className="block text-cyan-300">Rodadas 3 – 4</strong>
+                  <span>2 Principais + 1 Reserva (3)</span>
+                </div>
+                <div className="p-1.5 rounded bg-slate-950/70 border border-violet-400/45">
+                  <strong className="block text-violet-300">Rodada 5+</strong>
+                  <span>3 Principais + 2 Reserva (5)</span>
+                </div>
+              </div>
+              <p className="text-[10.5px] text-sky-200/85">
+                • Os Fractais Principais recarregam ao máximo a cada nova rodada; quaisquer Principais não gastos fluem automaticamente para os espaços de <strong>Reserva</strong> desbloqueados. Cartas futuras que concedem Fractais adicionais sempre expandem o limite Principal.
+              </p>
+            </div>
             <p className="text-[11px] text-stone-400 pt-1">
-              • <strong>Limite de Invocação:</strong> Até 2 cartas de unidade por rodada. Mesa suporta até 5 unidades (ou 6 com Gohr).
+              • <strong>Limite de Invocação (Unidades):</strong> Até 2 cartas de unidade por rodada (0 Mana). Mesa suporta até 5 unidades (ou 6 com Gohr).
             </p>
             <p className="text-[11px] text-stone-400">
               • <strong>Mão Inicial & Compra de Cartas:</strong> Na mão inicial, <strong>1 carta de Tier 1 tem 100% de chance</strong> garantida, <strong>1 carta de Tier 1 adicional tem 50% de chance</strong>, e as demais são aleatórias. Em cada rodada, 1 carta é comprada automaticamente e outra pode ser comprada manualmente.
@@ -415,13 +437,13 @@ export const RulesModal: React.FC<RulesModalProps> = ({
                 <strong className="text-red-400">💀 EXECUTAR:</strong> Elimina a unidade ignorando Vida e Defesa (respeitando <strong>Imunidade</strong>). Diferente de <strong>OBLITERAR</strong>, efeitos de <strong>Ressurreição</strong> ou gatilhos de morte ocorrem normalmente.
               </div>
               <div className="p-2 rounded bg-black/40 border border-red-500/40">
-                <strong className="text-red-400">☠️ PRAGA:</strong> Unidades afetadas por Praga ficam com todos os seus atributos (Vida, Ataque, Defesa e Poder) reduzidos em <strong>25%</strong> enquanto o efeito durar.
+                <strong className="text-red-400">☠️ PRAGA:</strong> Unidades afetadas por Praga ficam com todos os seus atributos (Vida, Ataque, Defesa e Poder) reduzidos em <strong>25%</strong> enquanto o efeito durar (sempre respeitando o mínimo de <strong>1</strong>; nunca mata a unidade).
               </div>
               <div className="p-2 rounded bg-black/40 border border-red-500/40">
                 <strong className="text-red-400">🧪 CORROSÃO:</strong> Unidades afetadas por Corrosão recebem <strong>1 de dano diretamente na sua Vida a cada TURNO</strong> das rodadas em que permanecer ativo. Além disso, <strong>corta toda a cura</strong> recebida pela unidade.
               </div>
               <div className="p-2 rounded bg-black/40 border border-red-500/40">
-                <strong className="text-red-400">🩸 SANGRAMENTO & 💔 HEMORRAGIA:</strong> Causa <strong>2 de dano a cada rodada</strong> ativo. Ao causar dano <strong>4 vezes</strong> no mesmo inimigo (em sequência ou intercalando), o Sangramento se transforma em <strong>Hemorragia</strong> e causa <strong>25% da Vida Máxima</strong> da unidade afetada como dano. 
+                <strong className="text-red-400">🩸 SANGRAMENTO & 💔 HEMORRAGIA:</strong> Causa <strong>10% da Vida Máxima</strong> (arredondado para cima, mín. 1) <strong>diretamente na Vida</strong> a cada rodada ativo, <strong>ignorando Defesa</strong>. A 1ª marca de Hemorragia só acumula ao receber dano de Sangramento (ou ao renovar Sangramento já ativo, +1 marca por golpe de renovação). Ao sangrar <strong>4 vezes</strong> (seguidas ou intercaladas), ativa <strong>Hemorragia</strong> causando <strong>+30% da Vida Máxima</strong> (40% no total na rodada do gatilho) diretamente na Vida, ignorando Defesa, e reseta as marcas.
               </div>
             </div>
 

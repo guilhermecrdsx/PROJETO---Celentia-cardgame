@@ -8,6 +8,7 @@ const CardArtImage: React.FC<{ card: CardInstance; className?: string }> = ({ ca
   const candidates = getCardArtCandidates(card.templateId, {
     isLvl2: card.level === 2,
     isRevealedFaleziel: card.isRevealedFaleziel,
+    isRedeemedAtlaziel: card.isRedeemedAtlaziel,
     isPack: card.templateId === 'pack_atormentador' || card.isPack,
     name: card.name,
   });

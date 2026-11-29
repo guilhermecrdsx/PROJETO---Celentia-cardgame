@@ -1,5 +1,6 @@
 import { CardInstance, ElementType, PlayerState } from '../types/game';
 import { canReceiveMulticlass, isTierAllowedInRound } from './combat';
+import { canAffordManaCost, getSkillManaCost } from './manaSystem';
 
 const MULTICLASS_SPELL_ELEMENT: Record<string, ElementType> = {
   n_apoteose: 'Divino',
@@ -24,23 +25,39 @@ export function decideAiTurnAction(
   opponent: PlayerState,
   round: number,
   isAiAttackerRole: boolean,
-  hasAttackedThisRound: boolean
+  hasAttackedThisRound: boolean,
+  freeSkillMana: boolean = false
 ): AiAction {
-  // 1. Draw a card if not drawn yet this round
-  if (!ai.hasDrawnThisRound && ai.deck.length > 0 && ai.hand.length < 8) {
+  // 1. Draw a card if not drawn yet this round (Sacerdote Daniel expands hand limit by +3 per active copy)
+  const activeAiDaniels = ai.board.filter(
+    (c) =>
+      (c.templateId === 'g_daniel' || c.name.toLowerCase().includes('daniel')) &&
+      c.hp > 0 &&
+      c.silencedRounds === 0
+  ).length;
+  const maxHandSize = 8 + activeAiDaniels * 3;
+  if (!ai.hasDrawnThisRound && ai.deck.length > 0 && ai.hand.length < maxHandSize) {
     return { type: 'draw' };
   }
 
-  // 2. Play cards if summons limit has not been reached (3 if Craff is on board, else 2)
+  // 2. Play units: respect Summon Limit (3 if Craff is on board, else 2, minus 1 per enemy Sacerdote Daniel, min 1) + Tier-by-Round unlock
   const hasCraff = ai.board.some(
     (c) =>
       (c.templateId === 'g_craff' || c.name.toLowerCase().includes('craff')) &&
       c.hp > 0 &&
       c.silencedRounds === 0
   );
-  const maxAllowedSummons = hasCraff ? 3 : 2;
+  const activeEnemyDaniels = opponent.board.filter(
+    (c) =>
+      (c.templateId === 'g_daniel' || c.name.toLowerCase().includes('daniel')) &&
+      c.hp > 0 &&
+      c.silencedRounds === 0
+  ).length;
+  const maxAllowedSummons = Math.max(1, (hasCraff ? 3 : 2) - activeEnemyDaniels);
+  const maxSlots = ai.maxBoardSlots || 5;
+  const canAttemptUnitSummon = ai.summonsThisRound < maxAllowedSummons;
 
-  if (ai.summonsThisRound < maxAllowedSummons) {
+  if (canAttemptUnitSummon) {
     // Check playable units from hand
     const playableUnits = ai.hand.filter((c) => {
       if (c.type !== 'unit') return false;
@@ -62,7 +79,7 @@ export function decideAiTurnAction(
     });
 
     if (playableUnits.length > 0) {
-      // Prioritize fusion pieces if legal, else highest stat unit
+      // Prioritize fusion pieces if legal; otherwise strongest stat unit
       const fusionPiece = playableUnits.find(
         (c) => c.templateId === 'm_tor' || c.templateId === 'm_men' || c.templateId === 'm_tador'
       );
@@ -72,7 +89,6 @@ export function decideAiTurnAction(
 
       // If board is full, choose weakest board card to discard
       let discardId: string | undefined = undefined;
-      const maxSlots = ai.maxBoardSlots || 5;
       if (ai.board.length >= maxSlots) {
         const weakest = [...ai.board].sort((a, b) => a.hp + a.def - (b.hp + b.def))[0];
         discardId = weakest.instanceId;
@@ -86,7 +102,8 @@ export function decideAiTurnAction(
     }
   }
 
-  // 2b. Check playable spells (skills do NOT count toward the unit summon limit; Fast/Fugaz skills keep the turn!)
+  // 2b. Check playable spells: skills do NOT count toward the unit summon limit,
+  // but MUST obey BOTH Tier-by-Round unlock AND Skill Mana Fractals (unless freeSkillMana is enabled).
   {
     const ALLY_TARGET_SPELLS = new Set([
       'g_enganar',
@@ -130,6 +147,7 @@ export function decideAiTurnAction(
       // Veto do Indômito can only be used in the Counter-Response window
       if (c.templateId === 'n_veto_do_indomito') return false;
       if (!isTierAllowedInRound(c.tier, round, c)) return false;
+      if (!freeSkillMana && !canAffordManaCost(ai, c.tier, 'skill', true, c)) return false;
 
       if (c.templateId === 'm_reencarnacao') {
         return ai.graveyard.length > 0 && ai.hand.length < 8;
@@ -182,7 +200,11 @@ export function decideAiTurnAction(
     });
 
     if (playableSpells.length > 0) {
-      const spell = playableSpells[0];
+      const spell = [...playableSpells].sort((a, b) => {
+        const fugazDiff = (b.isFugaz ? 1 : 0) - (a.isFugaz ? 1 : 0);
+        if (fugazDiff !== 0) return fugazDiff;
+        return getSkillManaCost(b) - getSkillManaCost(a);
+      })[0];
       let targetId: string | undefined = undefined;
 
       if (ALLY_TARGET_SPELLS.has(spell.templateId)) {
@@ -267,6 +289,7 @@ export function decideAiTurnAction(
       (c) =>
         !c.conditions.has('atordoado') &&
         !c.conditions.has('dormindo') &&
+        !c.conditions.has('imovel') &&
         c.templateId !== 'm_lamina_inverno' &&
         c.templateId !== 'n_pedrinha'
     );
@@ -295,6 +318,7 @@ export function decideAiDefense(
       (c) =>
         !c.conditions.has('atordoado') &&
         !c.conditions.has('dormindo') &&
+        !c.conditions.has('imovel') &&
         c.templateId !== 'm_lamina_inverno'
     ),
   ];

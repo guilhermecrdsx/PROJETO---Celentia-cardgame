@@ -44,7 +44,7 @@ import { ShopModal } from './ShopModal';
 import { CardModal } from './CardModal';
 import { CosmicSkyEffects } from './CosmicSkyEffects';
 import { useVisualPreferences } from '../utils/visualTheme';
-import { CARD_TEMPLATES } from '../data/cards';
+import { CARD_TEMPLATES, HIDE_TIER_6_BORDER } from '../data/cards';
 import { createCardInstance } from '../logic/deckFactory';
 import { CardInstance, ElementType } from '../types/game';
 import { getCardArtCandidates, advanceCardArtFallback, TIER_CONFIG, KINGDOM_THEMES } from '../utils/cardVisuals';
@@ -215,8 +215,8 @@ interface ShowcaseSetConfig {
 
 const DEFAULT_SHOWCASE_SETS: ShowcaseSetConfig[] = [
   {
-    left: ['n_o_sol', 'n_wyr'],
-    right: ['m_juci', 'g_a_lua'],
+    left: ['n_helio', 'n_wyr'],
+    right: ['m_juci', 'g_lunario'],
     fullscreenLeft: 'g_zyk',
     fullscreenRight: 'm_atormentador',
   },
@@ -285,7 +285,7 @@ const FloatingHolographicCard: React.FC<FloatingHolographicCardProps> = ({
 
   const tierCfg = TIER_CONFIG[card.tier] || TIER_CONFIG[5];
   const kingdomCfg = KINGDOM_THEMES[card.kingdom] || KINGDOM_THEMES.granty;
-  const isSupreme = card.tier === 6;
+  const isSupreme = !HIDE_TIER_6_BORDER && card.tier === 6;
   const artCandidates = getCardArtCandidates(card.templateId, {
     isLvl2: card.level === 2,
     isRevealedFaleziel: card.isRevealedFaleziel,

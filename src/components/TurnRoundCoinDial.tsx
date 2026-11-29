@@ -20,6 +20,8 @@ interface TurnRoundCoinDialProps {
   newlyUnlockedTier: TierType | null;
   roundCoinFlipAnim: boolean;
   isTestingArena: boolean;
+  isManaMode?: boolean;
+  maxMana?: number;
   compact?: boolean;
   onTestingNextRound?: () => void;
   onTestingSwapTurn?: () => void;
@@ -97,6 +99,8 @@ export const TurnRoundCoinDial: React.FC<TurnRoundCoinDialProps> = ({
   newlyUnlockedTier,
   roundCoinFlipAnim,
   isTestingArena,
+  isManaMode = false,
+  maxMana = 2,
   compact = false,
   onTestingNextRound,
   onTestingSwapTurn,
@@ -146,9 +150,9 @@ export const TurnRoundCoinDial: React.FC<TurnRoundCoinDialProps> = ({
     }
   }, [roundTurnNumber, turnPlayer, isPostAttackFinalTurn, isDefendingPhase, hasPendingSpell]);
 
-  const tierNumbers: TierType[] = round >= 10 ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5];
+  const tierNumbers: TierType[] = [1, 2, 3, 4, 5];
   const unlockedMaxTier =
-    round >= 10 ? 6 : round >= 9 ? 5 : round >= 7 ? 4 : round >= 5 ? 3 : round >= 3 ? 2 : 1;
+    round >= 9 ? 5 : round >= 7 ? 4 : round >= 5 ? 3 : round >= 3 ? 2 : 1;
   const isTierUnlocking = newlyUnlockedTier !== null;
 
   const activeSlot = isPostAttackFinalTurn ? 6 : Math.min(Math.max(roundTurnNumber, 1), 5);
@@ -260,26 +264,43 @@ export const TurnRoundCoinDial: React.FC<TurnRoundCoinDialProps> = ({
           isPostAttackFinalTurn ? 'Turno Extra Pós-Ataque' : `Turno ${roundTurnNumber}`
         } · Tiers liberados até ${unlockedMaxTier} · Passes do Atacante: ${attackerConsecutivePasses}/2`}
       >
-        {/* Compact Tiers Row */}
-        <div className="w-full flex items-center justify-between gap-0.5 px-1 py-0.5 rounded-md bg-black/70 border border-amber-500/40">
-          <div className="flex items-center gap-1">
-            {tierNumbers.map((t) => {
-              const unlocked = isTierAllowedInRound(t, round);
-              return (
-                <span
-                  key={t}
-                  className={`text-[9px] font-mono font-black tabular-nums leading-none ${
-                    unlocked ? 'text-emerald-400' : 'text-red-500/75'
-                  }`}
-                >
-                  {t}
-                </span>
-              );
-            })}
-          </div>
-          <span className="text-[8px] font-mono font-bold text-amber-300 tabular-nums leading-none">
-            ≤T{unlockedMaxTier}
-          </span>
+        {/* Compact Tiers / Mana Mode Row */}
+        <div
+          className={`w-full flex items-center justify-between gap-0.5 px-1 py-0.5 rounded-md bg-black/70 border ${
+            isManaMode ? 'border-sky-400/55' : 'border-amber-500/40'
+          }`}
+        >
+          {isManaMode ? (
+            <>
+              <span className="text-[8px] font-serif font-black uppercase tracking-wider text-sky-300 leading-none">
+                Mana
+              </span>
+              <span className="text-[8.5px] font-mono font-black text-cyan-200 tabular-nums leading-none">
+                {maxMana}/10
+              </span>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center gap-1">
+                {tierNumbers.map((t) => {
+                  const unlocked = isTierAllowedInRound(t, round);
+                  return (
+                    <span
+                      key={t}
+                      className={`text-[9px] font-mono font-black tabular-nums leading-none ${
+                        unlocked ? 'text-emerald-400' : 'text-red-500/75'
+                      }`}
+                    >
+                      {t}
+                    </span>
+                  );
+                })}
+              </div>
+              <span className="text-[8px] font-mono font-bold text-amber-300 tabular-nums leading-none">
+                ≤T{unlockedMaxTier}
+              </span>
+            </>
+          )}
         </div>
 
         {/* Top Pointer: Opponent */}
@@ -463,44 +484,56 @@ export const TurnRoundCoinDial: React.FC<TurnRoundCoinDialProps> = ({
         }`}
       />
 
-      {/* 1. INTEGRATED TIERS CROWN */}
+      {/* 1. INTEGRATED TIERS / MANA CROWN */}
       <div className="relative z-10 w-full flex flex-col items-center gap-0.5">
-        <div className="w-full flex items-center justify-between px-0.5 text-[8px] font-serif font-bold tracking-wider text-amber-300/90">
-          <span>Tiers Liberados</span>
-          <span className="font-mono tabular-nums text-stone-400">≤T{unlockedMaxTier}</span>
+        <div className="w-full flex items-center justify-between px-0.5 text-[8px] font-serif font-bold tracking-wider">
+          <span className={isManaMode ? 'text-sky-300' : 'text-amber-300/90'}>
+            {isManaMode ? 'Modo Fractais' : 'Tiers Liberados'}
+          </span>
+          <span className={`font-mono tabular-nums ${isManaMode ? 'text-cyan-200' : 'text-stone-400'}`}>
+            {isManaMode ? `${maxMana}/10` : `≤T${unlockedMaxTier}`}
+          </span>
         </div>
         <div
           className={`relative w-full rounded-lg border px-1.5 py-0.5 flex items-center justify-evenly gap-0.5 shadow-inner transition-all duration-200 overflow-visible ${
-            isTierUnlocking
+            isManaMode
+              ? 'border-sky-400/55 bg-sky-950/45'
+              : isTierUnlocking
               ? 'tier-box-unlock-glow border-emerald-400 bg-emerald-950/45'
               : 'border-amber-500/45 bg-black/65'
           }`}
         >
-          {tierNumbers.map((t) => {
-            const unlocked = isTierAllowedInRound(t, round);
-            const isJustUnlocked = newlyUnlockedTier === t;
-            return (
-              <span
-                key={t}
-                className={`relative inline-flex items-center justify-center text-[11px] lg:text-xs font-mono font-black tabular-nums leading-none transition-colors duration-200 ${
-                  isJustUnlocked
-                    ? 'tier-unlock-pop text-emerald-300'
-                    : unlocked
-                    ? 'text-emerald-400 drop-shadow-[0_0_5px_rgba(52,211,153,0.65)]'
-                    : 'text-red-500/80 opacity-80'
-                }`}
-                title={unlocked ? `Tier ${t}: Desbloqueado` : `Tier ${t}: Bloqueado na Rodada ${round}`}
-              >
-                {isJustUnlocked && (
-                  <span
-                    aria-hidden="true"
-                    className="tier-unlock-ring absolute inset-[-4px] rounded-full border-2 border-emerald-300 pointer-events-none"
-                  />
-                )}
-                {t}
-              </span>
-            );
-          })}
+          {isManaMode ? (
+            <span className="text-[9px] font-mono font-bold text-sky-200 tracking-wide whitespace-nowrap">
+              T1–T6 Livres · 10+3 Mana
+            </span>
+          ) : (
+            tierNumbers.map((t) => {
+              const unlocked = isTierAllowedInRound(t, round);
+              const isJustUnlocked = newlyUnlockedTier === t;
+              return (
+                <span
+                  key={t}
+                  className={`relative inline-flex items-center justify-center text-[11px] lg:text-xs font-mono font-black tabular-nums leading-none transition-colors duration-200 ${
+                    isJustUnlocked
+                      ? 'tier-unlock-pop text-emerald-300'
+                      : unlocked
+                      ? 'text-emerald-400 drop-shadow-[0_0_5px_rgba(52,211,153,0.65)]'
+                      : 'text-red-500/80 opacity-80'
+                  }`}
+                  title={unlocked ? `Tier ${t}: Desbloqueado` : `Tier ${t}: Bloqueado na Rodada ${round}`}
+                >
+                  {isJustUnlocked && (
+                    <span
+                      aria-hidden="true"
+                      className="tier-unlock-ring absolute inset-[-4px] rounded-full border-2 border-emerald-300 pointer-events-none"
+                    />
+                  )}
+                  {t}
+                </span>
+              );
+            })
+          )}
         </div>
       </div>
 

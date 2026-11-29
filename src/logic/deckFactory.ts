@@ -1,4 +1,4 @@
-import { CARD_TEMPLATES } from '../data/cards.ts';
+import { CARD_TEMPLATES, isCardDisabled } from '../data/cards.ts';
 import type { CardInstance, CardTemplate, ConditionEffect, ConditionSourceInfo } from '../types/game.ts';
 
 let instanceCounter = 1;
@@ -59,12 +59,16 @@ export function createCardInstance(template: CardTemplate): CardInstance {
       sourceName: template.name,
     };
   }
-  if (template.id === 'g_daniel' || template.id === 'g_sebastian' || template.id === 'm_farren') {
+  if (template.id === 'g_sebastian' || template.id === 'm_farren') {
     conditions.add('roubo_de_vida');
     conditionSources['roubo_de_vida'] = {
       kind: template.id === 'm_farren' ? 'efeito_unico_proprio' : 'passiva_propria',
       sourceName: template.name,
     };
+  }
+  if (template.id === 'm_lamina_inverno') {
+    conditions.add('imovel');
+    conditionSources['imovel'] = { kind: 'passiva_propria', sourceName: template.name };
   }
   if (template.id === 'g_ide') {
     conditions.add('barreira');
@@ -78,7 +82,7 @@ export function createCardInstance(template: CardTemplate): CardInstance {
     conditions.add('critico');
     conditionSources['critico'] = { kind: 'efeito_unico_proprio', sourceName: template.name };
   }
-  if (template.id === 'm_cavaleiro_sem_nome' || template.id === 'n_pedrinha') {
+  if (template.id === 'm_cavaleiro_sem_nome' || template.id === 'm_faleziel' || template.id === 'n_pedrinha') {
     conditions.add('tenacidade');
     conditionSources['tenacidade'] = { kind: 'passiva_propria', sourceName: template.name };
   }
@@ -143,12 +147,16 @@ export function createCardInstance(template: CardTemplate): CardInstance {
     defendCount: template.id === 'g_lunario' ? 0 : undefined,
     hasDoubleAttack: template.id === 'm_moira' || template.id === 'm_titano' || template.id === 'g_sebastian' || template.id === 'g_fafnyr',
     doubleAttackRoundsRemaining: template.id === 'g_fafnyr' ? 1 : undefined,
-    hasLifeSteal: template.id === 'g_daniel' || template.id === 'g_sebastian' || template.id === 'm_farren',
+    hasLifeSteal: template.id === 'g_sebastian' || template.id === 'm_farren',
     lifeStealRoundsRemaining: template.id === 'm_farren' ? 1 : undefined,
     blockChance: template.id === 'g_pcie' ? 0.3 : undefined,
     dodgeChance: template.id === 'n_tyn' ? 0.4 : undefined,
     isFugaz: template.isFugaz,
     levelUpProgress: 0,
+    laminaCriogeneseCounter: template.id === 'm_lamina_inverno' ? 0 : undefined,
+    enfraquecidoRoundsRemaining: 0,
+    helioFirstAttackTriggered: template.id === 'n_helio' ? false : undefined,
+    lunarioLetargiaCounter: template.id === 'g_lunario' ? 0 : undefined,
   };
 }
 
@@ -162,7 +170,7 @@ export const PRESET_FIRE_LIGHTNING = {
   name: 'Tríade Elemental: Fogo, Raiz & Trovão',
   subtitle: 'Deck Inicial Oficial · Fogo, Telúrico & Elétrico (T1–T4)',
   description:
-    'Gael e Vilma espalham Queimadura e dano em área para ativar o bônus de +25% de dano de Inariel. Bart e Mara aceleram compras e concedem Poder (que aumenta Dano em Fogo/Elétrico e Vida/Defesa em Telúricos). Kyn, Bimo e Sebastian controlam o campo com Atordoamento e Ataque-Duplo, Milton amplifica os Telúricos em +25%, Virtus fortalece toda a mesa e a dupla Tier 4 (General Bor e Karaty) finaliza a partida.',
+    'Gael e Vilma espalham Queimadura e dano em área para ativar o bônus de +30% de dano de Inariel. Bart e Mara aceleram compras e concedem Poder (que aumenta Dano em Fogo/Elétrico e Vida/Defesa em Telúricos). Kyn, Bimo e Sebastian controlam o campo com Atordoamento e Ataque-Duplo, Milton amplifica os Telúricos em +30%, Virtus fortalece toda a mesa e a dupla Tier 4 (General Bor e Karaty) finaliza a partida.',
   cardIds: [
     // Tier 1 (8 cartas: 4 Fogo, 3 Elétrico, 1 Telúrico)
     'g_gael', 'g_gael',
@@ -385,13 +393,13 @@ export function buildDeckFromTemplateIds(cardIds: string[]): CardInstance[] {
       continue;
     }
     const template = map.get(id);
-    if (template) {
+    if (template && !isCardDisabled(template)) {
       instances.push(createCardInstance(template));
     }
   }
 
   // If less than 20 for any reason, pad with default collectible cards
-  const fallbackPool = CARD_TEMPLATES.filter((t) => !t.isSpecialSummon && !t.isToken && !t.isSecret && t.id !== 'dummy_target');
+  const fallbackPool = CARD_TEMPLATES.filter((t) => !t.isSpecialSummon && !t.isToken && !t.isSecret && !isCardDisabled(t) && t.id !== 'dummy_target');
   while (instances.length < 20 && fallbackPool.length > 0) {
     const fallbackTemplate = fallbackPool[instances.length % fallbackPool.length];
     instances.push(createCardInstance(fallbackTemplate));

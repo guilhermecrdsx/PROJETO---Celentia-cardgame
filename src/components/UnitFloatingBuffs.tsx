@@ -61,7 +61,7 @@ export const UnitFloatingBuffs: React.FC<UnitFloatingBuffsProps> = ({
   const sangramentoMarks = card.sangramentoMarks ?? 0;
   const imprisonedUnit = card.imprisonedUnit;
 
-  // 3. Bônus da Passiva de Milton (+25% Dano para unidades Telúricas)
+  // 3. Bônus da Passiva de Milton (+30% Dano para unidades Telúricas)
   const miltonActive =
     (hasCardClass(card, 'Telúrico') || hasCardClass(card, 'Terra')) &&
     !isSilenced &&
@@ -268,22 +268,26 @@ export const UnitFloatingBuffs: React.FC<UnitFloatingBuffsProps> = ({
         </div>
       )}
 
-      {/* Condição Negativa: Sangramento (-2 Vida/rodada + contador de marcas para Hemorragia) */}
-      {(hasSangramento || sangramentoMarks > 0) && (
-        <div
-          className="flex items-center gap-0.5 px-1.5 py-[1px] rounded-full bg-rose-950/95 border border-rose-400/95 text-[8.5px] font-mono font-black text-rose-100 shadow-[0_0_10px_rgba(244,63,94,0.85)] whitespace-nowrap"
-          title={
-            hasSangramento
-              ? `Sangramento ativo (${sangramentoRounds}r): Causa 2 de dano por rodada. Marcas acumuladas: ${sangramentoMarks}/4 (na 4ª vez vira Hemorragia e causa 25% da Vida Máxima! Ataques com Sangramento aceleram +1 marca, ou +2 com Ataque-Duplo)`
-              : `Marcas de Sangramento acumuladas: ${sangramentoMarks}/4 (ataques com Sangramento aceleram +1 marca, ou +2 com Ataque-Duplo; ao completar 4 marcas sofre Hemorragia de 25% da Vida Máxima!)`
-          }
-        >
-          <span>🩸</span>
-          <span>
-            {hasSangramento ? `-2 (${sangramentoRounds}r) · ${sangramentoMarks}/4💔` : `${sangramentoMarks}/4💔`}
-          </span>
-        </div>
-      )}
+      {/* Condição Negativa: Sangramento (10% Vida Máx./rodada + contador de marcas para Hemorragia de 30% Vida Máx.) */}
+      {(hasSangramento || sangramentoMarks > 0) && (() => {
+        const bleedPerRound = Math.max(1, Math.ceil((card.maxHp || 1) * 0.1));
+        const hemorrhageDmg = Math.max(1, Math.ceil((card.maxHp || 1) * 0.3));
+        return (
+          <div
+            className="flex items-center gap-0.5 px-1.5 py-[1px] rounded-full bg-rose-950/95 border border-rose-400/95 text-[8.5px] font-mono font-black text-rose-100 shadow-[0_0_10px_rgba(244,63,94,0.85)] whitespace-nowrap"
+            title={
+              hasSangramento
+                ? `Sangramento ativo (${sangramentoRounds}r): Causa 10% da Vida Máxima (-${bleedPerRound} HP direto na Vida, ignora Defesa) por rodada. Marcas acumuladas: ${sangramentoMarks}/4 (na 4ª vez ativa Hemorragia e causa +30% da Vida Máxima = -${hemorrhageDmg} HP direto na Vida!)`
+                : `Marcas de Sangramento acumuladas: ${sangramentoMarks}/4 (na 4ª marca ativa Hemorragia causando 30% da Vida Máxima = -${hemorrhageDmg} HP direto na Vida, ignorando Defesa!)`
+            }
+          >
+            <span>🩸</span>
+            <span>
+              {hasSangramento ? `-${bleedPerRound} (${sangramentoRounds}r) · ${sangramentoMarks}/4💔` : `${sangramentoMarks}/4💔`}
+            </span>
+          </div>
+        );
+      })()}
 
       {/* Unidade Aprisionada por Barelio */}
       {imprisonedUnit && (
@@ -321,14 +325,14 @@ export const UnitFloatingBuffs: React.FC<UnitFloatingBuffsProps> = ({
         </div>
       )}
 
-      {/* Bônus Passiva de Milton (Telúrico +25% Dano) */}
+      {/* Bônus Passiva de Milton (Telúrico +30% Dano) */}
       {miltonActive && (
         <div
           className="flex items-center gap-0.5 px-1.5 py-[1px] rounded-full bg-emerald-950/95 border border-emerald-400/85 text-[8.5px] font-mono font-black text-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.65)] whitespace-nowrap"
-          title="Passiva de Milton: +25% de Dano em ataques (Classe Telúrica)"
+          title="Passiva de Milton: +30% de Dano em ataques (Classe Telúrica)"
         >
-          <span>🌿</span>
-          <span>+25% Dano</span>
+          <span>🪨</span>
+          <span>+30% Dano</span>
         </div>
       )}
 

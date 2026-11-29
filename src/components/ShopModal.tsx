@@ -203,9 +203,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           }
         }
         if (tierFilter !== 'all') {
-          if (tierFilter === 5) {
-            if (card.tier !== 5 && card.tier !== 6) return false;
-          } else if (card.tier !== tierFilter) {
+          if (card.tier !== tierFilter) {
             return false;
           }
         }
@@ -662,7 +660,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                             : 'bg-stone-950 border border-stone-800 text-stone-400 hover:text-stone-200'
                         }`}
                       >
-                        {t === 'all' ? 'Todos' : t === 5 ? 'T5–6' : `T${t}`}
+                        {t === 'all' ? 'Todos' : `T${t}`}
                       </button>
                     ))}
                   </div>

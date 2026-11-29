@@ -546,6 +546,7 @@ export const CelestialCouncilVictoryOverlay: React.FC<CelestialCouncilVictoryOve
               ? getCardArtCandidates(card.templateId, {
                   isLvl2: card.level === 2,
                   isRevealedFaleziel: card.isRevealedFaleziel,
+                  isRedeemedAtlaziel: card.isRedeemedAtlaziel,
                   isPack: card.templateId === 'pack_atormentador' || card.isPack,
                   name: card.name,
                 })

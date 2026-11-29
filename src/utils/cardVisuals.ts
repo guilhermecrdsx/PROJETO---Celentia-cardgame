@@ -291,6 +291,8 @@ export const CONDITION_PILL_CONFIG: Record<
   corrosao: { label: 'CORROSÃO', bg: 'bg-[#1a2e05]', text: 'text-lime-200', border: 'border-lime-400' },
   sangramento: { label: 'SANGRAMENTO', bg: 'bg-[#4c0519]', text: 'text-rose-200', border: 'border-rose-400' },
   hemorragia: { label: 'HEMORRAGIA', bg: 'bg-[#7f1d1d]', text: 'text-red-100', border: 'border-red-400' },
+  enfraquecido: { label: 'ENFRAQUECER', bg: 'bg-[#581c2c]', text: 'text-rose-200', border: 'border-rose-500' },
+  enfraquecer: { label: 'ENFRAQUECER', bg: 'bg-[#581c2c]', text: 'text-rose-200', border: 'border-rose-500' },
 };
 
 export const CARD_FILENAME_MAP: Record<string, string> = {
@@ -400,6 +402,14 @@ export const CARD_ART_ALIASES: Record<string, string[]> = {
   pack_atormentador: ['/cards/m_atormentador.jpg'],
   g_targor: ['/cards/g_targor.jpg', '/cards/targor.jpg', '/cards/m_targor.jpg', '/cards/n_targor.jpg'],
   m_atlaziel: ['/cards/m_atlaziel.jpg', '/cards/atlaziel.jpg', '/cards/g_atlaziel.jpg', '/cards/n_atlaziel.jpg'],
+  m_atlaziel_redimido: [
+    '/cards/m_atlaziel_redimido.jpg',
+    '/cards/atlaziel_redimido.jpg',
+    '/cards/g_atlaziel_redimido.jpg',
+    '/cards/n_atlaziel_redimido.jpg',
+    '/cards/m_atlaziel.jpg',
+    '/cards/atlaziel.jpg',
+  ],
   n_barelio: ['/cards/n_barelio.jpg', '/cards/barelio.jpg', '/cards/g_barelio.jpg', '/cards/m_barelio.jpg'],
   g_gangnyr: ['/cards/g_gangnyr.jpg', '/cards/gangnyr.jpg', '/cards/m_gangnyr.jpg', '/cards/n_gangnyr.jpg'],
   m_hamelia: ['/cards/m_hamelia.jpg', '/cards/hamelia.jpg', '/cards/g_hamelia.jpg', '/cards/n_hamelia.jpg'],
@@ -466,6 +476,7 @@ export const ART_CACHE_BUST = 'v=20261115_2';
 export interface ResolveCardArtOptions {
   isLvl2?: boolean;
   isRevealedFaleziel?: boolean;
+  isRedeemedAtlaziel?: boolean;
   isPack?: boolean;
   name?: string;
 }
@@ -476,6 +487,8 @@ export function getCardArtPrimaryId(templateId: string, options?: ResolveCardArt
     ? 'm_atormentador'
     : options?.isRevealedFaleziel
     ? 'm_faleziel'
+    : options?.isRedeemedAtlaziel
+    ? 'm_atlaziel_redimido'
     : CARD_FILENAME_MAP[templateId] || templateId;
   const primaryId = options?.isLvl2 ? `${mappedBase}_lvl2` : mappedBase;
   return { baseId: mappedBase, primaryId };
@@ -498,6 +511,8 @@ export function getCardArtCandidates(templateId: string, options?: ResolveCardAr
 
   const primaryAliasGroups = options?.isLvl2
     ? [CARD_ART_ALIASES[primaryId], CARD_ART_ALIASES[`${templateId}_lvl2`]]
+    : options?.isRedeemedAtlaziel
+    ? [CARD_ART_ALIASES['m_atlaziel_redimido'], CARD_ART_ALIASES[templateId], CARD_ART_ALIASES['m_atlaziel']]
     : [CARD_ART_ALIASES[primaryId], CARD_ART_ALIASES[templateId], CARD_ART_ALIASES[baseId]];
 
   for (const group of primaryAliasGroups) {
@@ -762,6 +777,14 @@ export const THEMATIC_CARD_ART: Record<string, ThematicCardArt> = {
     ringColor: 'border-fuchsia-400/85',
     glowColor: 'rgba(192, 38, 211, 0.75)',
     tagLabel: 'Arcanjo Caído',
+  },
+  m_atlaziel_redimido: {
+    icon: '🪽',
+    secondaryRune: '✨',
+    backdropClass: 'from-amber-900/95 via-purple-950/90 to-stone-950',
+    ringColor: 'border-amber-300/90',
+    glowColor: 'rgba(251, 191, 36, 0.85)',
+    tagLabel: 'Arcanjo Redimido',
   },
   n_barelio: {
     icon: '⛓️',

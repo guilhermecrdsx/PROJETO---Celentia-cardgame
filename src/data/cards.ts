@@ -1,5 +1,22 @@
 import type { CardTemplate } from '../types/game.ts';
 
+export const MAX_VISIBLE_TIER = 5;
+export const HIDE_TIER_6_BORDER = true;
+export const DISABLED_CARD_IDS: ReadonlySet<string> = new Set(['n_o_sol', 'g_a_lua']);
+
+export function isCardDisabled(cardOrId: string | { id?: string; templateId?: string; isDisabled?: boolean }): boolean {
+  if (typeof cardOrId === 'string') {
+    return DISABLED_CARD_IDS.has(cardOrId);
+  }
+  if (cardOrId.isDisabled) return true;
+  const id = cardOrId.id ?? cardOrId.templateId ?? '';
+  return DISABLED_CARD_IDS.has(id);
+}
+
+export function isCardVisibleInGame(card: { id?: string; templateId?: string; isDisabled?: boolean }): boolean {
+  return !isCardDisabled(card);
+}
+
 export const CARD_TEMPLATES: CardTemplate[] = [
   // ==========================================
   // REINO DE GRANTY
@@ -13,9 +30,9 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     type: 'unit',
     element: 'Neutro',
     hp: 10,
-    atk: 18,
+    atk: 19,
     def: 10,
-    power: 0,
+    power: 1,
     effectDescription: 'Unidades Neutras não possuem efeitos, podendo haver exceções.',
   },
   {
@@ -140,7 +157,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     conditionPill: 'congelado',
     levelUpRequirement: 'Precisa estar invocado na mesa junto com sua espada "A Lâmina do Inverno".',
     effectDescription:
-      'Ao ser invocado congela todos os inimigos por 1 rodada.\nRequisito para subir de nível: Precisa estar invocado na mesa junto com sua espada "A Lâmina do Inverno".\nEfeito EXTRA de nível 2: Ao atacar inimigos afligidos por CONGELAR os executam caso tenha 12 ou menos de Vida.\nSe Bonetrus for designado sozinho para um ataque ele causa dano em TODAS as unidades da mesa inimiga além da carta que defende seu ataque (100% no defensor, 50% nas demais).',
+      'Ao ser invocado concede +10 de Poder a todas as unidades aliadas GLOBALMENTE (mesa, mão e baralho).\nBonetrus causa +25% de dano adicional em unidades afligidas por CONGELAR.\nRequisito para subir de nível: Precisa estar invocado na mesa junto com sua espada "A Lâmina do Inverno".\nEfeito EXTRA de nível 2: No início de cada rodada, Bonetrus conflagra uma onda de gelo nos inimigos causando 9 (+50% do valor total de Defesa) de dano e aplicando CONGELAR por 1 rodada.\nAlém disso, se Bonetrus for designado sozinho para um ataque, causa dano a todas as unidades da mesa inimiga: se for defendido por uma carta, causa 100% de seu dano nela e 50% nas unidades restantes; se não designarem ninguém para defendê-lo, causa 75% de seu dano em todas as unidades inimigas.',
   },
   {
     id: 'm_lamina_inverno',
@@ -154,9 +171,9 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     def: 0,
     power: 50,
     exclusiveName: 'Relíquia Glacial',
-    conditionPill: 'congelado',
+    conditionPill: 'imovel',
     effectDescription:
-      'Não pode ser designado para ataque e nem defesa.\nA cada nova rodada aplica CONGELAR por 1 rodada em uma unidade inimiga aleatória que ainda não esteja congelada.\nSe estiver na mesa junto a Bonetrus, ao fim da rodada Bonetrus ascende a Soberano do Inverno.',
+      'IMÓVEL: Não pode ser designada para ataque nem defesa.\nAo ser invocada e a cada 2 rodadas, lança uma Crio-gênese em todos os inimigos (3 de dano e CONGELAR por 2 rodadas).\nSe estiver na mesa junto a Bonetrus, no fim da rodada Bonetrus empunha a Lâmina e ascende a Soberano do Inverno.',
   },
   {
     id: 'g_gael',
@@ -522,7 +539,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     exclusiveName: 'Sede de Hemorragia',
     conditionPill: 'sangramento',
     effectDescription:
-      'Ao atacar causa SANGRAMENTO na unidade por 2 rodadas.\nVer uma unidade sofrer hemorragia recebe Roubo de vida pelo resto do combate.',
+      'Ao atacar causa SANGRAMENTO na unidade por 2 rodadas.\nAo ver uma unidade sofrer HEMORRAGIA, Gangnyr recebe ATAQUE-DUPLO até o fim da rodada seguinte.',
   },
 
   // Tier 4
@@ -540,7 +557,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     exclusiveName: 'O Mesofênix',
     conditionPill: 'cura',
     effectDescription:
-      'O MESOFÊNIX: Renasce 1 única vez ao morrer.\nAo ressuscitar recebe +50% em todos seus atributos e Cura até o fim do combate.',
+      'Ao ser invocado concede +8 de Poder a todas as unidades FOGO aliadas na mesa (incluindo a si mesmo).\nO MESOFÊNIX: Renasce 1 única vez ao morrer (sempre agindo antes de Ressurreição caso possua o efeito). Ao renascer recebe +50% em todos os seus atributos, além de Cura e Bravura até o fim do combate.',
   },
   {
     id: 'g_daniel',
@@ -553,9 +570,9 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     atk: 0,
     def: 21,
     power: 38,
-    conditionPill: 'roubo_de_vida',
+    exclusiveName: 'Voto de Contenção',
     effectDescription:
-      'Ao ser invocado recebe Roubo de Vida.\nCaso a Vida do jogador esteja cheia Daniel irá se curar em 10 de vida; caso Daniel esteja com a vida cheia ele curará o aliado com menor vida.',
+      'Enquanto estiver na mesa, aumenta o limite máximo de cartas na sua mão em +3.\nAlém disso, enquanto estiver na mesa, reduz a quantidade de invocações de unidades inimigas em -1 por rodada.',
   },
   {
     id: 'g_rainha_liz',
@@ -648,7 +665,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     exclusiveName: 'Presença Rúnica',
     levelUpRequirement: 'Invoque 10 cartas na partida inteira, mesmo se Craff estiver na mão ou no baralho.',
     effectDescription:
-      'Presença Rúnica: Enquanto Craff estiver em campo ele permite invocar +1 carta por rodada, aumentando de 2 para 3.\nRequisito para subir de nível: Invoque 10 cartas na partida inteira, mesmo se Craff estiver na mão ou no baralho seu requisito irá contar.\nEfeito EXTRA de nível 2: Sempre que o jogador invocar a 3ª carta na mesma rodada com Craff Nível 2 na mesa, gera um Rochedo.',
+      'Presença Rúnica: Enquanto Craff estiver em campo ele permite invocar +1 carta por rodada, aumentando de 2 para 3. Além disso, enquanto estiver na mesa, Craff concede individualmente a cada unidade aliada um bônus de 40% da Vida Máxima dela em dano.\nRequisito para subir de nível: Invoque 10 cartas na partida inteira, mesmo se Craff estiver na mão ou no baralho seu requisito irá contar.\nEfeito EXTRA de nível 2: Sempre que o jogador invocar a 3ª carta na mesma rodada com Craff Nível 2 na mesa, gera um Rochedo fugaz. A cada vez que Rochedo for usado, Craff recebe +5 de Poder.',
   },
   {
     id: 'g_rochedo',
@@ -1002,9 +1019,9 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     def: 15,
     power: 16,
     exclusiveName: 'Ceifa Pestilenta',
-    conditionPill: 'executar',
+    conditionPill: 'praga',
     effectDescription:
-      'Ao encerrar a rodada em que Atlaziel estiver na mesa EXECUTA inimigos com 17 ou menos de Vida afetados por PRAGA.\nPassiva (Adormecida): Aliança Angiris só se ativa caso receba a revigoração de Filho da Luz.',
+      'Ao ser invocado e a cada início de nova rodada, Atlaziel aplica PRAGA em todos os inimigos por 1 rodada. Ao fim da rodada, se unidades afetadas por PRAGA tiverem 18 ou menos de Vida, serão EXECUTADAS por Atlaziel. Cada inimigo executado por Atlaziel aumenta seu Poder em +1.\nAliança Angiris só se ativa caso receba a revigoração de Filho da Luz.',
   },
 
   // Tier 3
@@ -1023,7 +1040,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     exclusiveName: 'Lâmina Ardente',
     conditionPill: 'queimadura',
     effectDescription:
-      'Ataques causam Queimadura em inimigos.\nAtacar inimigos já com Queimadura ativa aumenta o dano causado por Inariel em 25%.\nPassiva - Irmãos: Enquanto Inariel estiver na mesa, Zael não sairá da luta.',
+      'Ao ser invocado, lança uma rajada flamejante com o bater de suas asas em todos os inimigos, causando 5 de dano e aplicando QUEIMADURA por 2 rodadas. Seus ataques também aplicam QUEIMADURA.\nLâmina Ardente: Causa +30% de dano a unidades afetadas por QUEIMADURA.',
   },
   {
     id: 'm_umael',
@@ -1040,7 +1057,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     conditionPill: 'enfrentar',
     exclusiveName: 'Imposição do Duelo',
     effectDescription:
-      'Possui ENFRENTAR permanente.\nAo ser invocado Umael pode escolher uma unidade aliada para receber ENFRENTAR.',
+      'Ao ser invocado recebe ENFRENTAR permanente e pode escolher uma unidade aliada para receber ENFRENTAR permanentemente.\nQuando Umael desafiar uma unidade com ENFRENTAR, lança uma rajada elétrica antes do ataque ser concluído, causando 7 de dano e aplicando ELETRIFICADO por 1 rodada.',
   },
   {
     id: 'm_caspiem',
@@ -1130,7 +1147,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     exclusiveName: 'Onda de Luz Divina',
     conditionPill: 'torpor',
     effectDescription:
-      'Ao ser invocado e ao morrer emite uma onda de luz divina que causa TORPOR em todos os inimigos por 2 rodadas.',
+      'Ao ser invocado e ao morrer emite uma onda de choque divina que causa 14 (+50% Poder) de dano e aplica TORPOR em todos os inimigos por 2 rodadas.',
   },
   {
     id: 'm_destino_fatal',
@@ -1160,10 +1177,10 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     atk: 32,
     def: 21,
     power: 10,
-    exclusiveName: 'Tenacidade',
+    exclusiveName: 'Juramento da Tenacidade',
     conditionPill: 'tenacidade',
     effectDescription:
-      'Ao ser invocado recebe TENACIDADE permanentemente.\nAlém disso selecione uma unidade para receber TENACIDADE por 2 rodadas.',
+      'Ao ser invocado recebe TENACIDADE permanentemente e concede TENACIDADE a todos os aliados na mesa por 2 rodadas.\nDivide e compartilha igualmente o dano de ataques diretos de combate recebidos com cada unidade aliada na mesa (incluindo a si mesmo), com a Tenacidade mitigando a parcela de cada unidade.',
   },
   {
     id: 'm_krust',
@@ -1316,7 +1333,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     conditionPill: 'ataque_duplo',
     levelUpRequirement: 'Titano deve causar dano 3 vezes a unidades inimigas, atacando ou defendendo.',
     effectDescription:
-      'Recebe Ataque-duplo.\nPassiva: Causar dano em unidades afetadas por SANGRAMENTO concede CURA a Titano por 2 rodadas.\nRequisito para subir de nível: Titano deve causar dano 3 vezes a unidades inimigas, atacando ou defendendo.\nEfeito EXTRA de nível 2: Possui Ataque-Duplo. Recebe +20 de poder e pode causar Sangramento permanentemente.',
+      'Ao ser invocado recebe ATAQUE-DUPLO. Além disso, causar dano a unidades afligidas por SANGRAMENTO as ENFRAQUECE por 2 rodadas (-40% de dano).\nRequisito para subir de nível: Titano deve causar dano 3 vezes a unidades inimigas, atacando ou defendendo.\nEfeito EXTRA de nível 2: Possui Ataque-Duplo. Recebe +20 de Poder e pode causar Sangramento permanentemente.',
   },
 
   // ==========================================
@@ -1608,7 +1625,9 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     atk: 25,
     def: 18,
     power: 8,
-    effectDescription: 'Enquanto Milton estiver na mesa ele aumenta em +25% o dano causado por unidades Telúricas aliadas, incluindo a si mesmo.',
+    exclusiveName: 'Força Telúrica',
+    effectDescription:
+      'Ao ser invocado escolha uma unidade aliada, ou si mesmo, para receber +10 de Ataque.\nAlém disso, enquanto estiver na mesa, Milton potencializa o dano de unidades Telúricas aliadas em +30%, incluindo a si mesmo.',
   },
   {
     id: 'n_mesmerino',
@@ -1697,10 +1716,10 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     def: 21,
     power: 42,
     isArchangel: true,
-    exclusiveName: 'Irmãos',
+    exclusiveName: 'Véu Estelar',
     conditionPill: 'ressurreicao',
     effectDescription:
-      'Ao ser invocado concede Ressurreição para todos os aliados apenas na rodada que foi invocado.\nZael só ficará na mesa na rodada em que foi invocado; ao terminar ele se exilará do combate.\nPassiva - Irmãos: Enquanto Inariel estiver na mesa, Zael não sairá da luta.',
+      'Ao ser invocado concede Ressurreição para todos os aliados apenas na rodada em que foi invocado.\nZael é imune a dano Mágico e Cósmico.\nZael só ficará na mesa na rodada em que foi invocado; ao terminar ele se exilará do combate.',
   },
   {
     id: 'n_gohr',
@@ -1798,10 +1817,10 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     power: 20,
     level: 1,
     levelUpRequirement: 'Realizar uma rodada de ataque sozinho.',
-    exclusiveName: 'Labareda Solar',
-    conditionPill: 'torpor',
+    exclusiveName: 'Arauto Solar',
+    conditionPill: 'bravura',
     effectDescription:
-      'Se Hélio for a primeira carta invocada na rodada ele lança uma labareda de fogo solar em um inimigo a escolha.\nA labareda causa 15 de dano e aplica TORPOR por 2 rodadas.\nRequisito para subir de nível: Realizar uma rodada de ataque sozinho.\nEfeito EXTRA de nível 2: Caso Hélio seja designado para um ataque sozinho, ele DOBRA o seu ATAQUE.\nSe eliminar a unidade inimiga no ataque ele se cura em 20 de Resistência e cura +1 à Vida do Jogador.',
+      'Ao ser invocado gera duas "Labareda solar" fugazes na mão. Além disso, na primeira vez que declarar ATAQUE, Hélio concede BRAVURA e +10/+5 de Ataque/Poder a todas as unidades aliadas.\nRequisito para subir de nível: Realizar uma rodada de ataque sozinho.\nEfeito EXTRA de nível 2: Caso Hélio seja designado para um ataque sozinho, ele DOBRA o seu ATAQUE.\nSe eliminar a unidade inimiga no ataque ele se cura em 20 de Resistência e cura +1 à Vida do Jogador.',
   },
   {
     id: 'n_o_sol',
@@ -1815,6 +1834,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     def: 40,
     power: 50,
     level: 1,
+    isDisabled: true,
     levelUpRequirement: 'Ver Lunário ser eliminado. O Sol precisa estar na mesa.',
     exclusiveName: 'O Absoluto',
     conditionPill: 'obliteracao',
@@ -1833,7 +1853,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     def: 0,
     power: 0,
     speed: 'lenta',
-    effectDescription: 'Selecione uma unidade de Tier 5 para subir para o nível 2, ignorando completamente seus requisitos. (Não pode ser usada em O Sol ou A Lua).',
+    effectDescription: 'Selecione uma unidade de Tier 5 para subir para o nível 2, ignorando completamente seus requisitos.',
   },
   {
     id: 'n_voto_do_absoluto',
@@ -1854,7 +1874,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     id: 'n_veto_do_indomito',
     name: 'Veto do Indômito',
     kingdom: 'naneya',
-    tier: 6,
+    tier: 5,
     type: 'skill',
     element: 'Nenhum',
     hp: 0,
@@ -2011,8 +2031,10 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     atk: 0,
     def: 0,
     power: 40,
+    exclusiveName: 'Lâmina Cósmica',
     conditionPill: 'imunidade',
-    effectDescription: 'Ao ser invocado recebe IMUNIDADE por 3 rodadas.',
+    effectDescription:
+      'Ao ser invocado recebe IMUNIDADE por 3 rodadas.\nEXECUTA inimigos com 15 ou menos de Vida atual ao atacá-los, mesmo que o dano seja mitigado pela Defesa.',
   },
 
   // Tier 4
@@ -2063,12 +2085,12 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     power: 60,
     level: 1,
     levelUpRequirement: 'Lunario precisa DEFENDER ataques 2 vezes.',
-    exclusiveName: 'Poeira Lunar',
+    exclusiveName: 'Pele de Prata · Letargia',
     effectDescription:
-      'Se Lunario for a segunda carta invocada na rodada ele lança uma poeira lunar em um inimigo aplicando SONO a ele por 2 rodadas.\nRequisito para subir de nível: Lunario precisa DEFENDER ataques 2 vezes.\nEfeito EXTRA de nível 2: No início de cada nova rodada Lunario consome o efeito SONO de todas unidades.\nGanha +5/+5 de Sapiência e Poder por cada SONO consumido e causa 7 de dano à Resistência da unidade afetada.',
+      'Ao ser invocado gera 1 "Letargia Lunar" fugaz na mão. Além disso, Lunario regenera 10 de Sapiência a cada vez que um inimigo for afetado por SONO.\nRequisito para subir de nível: Lunario precisa DEFENDER ataques 2 vezes.\nEfeito EXTRA de nível 2: No início de cada nova rodada Lunario consome o efeito SONO de todas as unidades, ganhando +5/+5 de Sapiência e Poder por cada SONO consumido e causando 7 de dano à Resistência da unidade afetada. Além disso, a cada 2 rodadas Lunario gera uma "Letargia Lunar" fugaz na mão.',
   },
 
-  // Tier 6 Supremo
+  // Tier 6 Supremo (Temporariamente desabilitado/oculto)
   {
     id: 'g_a_lua',
     name: 'A Lua',
@@ -2082,6 +2104,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     def: 0,
     power: 110,
     level: 1,
+    isDisabled: true,
     levelUpRequirement: 'Ver Hélio ser eliminado. A Lua precisa estar na mesa.',
     exclusiveName: 'A Eminente',
     conditionPill: 'sono',
@@ -2104,10 +2127,10 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     isArchangel: true,
     isToken: true,
     isSecret: true,
-    exclusiveName: 'Arcanjo Oculto · Aliança Angiris',
+    exclusiveName: 'Arcanjo Oculto · Égide Eterna',
     conditionPill: 'tenacidade',
     effectDescription:
-      'Revelado pelo poder de Filho da Luz! Possui Aliança Angiris (+50% de dano e -50% de dano sofrido com outro Arcanjo) e Tenacidade.',
+      'Revelado pelo poder de Filho da Luz! Possui Aliança Angiris e TENACIDADE permanente, concedendo TENACIDADE permanentemente a todos os aliados na mesa.\nMantém a partilha igualitária de dano de ataques diretos de combate entre todos os aliados na mesa, com a Tenacidade mitigando a parcela de cada unidade.',
   },
 
   // Dummy de Treino (Arena de Testes)
@@ -2115,7 +2138,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     id: 'dummy_target',
     name: 'Boneco Alvo',
     kingdom: 'naneya',
-    tier: 6,
+    tier: 5,
     type: 'unit',
     element: 'Neutro',
     hp: 50,

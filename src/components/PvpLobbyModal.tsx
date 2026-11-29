@@ -8,7 +8,6 @@ import {
   LogOut,
   Plus,
   RefreshCw,
-  Shield,
   Sparkles,
   Swords,
   Users,

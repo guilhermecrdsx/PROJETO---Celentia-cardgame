@@ -10,7 +10,7 @@ export type ConditionSourceType =
   | 'negativo';        // Vermelho (todo efeito negativo recebido)
 
 export interface ConditionConfig {
-  key: ConditionEffect | 'silencio' | 'alianca_angiris' | 'irmaos' | 'corte_das_fadas';
+  key: ConditionEffect | 'silencio' | 'alianca_angiris' | 'irmaos' | 'corte_das_fadas' | 'pele_de_prata';
   name: string;
   category: ConditionCategory;
   categoryName: string;
@@ -105,6 +105,20 @@ export const CONDITIONS_REGISTRY: Record<string, ConditionConfig> = {
     fullDesc:
       'Passiva — Corte das Fadas: Ativa-se quando houver 3 ou mais unidades Fadas invocadas na mesa aliada. Quando ativa, salva o jogador da morte uma única vez: ao chegar a 0 de vida, o jogador recebe 2 pontos extras de vida (na cor rosa) e todas as unidades Fadas na mesa recebem +75% de PODER!',
     visualDesc: 'Círculo feérico cintilante com pólen rosa-dourado e asas luminosas.',
+  },
+  pele_de_prata: {
+    key: 'pele_de_prata',
+    name: 'Pele de Prata',
+    category: 'protecao',
+    categoryName: 'Passiva Especial',
+    categoryColor: 'text-amber-300',
+    categoryBg: 'bg-amber-950/60',
+    categoryBorder: 'border-amber-400/80',
+    icon: '🌔',
+    shortDesc: 'Reduz em 15% todo dano recebido por Lunario.',
+    fullDesc:
+      'Passiva — Pele de Prata: O brilho lunar metálico envolve Lunario e reduz em 15% todo dano recebido de ataques e habilidades inimigas.',
+    visualDesc: 'Escamação lunar prateada refletindo impactos com clarão argênteo.',
   },
 
   // 1. PROTEÇÃO (Verde Lima)
@@ -305,10 +319,40 @@ export const CONDITIONS_REGISTRY: Record<string, ConditionConfig> = {
     categoryBg: 'bg-red-950/50',
     categoryBorder: 'border-red-500/70',
     icon: '☠️',
-    shortDesc: 'Reduz todos os atributos da unidade em 25%.',
+    shortDesc: 'Reduz todos os atributos da unidade em 25% (mín. 1; nunca mata).',
     fullDesc:
-      'Unidades afetadas por Praga ficam com todos os seus atributos (Vida, Ataque, Defesa e Poder) reduzidos em 25% enquanto o efeito durar.',
+      'Unidades afetadas por Praga ficam com todos os seus atributos (Vida, Ataque, Defesa e Poder) reduzidos em 25% enquanto o efeito durar. A redução respeita o mínimo de 1 e jamais mata a unidade.',
     visualDesc: 'Miasma sombrio púrpura-esverdeado e esporos pestilentos corroendo os atributos da carta.',
+    defaultDuration: '2 rodadas',
+  },
+  enfraquecido: {
+    key: 'enfraquecido',
+    name: 'Enfraquecer',
+    category: 'negativo',
+    categoryName: 'Negativo',
+    categoryColor: 'text-rose-400',
+    categoryBg: 'bg-rose-950/65',
+    categoryBorder: 'border-rose-500/80',
+    icon: '🔻',
+    shortDesc: 'Reduz o dano causado pela unidade em 40%.',
+    fullDesc:
+      'Enfraquecer: Condição negativa que drena o vigor ofensivo da unidade afetada, reduzindo em 40% todo o dano que ela causar em combate enquanto durar.',
+    visualDesc: 'Setas descendentes carmesim-sombrias e fissuras de perda de força drenando o ataque da carta.',
+    defaultDuration: '2 rodadas',
+  },
+  enfraquecer: {
+    key: 'enfraquecido',
+    name: 'Enfraquecer',
+    category: 'negativo',
+    categoryName: 'Negativo',
+    categoryColor: 'text-rose-400',
+    categoryBg: 'bg-rose-950/65',
+    categoryBorder: 'border-rose-500/80',
+    icon: '🔻',
+    shortDesc: 'Reduz o dano causado pela unidade em 40%.',
+    fullDesc:
+      'Enfraquecer: Condição negativa que drena o vigor ofensivo da unidade afetada, reduzindo em 40% todo o dano que ela causar em combate enquanto durar.',
+    visualDesc: 'Setas descendentes carmesim-sombrias e fissuras de perda de força drenando o ataque da carta.',
     defaultDuration: '2 rodadas',
   },
 
@@ -492,10 +536,10 @@ export const CONDITIONS_REGISTRY: Record<string, ConditionConfig> = {
     categoryBg: 'bg-rose-950/60',
     categoryBorder: 'border-rose-400/75',
     icon: '🩸',
-    shortDesc: 'Causa 2 de dano por rodada ativo. Na 4ª vez que causar dano, vira Hemorragia (-25% Vida Máx.).',
+    shortDesc: 'Causa 10% da Vida Máxima direto na Vida por rodada (ignora Defesa). 4 sangramentos ativam Hemorragia (+30%).',
     fullDesc:
-      'Causa 2 de dano a cada rodada ativo. Ao causar dano 4 vezes no mesmo inimigo, em sequência ou intercalando, o Sangramento se transforma em Hemorragia e causa 25% da Vida Máxima da unidade afetada. Após Hemorragia ativar na unidade, o contador de Sangramento reseta para ela, podendo receber Sangramento e Hemorragia novamente ao completar as 4 marcas. Unidades que causam Sangramento já contam +1 marca por golpe ao atacar (+2 marcas em um ataque com Ataque-Duplo), acelerando a Hemorragia.',
-    visualDesc: 'Cortes carmesins gotejantes com marcador de 4 marcas para explosão de Hemorragia.',
+      'Causa 10% da Vida Máxima da unidade (arredondado para cima, mín. 1) diretamente na Vida a cada rodada ativo, ignorando Defesa. A 1ª marca de Hemorragia só é acumulada ao sofrer dano de Sangramento ou ao receber uma renovação enquanto Sangramento já estiver ativo (+1 marca por golpe de renovação; Ataque-Duplo acelera ainda mais). Ao sangrar 4 vezes (seguidas ou intercaladas), ativa Hemorragia causando +30% da Vida Máxima (40% no total na rodada do gatilho) direto na Vida, ignorando Defesa, e reseta as marcas.',
+    visualDesc: 'Cortes carmesins gotejantes que drenam 10% da Vida Máxima por rodada até a ruptura de Hemorragia.',
   },
   hemorragia: {
     key: 'hemorragia',
@@ -506,10 +550,24 @@ export const CONDITIONS_REGISTRY: Record<string, ConditionConfig> = {
     categoryBg: 'bg-red-950/70',
     categoryBorder: 'border-red-500/80',
     icon: '💔',
-    shortDesc: 'Ativa ao completar 4 marcas de Sangramento: causa 25% da Vida Máxima e reseta o contador.',
+    shortDesc: 'Ativa ao completar 4 marcas de Sangramento: causa 30% da Vida Máxima direto na Vida (ignora Defesa) e reseta.',
     fullDesc:
-      'Quando o Sangramento causa dano pela 4ª vez no mesmo inimigo (em sequência ou intercalando), transforma-se em Hemorragia e causa instantaneamente 25% da Vida Máxima da unidade afetada diretamente na Vida, resetando o contador de marcas para 0.',
-    visualDesc: 'Ruptura sanguínea escarlate que drena 25% da Vida Máxima e desperta o Roubo de Vida de Gangnyr.',
+      'Só acumula sua 1ª marca ao receber dano de Sangramento (ou ao renovar Sangramento já ativo). Ao atingir 4 marcas (seguidas ou intercaladas), causa 30% da Vida Máxima da unidade (arredondado para cima, mín. 1) diretamente na Vida, ignorando Defesa — somando-se aos 10% do 4º Sangramento (40% no total) — e reseta o contador para 0.',
+    visualDesc: 'Ruptura sanguínea escarlate que drena 30% da Vida Máxima direto na Vida e desperta o Ataque-Duplo de Gangnyr.',
+  },
+  imovel: {
+    key: 'imovel',
+    name: 'Imóvel',
+    category: 'situacional',
+    categoryName: 'Situacionais',
+    categoryColor: 'text-cyan-200',
+    categoryBg: 'bg-cyan-950/65',
+    categoryBorder: 'border-cyan-400/75',
+    icon: '🗿',
+    shortDesc: 'Esta unidade não pode ser designada para atacar nem para defender.',
+    fullDesc:
+      'Unidades com o status IMÓVEL permanecem fixas no campo de batalha: não podem ser declaradas como atacantes nem selecionadas como defensoras, embora continuem ativando seus efeitos de invocação, fim/início de rodada e auras normalmente.',
+    visualDesc: 'Selo rúnico glacial que fixa a relíquia no campo de batalha.',
   },
 };
 
@@ -700,12 +758,18 @@ export function getConditionSourceStyle(
   const isNative = nature === 'passivo' || nature === 'unico';
   const priorityOrder = nature === 'passivo' ? 1 : nature === 'unico' ? 2 : 3;
 
-  // Special golden border: exclusively for the independent passives Aliança Angiris (👼), Irmãos (👥), and Corte das Fadas (🧚)
-  if (normKey === 'alianca_angiris' || normKey === 'irmaos' || normKey === 'corte_das_fadas') {
+  // Special golden border: exclusively for the independent passives Aliança Angiris (👼), Irmãos (👥), Corte das Fadas (🧚), and Pele de Prata (🌔)
+  if (
+    normKey === 'alianca_angiris' ||
+    normKey === 'irmaos' ||
+    normKey === 'corte_das_fadas' ||
+    normKey === 'pele_de_prata'
+  ) {
     const labelMap: Record<string, string> = {
       alianca_angiris: 'Passiva — Aliança Angiris',
       irmaos: 'Passiva — Irmãos',
       corte_das_fadas: 'Passiva — Corte das Fadas',
+      pele_de_prata: 'Passiva — Pele de Prata',
     };
     return {
       sourceType: 'passivo_especial',
@@ -777,13 +841,15 @@ export function getConditionSourceStyle(
 
 const PASSIVE_NATIVE_KEYS: Record<string, string[]> = {
   g_corcel: ['furtividade'],
-  g_bor: ['cura'],
-  g_daniel: ['roubo_de_vida'],
+  g_bor: ['cura', 'bravura'],
+  m_lamina_inverno: ['imovel'],
   m_moira: ['ataque_duplo', 'sangramento'],
   m_tiryu: ['sangramento'],
-  m_titano: ['ataque_duplo', 'cura'],
+  m_titano: ['ataque_duplo'],
+  g_lunario: ['pele_de_prata'],
   g_sebastian: ['ataque_duplo', 'roubo_de_vida'],
   m_cavaleiro_sem_nome: ['tenacidade'],
+  m_faleziel: ['tenacidade'],
   n_pedrinha: ['tenacidade'],
   g_gael: ['queimadura'],
   g_leo: ['queimadura'],
@@ -804,14 +870,16 @@ const UNIQUE_CARD_CONDITIONS: Record<string, string[]> = {
   n_polus: ['critico'],
   n_zael: ['ressurreicao'],
   m_inariel: ['queimadura'],
-  m_umael: ['enfrentar'],
+  m_umael: ['enfrentar', 'eletrificado'],
   n_torvyx: ['revelar'],
   n_saniel_lvl2: ['silencio'],
+  g_herox: ['imunidade', 'executar'],
   // Demais unidades com efeitos únicos
   g_barao_well: ['bravura', 'tenacidade'],
   g_barao_well_lvl2: ['cura', 'roubo_de_vida', 'eletrificado'],
   m_licia_lvl2: ['furtividade', 'etereo'],
-  m_titano_lvl2: ['ataque_duplo', 'sangramento', 'cura'],
+  m_titano: ['enfraquecido'],
+  m_titano_lvl2: ['ataque_duplo', 'sangramento', 'enfraquecido'],
   g_aurora: ['barreira'],
   n_ilio: ['dormindo', 'bravura', 'critico'],
   g_lunario: ['dormindo'],
@@ -823,7 +891,7 @@ const UNIQUE_CARD_CONDITIONS: Record<string, string[]> = {
   m_kore: ['congelado'],
   m_lamina_inverno: ['congelado'],
   g_salazar: ['entorpecer'],
-  n_helio: ['entorpecer'],
+  n_helio: ['bravura'],
   m_rei_mauricio: ['critico', 'bravura'],
   g_mago_uhr: ['revelar'],
   // Skill cards
@@ -863,7 +931,7 @@ const UNIQUE_CARD_CONDITIONS: Record<string, string[]> = {
   g_targor: ['praga'],
   m_atlaziel: ['executar', 'praga'],
   n_barelio: ['capturar'],
-  g_gangnyr: ['sangramento', 'hemorragia', 'roubo_de_vida'],
+  g_gangnyr: ['sangramento', 'hemorragia', 'ataque_duplo'],
   m_hamelia: ['furtividade', 'corrosao'],
 };
 
@@ -881,10 +949,14 @@ export function getCardConditionItems(card: CardInstance, includeUniquePreview: 
   const tid = (card.templateId || '').toLowerCase();
   const lvlKey = card.level === 2 ? `${tid}_lvl2` : tid;
   const passiveList = new Set<string>(PASSIVE_NATIVE_KEYS[tid] || []);
-  const uniqueList = new Set<string>([
-    ...(UNIQUE_CARD_CONDITIONS[tid] || []),
-    ...(UNIQUE_CARD_CONDITIONS[lvlKey] || []),
-  ]);
+  const uniqueList = new Set<string>(
+    card.isRedeemedAtlaziel
+      ? ['entorpecer']
+      : [
+          ...(UNIQUE_CARD_CONDITIONS[tid] || []),
+          ...(UNIQUE_CARD_CONDITIONS[lvlKey] || []),
+        ]
+  );
 
   // Independent Passives: Aliança Angiris (👼), Irmãos (👥), and Corte das Fadas (🧚) are separate passives!
   if (card.type === 'unit') {
@@ -968,6 +1040,13 @@ export function getCardConditionItems(card: CardInstance, includeUniquePreview: 
         originBadgeType: 'unidade_compartilhada',
         originKindLabel: 'Efeito Compartilhado entre Fadas',
         originDetail: 'Passiva compartilhada: ativa com 3 ou mais Fadas na mesa, salvando o jogador da morte 1x (+2 Vida rosa e +75% Poder às Fadas).',
+      };
+    }
+    if (configKey === 'pele_de_prata') {
+      return {
+        originBadgeType: 'proprio',
+        originKindLabel: 'Passiva Exclusiva da Unidade',
+        originDetail: 'Passiva exclusiva de Lunario: reduz em 15% todo dano recebido de ataques e habilidades inimigas.',
       };
     }
     if (card.type === 'skill') {
@@ -1136,6 +1215,11 @@ export function getCardConditionItems(card: CardInstance, includeUniquePreview: 
         }
         return withVisibility(permanentDuration());
       }
+      case 'enfraquecido':
+        if (card.enfraquecidoRoundsRemaining && card.enfraquecidoRoundsRemaining > 0) {
+          return withVisibility(formatRoundsDuration(card.enfraquecidoRoundsRemaining));
+        }
+        return withVisibility(permanentDuration());
       case 'roubo_de_vida':
         if (card.lifeStealRoundsRemaining && card.lifeStealRoundsRemaining > 0) {
           return withVisibility(formatRoundsDuration(card.lifeStealRoundsRemaining));
@@ -1215,6 +1299,7 @@ export function getCardConditionItems(card: CardInstance, includeUniquePreview: 
     if (key === 'praga') return Boolean((card.pragaRoundsRemaining && card.pragaRoundsRemaining > 0) || card.conditions?.has('praga'));
     if (key === 'corrosao') return Boolean((card.corrosaoRoundsRemaining && card.corrosaoRoundsRemaining > 0) || card.conditions?.has('corrosao'));
     if (key === 'sangramento') return Boolean((card.sangramentoRoundsRemaining && card.sangramentoRoundsRemaining > 0) || card.conditions?.has('sangramento'));
+    if (key === 'enfraquecido') return Boolean((card.enfraquecidoRoundsRemaining && card.enfraquecidoRoundsRemaining > 0) || card.conditions?.has('enfraquecido'));
     return Boolean(card.conditions?.has(key as ConditionEffect));
   };
 
@@ -1223,7 +1308,7 @@ export function getCardConditionItems(card: CardInstance, includeUniquePreview: 
     passiveList.forEach((k) => {
       const cfg = CONDITIONS_REGISTRY[k.toLowerCase()];
       const isNeg = cfg?.category === 'negativo';
-      const isSpecialPassive = k === 'alianca_angiris' || k === 'irmaos' || k === 'corte_das_fadas';
+      const isSpecialPassive = k === 'alianca_angiris' || k === 'irmaos' || k === 'corte_das_fadas' || k === 'pele_de_prata';
       if (isNeg && card.type === 'unit' && isAfflictedByNegative(cfg.key) && !includeUniquePreview) {
         return; // Let step 3/4 render it as an active received debuff if the unit is currently suffering from it
       }
@@ -1303,6 +1388,9 @@ export function getCardConditionItems(card: CardInstance, includeUniquePreview: 
     );
   } else if (card.sangramentoMarks && card.sangramentoMarks > 0 && !processedKeys.has('hemorragia')) {
     pushItem('hemorragia', 'recebido', `Marcas de Sangramento (${card.sangramentoMarks}/4 para Hemorragia)`);
+  }
+  if (card.enfraquecidoRoundsRemaining && card.enfraquecidoRoundsRemaining > 0 && !processedKeys.has('enfraquecido')) {
+    pushItem('enfraquecido', 'recebido', `Enfraquecer (${card.enfraquecidoRoundsRemaining} rodada(s) · -40% Dano)`);
   }
 
   // Sort strictly: 1º Passivos -> 2º Únicos -> 3º Recebidos

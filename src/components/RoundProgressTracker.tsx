@@ -16,6 +16,8 @@ interface RoundProgressTrackerProps {
   isCombatResolving: boolean;
   isPostAttackFinalTurn: boolean;
   isMobileView: boolean;
+  isManaMode?: boolean;
+  maxMana?: number;
 }
 
 export const RoundProgressTracker: React.FC<RoundProgressTrackerProps> = ({
@@ -33,6 +35,8 @@ export const RoundProgressTracker: React.FC<RoundProgressTrackerProps> = ({
   isCombatResolving,
   isPostAttackFinalTurn,
   isMobileView,
+  isManaMode = false,
+  maxMana = 2,
 }) => {
   const maxTier =
     round >= 10 ? 6 : round >= 9 ? 5 : round >= 7 ? 4 : round >= 5 ? 3 : round >= 3 ? 2 : 1;
@@ -129,11 +133,15 @@ export const RoundProgressTracker: React.FC<RoundProgressTrackerProps> = ({
   return (
     <div
       className={`flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-stone-950/90 border shadow-[inset_0_0_16px_rgba(0,0,0,0.85)] ${
-        willPassEndRound ? 'border-rose-400/60' : 'border-amber-500/35'
+        willPassEndRound
+          ? 'border-rose-400/60'
+          : isManaMode
+          ? 'border-sky-400/45'
+          : 'border-amber-500/35'
       } ${isMobileView ? 'px-2 py-0.5' : 'px-3 py-1'}`}
-      title={`Rodada ${round} · ${isPostAttackFinalTurn ? 'Turno Extra Pós-Ataque' : `Turno ${roundTurnNumber}`} (Tier até ${maxTier}) · Vez atual: ${activeName}${willPassEndRound ? ' · ATENÇÃO: Passar a vez encerra a rodada!' : ` · Próximo: ${nextLabel}`}`}
+      title={`Rodada ${round} · ${isPostAttackFinalTurn ? 'Turno Extra Pós-Ataque' : `Turno ${roundTurnNumber}`} (${isManaMode ? `Fractais de Mana: ${maxMana}/10 (+3 Recarga Hab.) · Todos os Tiers livres` : `Tier até ${maxTier}`}) · Vez atual: ${activeName}${willPassEndRound ? ' · ATENÇÃO: Passar a vez encerra a rodada!' : ` · Próximo: ${nextLabel}`}`}
     >
-      {/* Round, Turn & Tier Badge */}
+      {/* Round, Turn & Tier/Mana Badge */}
       <div className="flex items-center gap-1 pr-1.5 sm:pr-2 border-r border-stone-800 shrink-0">
         <span className="font-serif font-black text-amber-300 text-[10px] sm:text-xs tracking-wider tabular-nums whitespace-nowrap">
           R{round}
@@ -147,9 +155,15 @@ export const RoundProgressTracker: React.FC<RoundProgressTrackerProps> = ({
         >
           {turnBadgeText}
         </span>
-        <span className="text-[9px] sm:text-[10px] font-mono text-stone-400 tabular-nums whitespace-nowrap">
-          ≤T{maxTier}
-        </span>
+        {isManaMode ? (
+          <span className="text-[9px] sm:text-[10px] font-mono font-bold text-sky-300 tabular-nums whitespace-nowrap">
+            M{maxMana}/10
+          </span>
+        ) : (
+          <span className="text-[9px] sm:text-[10px] font-mono text-stone-400 tabular-nums whitespace-nowrap">
+            ≤T{maxTier}
+          </span>
+        )}
       </div>
 
       {/* Connected Stage Nodes */}

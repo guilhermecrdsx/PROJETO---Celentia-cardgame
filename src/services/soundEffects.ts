@@ -2247,6 +2247,9 @@ class SoundSystem {
       | 'kaliel_comunhao_angiris'
       | 'saniel_ascensao_lvl2'
       | 'targor_praga_breath'
+      | 'atlaziel_plague_wings'
+      | 'atlaziel_redeemed_radiance_wings'
+      | 'atlaziel_torpor_detonation'
       | 'atlaziel_fallen_execute'
       | 'barelio_chains_imprison'
       | 'barelio_usurp_tick'
@@ -2260,6 +2263,32 @@ class SoundSystem {
       | 'vilma_fire_barrier'
       | 'mago_uhr_draw_arcana'
       | 'gough_arrow_forge'
+      | 'herox_cosmic_execute'
+      | 'inariel_fire_wings'
+      | 'umael_enfrentar_bolt'
+      | 'milton_stone_blessing'
+      | 'lamina_criogenese'
+      | 'cavaleiro_tenacidade_onda'
+      | 'cavaleiro_partilha_dano'
+      | 'bor_fire_rally'
+      | 'ilio_sleep_growth'
+      | 'krust_player_heal'
+      | 'daniel_summon_block'
+      | 'zael_magic_cosmic_ward'
+      | 'barao_well_stance_shift'
+      | 'barao_well_storm_ascension'
+      | 'bonetrus_global_power_blessing'
+      | 'bonetrus_lvl2_ice_wave'
+      | 'craff_runic_presence'
+      | 'craff_rochedo_power_surge'
+      | 'helio_dual_flare_conjure'
+      | 'helio_first_attack_rally'
+      | 'helio_solar_overdrive'
+      | 'lunario_letargia_conjure'
+      | 'lunario_sleep_siphon'
+      | 'lunario_silver_skin_ward'
+      | 'titano_abyssal_weaken',
+    powerValue?: number
   ) {
     const out = this.getOutputNode();
     if (!out || !this.ctx) return;
@@ -2379,9 +2408,19 @@ class SoundSystem {
         break;
       }
       case 'saniel_lvl2_drain': {
-        tone(720, 240, 0.5, 'sine', 0.18);
-        tone(360, 960, 0.48, 'triangle', 0.16, 0.14);
-        [783.99, 1174.66].forEach((f, i) => tone(f, f * 1.04, 0.38, 'sine', 0.12, 0.22 + i * 0.06));
+        // Legendary Dimensional Soul-Harvest: rift tear -> 4 harmonic stat streams -> blazing archangelic supernova chord
+        noise(0.35, 'bandpass', 1800, 420, 0.22, 0);
+        tone(140, 62, 0.42, 'sawtooth', 0.22, 0);
+        // 4 rising stat-absorption harmonic streams (HP, ATK, DEF, PWR)
+        [329.63, 440, 587.33, 783.99].forEach((f, i) => {
+          tone(f, f * 1.65, 0.55, i % 2 === 0 ? 'triangle' : 'sine', 0.14, 0.22 + i * 0.12);
+        });
+        // Climax absorption supernova + seraphic choir
+        noise(0.55, 'highpass', 1400, 5200, 0.24, 0.95);
+        tone(160, 48, 0.72, 'sine', 0.28, 0.95);
+        [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((f, i) =>
+          tone(f, f * 1.025, 0.78, 'sine', 0.13, 0.98 + i * 0.055)
+        );
         break;
       }
       case 'fanx_aqua_blessing': {
@@ -2411,7 +2450,17 @@ class SoundSystem {
         tone(987.77, 1480, 0.32, 'triangle', 0.12, 0.1);
         break;
       }
-      case 'kore_death_blast':
+      case 'kore_death_blast': {
+        // Cryogenic shockwave: crisp ice crystal fracture -> sweeping sub-zero shockwave -> freezing crystalline chimes
+        noise(0.18, 'highpass', 3200, 6200, 0.22, 0);
+        tone(1760, 640, 0.22, 'triangle', 0.16, 0);
+        noise(0.82, 'bandpass', 1900, 520, 0.28, 0.16);
+        tone(420, 95, 0.56, 'sawtooth', 0.16, 0.18);
+        [1318.5, 1760, 2093, 2637].forEach((f, i) =>
+          tone(f, f * 0.985, 0.42, 'sine', 0.11, 0.34 + i * 0.065)
+        );
+        break;
+      }
       case 'juci_dragon_breath':
       case 'bonetrus_frost_fog': {
         noise(0.7, 'highpass', 1100, 2600, 0.24);
@@ -2450,8 +2499,12 @@ class SoundSystem {
         break;
       }
       case 'tyn_lightning_dodge': {
-        noise(0.22, 'highpass', 2200, 4800, 0.18);
-        tone(1400, 480, 0.2, 'sawtooth', 0.14);
+        // High-speed electric teleport zip + static afterimage crackle + snap-back
+        noise(0.18, 'highpass', 2600, 6200, 0.22, 0);
+        tone(1760, 520, 0.16, 'sawtooth', 0.16, 0);
+        tone(680, 2240, 0.18, 'triangle', 0.14, 0.12);
+        noise(0.22, 'bandpass', 1900, 4800, 0.18, 0.18);
+        tone(1318.5, 880, 0.2, 'sine', 0.12, 0.3);
         break;
       }
       case 'atormentador_fusion': {
@@ -2462,19 +2515,92 @@ class SoundSystem {
         break;
       }
       case 'atormentador_stun_bolt':
-      case 'karaty_chain_lightning':
-      case 'barao_well_lvl2_bolts': {
+      case 'karaty_chain_lightning': {
         noise(0.32, 'highpass', 1600, 3800, 0.24);
         tone(880, 190, 0.28, 'sawtooth', 0.18);
         tone(1320, 260, 0.22, 'square', 0.1, 0.08);
         break;
       }
-      case 'karlo_death_shockwave': {
-        tone(240, 52, 0.62, 'sawtooth', 0.24);
-        noise(0.55, 'bandpass', 900, 220, 0.26);
+      case 'barao_well_lvl2_bolts': {
+        // Cataclysmic Sky Thunderhead: deep barometric rumble -> 3 staggered blinding lightning cracks -> crackling plasma tail
+        tone(78, 34, 0.55, 'triangle', 0.28, 0);
+        noise(0.45, 'lowpass', 720, 140, 0.26, 0);
+        [0.18, 0.42, 0.66].forEach((delay, idx) => {
+          noise(0.34, 'highpass', 2200 + idx * 450, 6200, 0.28, delay);
+          tone(1380 - idx * 140, 160, 0.26, 'sawtooth', 0.19, delay);
+          tone(145, 42, 0.42, 'sine', 0.24, delay + 0.03);
+        });
+        [523.25, 783.99, 1046.5].forEach((f, i) => tone(f, f * 0.94, 0.45, 'triangle', 0.11, 0.72 + i * 0.06));
         break;
       }
-      case 'mesmerino_mirror':
+      case 'karlo_death_shockwave': {
+        const pwr = Math.max(1, powerValue ?? 12);
+        if (pwr >= 100) {
+          // SECRET APEX (100+ POWER): Exact 2.00s escalating cosmic singularity charge -> brief vacuum -> cataclysmic detonation!
+          // Rising cosmic turbine core (0.00s -> 1.88s)
+          tone(52, 680, 1.86, 'sawtooth', 0.14, 0.0);
+          tone(104, 1360, 1.86, 'sine', 0.16, 0.02);
+          tone(78, 920, 1.82, 'triangle', 0.12, 0.06);
+          noise(1.85, 'bandpass', 180, 4200, 0.22, 0.0);
+
+          // 5 accelerating gravitational pulse heartbeats during charge
+          const pulseTimes = [0.05, 0.48, 0.88, 1.24, 1.56];
+          pulseTimes.forEach((pt, idx) => {
+            const baseF = 110 + idx * 55;
+            tone(baseF, baseF * 1.9, 0.22, 'sine', 0.14 + idx * 0.025, pt);
+            noise(0.14, 'highpass', 1600 + idx * 450, 4200 + idx * 500, 0.11 + idx * 0.02, pt);
+          });
+
+          // Tense 120ms vacuum suck-in right before t = 2.00s
+          tone(1480, 190, 0.12, 'sine', 0.15, 1.88);
+
+          // t = 2.00s: COLOSSAL COSMIC SUPERNOVA DETONATION
+          tone(155, 22, 1.35, 'sawtooth', 0.34, 2.0);
+          tone(76, 18, 1.45, 'triangle', 0.34, 2.0);
+          tone(310, 42, 0.95, 'square', 0.14, 2.0);
+          noise(1.38, 'lowpass', 4200, 110, 0.38, 2.0);
+          noise(0.55, 'highpass', 2400, 7200, 0.24, 2.02);
+
+          // Radiant celestial-arcane shockwave harmonic cascade
+          [523.25, 783.99, 1046.5, 1318.5, 1567.98, 2093, 2637].forEach((f, i) =>
+            tone(f, f * 0.68, 0.62, i % 2 === 0 ? 'sine' : 'triangle', 0.13, 2.04 + i * 0.06)
+          );
+          break;
+        }
+
+        // Continuous Power Scaling (< 100 Power): scales charge duration, bass depth, and harmonic richness
+        const factor = Math.min(1, Math.max(0, (pwr - 10) / 90));
+        const detDelay = 0.34 + factor * 0.56; // 0.34s -> 0.90s
+        tone(88, 460 + factor * 480, detDelay - 0.03, 'sine', 0.16 + factor * 0.08, 0);
+        if (factor > 0.25) {
+          tone(130, 620 + factor * 520, detDelay - 0.05, 'triangle', 0.09 + factor * 0.07, 0.04);
+        }
+        noise(detDelay - 0.02, 'bandpass', 280, 2200 + factor * 1800, 0.16 + factor * 0.09, 0.02);
+
+        // Detonation scales in depth & punch with Karlo's Power
+        const blastDur = 0.78 + factor * 0.42;
+        tone(160 + factor * 30, 36 - factor * 12, blastDur, 'sawtooth', 0.24 + factor * 0.1, detDelay);
+        tone(82, 28 - factor * 8, blastDur + 0.08, 'triangle', 0.22 + factor * 0.1, detDelay);
+        noise(blastDur + 0.05, 'lowpass', 2200 + factor * 1400, 160, 0.28 + factor * 0.09, detDelay);
+
+        // Arcane crystalline shatter harmonics
+        const shimmerNotes =
+          factor > 0.55
+            ? [659.25, 783.99, 1174.66, 1567.98, 2093, 2637]
+            : [783.99, 1174.66, 1567.98, 2093];
+        shimmerNotes.forEach((f, i) =>
+          tone(f, f * 0.72, 0.36 + factor * 0.18, 'sine', 0.1 + factor * 0.04, detDelay + 0.04 + i * 0.05)
+        );
+        break;
+      }
+      case 'mesmerino_mirror': {
+        // Crystalline mirror rise -> harmonic doubling convergence -> glass shatter
+        [523.25, 783.99, 1046.5, 1567.98].forEach((f, i) => tone(f, f * 1.06, 0.38, 'sine', 0.14, i * 0.06));
+        tone(392, 1174.66, 0.42, 'triangle', 0.14, 0.28);
+        noise(0.24, 'highpass', 2400, 5600, 0.2, 0.56);
+        tone(1318.5, 1975.53, 0.35, 'sine', 0.13, 0.58);
+        break;
+      }
       case 'licia_lvl2_light_wave': {
         [587.33, 880, 1174.66, 1567.98].forEach((f, i) => tone(f, f * 1.04, 0.42, 'sine', 0.14, i * 0.06));
         break;
@@ -2484,7 +2610,15 @@ class SoundSystem {
         [392, 493.88, 587.33, 783.99].forEach((f, i) => tone(f, f, 0.45, 'triangle', 0.15, i * 0.06));
         break;
       }
-      case 'salazar_torpor':
+      case 'salazar_torpor': {
+        // Fiery fairy pollen swirl + hypnotic disorienting shimmer
+        noise(0.48, 'bandpass', 900, 2600, 0.18, 0);
+        [783.99, 932.33, 1174.66, 880, 698.46].forEach((f, i) =>
+          tone(f, f * 0.88, 0.34, i % 2 === 0 ? 'sine' : 'triangle', 0.13, 0.05 + i * 0.085)
+        );
+        tone(310, 145, 0.42, 'sawtooth', 0.12, 0.24);
+        break;
+      }
       case 'tiryu_self_harm': {
         tone(260, 110, 0.38, 'sawtooth', 0.16);
         noise(0.28, 'lowpass', 650, 180, 0.18);
@@ -2501,7 +2635,16 @@ class SoundSystem {
         [440, 659.25, 987.77].forEach((f, i) => tone(f, f * 0.96, 0.5, 'sine', 0.14, i * 0.09));
         break;
       }
-      case 'lunario_lvl2_consume':
+      case 'lunario_lvl2_consume': {
+        // Cosmic Eclipse Dream Devour: celestial vacuum -> dream shatter -> surging lunar resonance
+        tone(680, 190, 0.52, 'sine', 0.18, 0);
+        noise(0.46, 'bandpass', 1600, 420, 0.20, 0.08);
+        tone(180, 960, 0.56, 'triangle', 0.18, 0.28);
+        [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) =>
+          tone(f, f * 1.03, 0.52, 'sine', 0.13, 0.56 + i * 0.06)
+        );
+        break;
+      }
       case 'a_lua_lunario_obliterate': {
         tone(620, 220, 0.45, 'triangle', 0.18);
         tone(220, 880, 0.48, 'sine', 0.18, 0.18);
@@ -2509,8 +2652,13 @@ class SoundSystem {
         break;
       }
       case 'pcie_shield_block': {
-        tone(920, 680, 0.16, 'triangle', 0.22);
-        tone(1380, 1020, 0.2, 'sine', 0.16, 0.04);
+        // Hexagonal arcane dome deployment + crisp kinetic ricochet deflection
+        tone(587.33, 880, 0.14, 'triangle', 0.16, 0);
+        tone(1174.66, 1760, 0.18, 'sine', 0.18, 0.14);
+        noise(0.18, 'highpass', 2600, 5400, 0.22, 0.15);
+        [1318.5, 1567.98, 2093].forEach((f, i) =>
+          tone(f, f * 0.94, 0.26, 'sine', 0.11, 0.17 + i * 0.045)
+        );
         break;
       }
       // ---- NOVAS ANIMAÇÕES DIVINAS & ARCANJOS ----
@@ -2541,9 +2689,14 @@ class SoundSystem {
         break;
       }
       case 'falanx_onda_luz': {
-        tone(329.63, 659.25, 0.48, 'triangle', 0.18);
-        [659.25, 830.61, 987.77, 1318.5].forEach((f, i) => tone(f, f * 0.98, 0.42, 'sine', 0.12, 0.05 + i * 0.05));
-        noise(0.42, 'bandpass', 900, 2200, 0.16, 0.08);
+        // Sacred charge -> booming divine shockwave explosion + celestial chord
+        tone(220, 659.25, 0.24, 'triangle', 0.16, 0);
+        tone(140, 38, 0.82, 'sawtooth', 0.26, 0.22);
+        tone(90, 30, 0.86, 'triangle', 0.24, 0.22);
+        noise(0.75, 'lowpass', 2800, 220, 0.32, 0.22);
+        [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) =>
+          tone(f, f * 0.96, 0.52, 'sine', 0.13, 0.24 + i * 0.055)
+        );
         break;
       }
       case 'kamui_chamado_sagrado': {
@@ -2615,10 +2768,45 @@ class SoundSystem {
         [311.13, 277.18, 233.08].forEach((f, i) => tone(f, f * 0.88, 0.35, 'triangle', 0.14, 0.12 + i * 0.08));
         break;
       }
+      case 'atlaziel_plague_wings': {
+        // Deep fluid wingbeat upstroke -> powerful dark air-gust downstroke -> necrotic black-dust scatter
+        noise(0.32, 'bandpass', 260, 680, 0.18, 0.04);
+        noise(0.76, 'lowpass', 1350, 210, 0.30, 0.36);
+        tone(145, 52, 0.62, 'triangle', 0.20, 0.34);
+        noise(0.78, 'highpass', 1800, 620, 0.16, 0.48);
+        [277.18, 233.08, 185.0].forEach((f, i) =>
+          tone(f, f * 0.86, 0.42, 'sawtooth', 0.09, 0.44 + i * 0.09)
+        );
+        break;
+      }
+      case 'atlaziel_redeemed_radiance_wings': {
+        // Seraphic wingbeat sweep -> blinding divine flash chord (causing Torpor blindness)
+        noise(0.34, 'bandpass', 360, 1200, 0.18, 0.04);
+        noise(0.68, 'bandpass', 780, 3200, 0.24, 0.34);
+        tone(329.63, 659.25, 0.55, 'triangle', 0.16, 0.30);
+        [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((f, i) =>
+          tone(f, f * 1.03, 0.68, 'sine', 0.13, 0.36 + i * 0.055)
+        );
+        tone(2093, 2637, 0.42, 'sine', 0.10, 0.52);
+        break;
+      }
+      case 'atlaziel_torpor_detonation': {
+        // Blinding celestial Torpor marks converging -> crisp golden-violet solar detonation (-11 Resistance)
+        tone(440, 1174.66, 0.24, 'sine', 0.15, 0);
+        noise(0.22, 'highpass', 1800, 4800, 0.16, 0.04);
+        tone(180, 42, 0.72, 'sawtooth', 0.26, 0.24);
+        tone(95, 32, 0.78, 'triangle', 0.24, 0.24);
+        noise(0.68, 'lowpass', 2800, 220, 0.3, 0.24);
+        [587.33, 880, 1174.66, 1760].forEach((f, i) =>
+          tone(f, f * 0.84, 0.42, 'sine', 0.12, 0.26 + i * 0.05)
+        );
+        break;
+      }
       case 'atlaziel_fallen_execute': {
         noise(0.45, 'highpass', 1500, 4200, 0.26);
         tone(640, 92, 0.48, 'sawtooth', 0.22);
         [440, 329.63, 220, 146.83].forEach((f, i) => tone(f, f * 0.92, 0.42, 'triangle', 0.15, 0.1 + i * 0.07));
+        tone(523.25, 783.99, 0.36, 'sine', 0.14, 0.52);
         break;
       }
       case 'barelio_chains_imprison': {
@@ -2647,9 +2835,14 @@ class SoundSystem {
         break;
       }
       case 'gangnyr_hemorrhage_burst': {
-        noise(0.55, 'bandpass', 380, 1600, 0.28);
-        tone(520, 62, 0.55, 'sawtooth', 0.26);
-        [440, 554.37, 659.25, 880].forEach((f, i) => tone(f, f * 1.04, 0.42, 'sine', 0.15, 0.16 + i * 0.055));
+        // Blood surge -> twin rapid predator slashes (Ataque-Duplo awakening)
+        noise(0.32, 'bandpass', 420, 1600, 0.24, 0);
+        tone(420, 95, 0.38, 'sawtooth', 0.2, 0);
+        noise(0.2, 'highpass', 2200, 5600, 0.28, 0.28);
+        tone(920, 220, 0.22, 'sawtooth', 0.22, 0.28);
+        noise(0.22, 'highpass', 2600, 6200, 0.28, 0.44);
+        tone(1120, 280, 0.24, 'sawtooth', 0.22, 0.44);
+        [523.25, 659.25, 880].forEach((f, i) => tone(f, f * 1.05, 0.36, 'triangle', 0.13, 0.5 + i * 0.05));
         break;
       }
       case 'hamelia_putrid_corrosion': {
@@ -2696,6 +2889,228 @@ class SoundSystem {
         noise(0.24, 'highpass', 1600, 5200, 0.16);
         tone(587.33, 1174.66, 0.22, 'sawtooth', 0.11);
         tone(880.0, 1760.0, 0.24, 'triangle', 0.12, 0.06);
+        break;
+      }
+      case 'herox_cosmic_execute': {
+        // Cosmic blade summon shimmer -> razor starlight cleave -> deep dimensional rift split
+        [880, 1174.66, 1567.98].forEach((f, i) => tone(f, f * 1.12, 0.24, 'sine', 0.12, i * 0.045));
+        noise(0.24, 'highpass', 2400, 6800, 0.3, 0.24);
+        tone(1480, 180, 0.34, 'sawtooth', 0.24, 0.24);
+        tone(118, 28, 0.78, 'triangle', 0.28, 0.38);
+        noise(0.58, 'bandpass', 600, 2600, 0.24, 0.38);
+        [523.25, 783.99, 1318.5].forEach((f, i) => tone(f, f * 0.85, 0.46, 'sine', 0.11, 0.42 + i * 0.06));
+        break;
+      }
+      case 'inariel_fire_wings': {
+        // Flaming wingbeat lift -> roaring firestorm downstroke gust -> crackling embers
+        noise(0.32, 'bandpass', 320, 1100, 0.2, 0.04);
+        noise(0.82, 'lowpass', 1900, 280, 0.32, 0.34);
+        tone(180, 68, 0.68, 'sawtooth', 0.18, 0.34);
+        [440, 587.33, 739.99, 880].forEach((f, i) =>
+          tone(f, f * 1.06, 0.42, 'triangle', 0.12, 0.36 + i * 0.06)
+        );
+        noise(0.55, 'highpass', 1800, 4200, 0.16, 0.56);
+        break;
+      }
+      case 'umael_enfrentar_bolt': {
+        // High-voltage electric snap + archangel resonance + crackling overload
+        noise(0.32, 'highpass', 2200, 6200, 0.28, 0);
+        tone(1320, 220, 0.26, 'sawtooth', 0.22, 0);
+        tone(1760, 340, 0.24, 'square', 0.12, 0.06);
+        [659.25, 987.77, 1318.5].forEach((f, i) => tone(f, f * 1.02, 0.36, 'sine', 0.13, 0.16 + i * 0.05));
+        break;
+      }
+      case 'milton_stone_blessing': {
+        // Earth rumble + levitating pebbles clink + triumphant attack buff chime
+        tone(130, 58, 0.46, 'triangle', 0.24, 0);
+        noise(0.38, 'lowpass', 920, 240, 0.22, 0.02);
+        [392, 523.25, 659.25, 783.99].forEach((f, i) =>
+          tone(f, f * 1.04, 0.34, 'triangle', 0.14, 0.14 + i * 0.06)
+        );
+        break;
+      }
+      case 'lamina_criogenese': {
+        // Shattering glacier surge + arctic blizzard chord
+        noise(0.65, 'highpass', 1800, 5400, 0.28, 0.02);
+        tone(1240, 320, 0.46, 'triangle', 0.18, 0);
+        [783.99, 1046.5, 1318.51, 1567.98].forEach((f, i) =>
+          tone(f, f * 0.94, 0.44, 'sine', 0.12, 0.14 + i * 0.06)
+        );
+        break;
+      }
+      case 'cavaleiro_tenacidade_onda': {
+        // Metallic templar bell + golden tenacity aegis pulse
+        tone(220, 110, 0.55, 'triangle', 0.24, 0);
+        [440, 554.37, 659.25, 880].forEach((f, i) =>
+          tone(f, f * 1.02, 0.48, i % 2 === 0 ? 'triangle' : 'sine', 0.15, 0.08 + i * 0.06)
+        );
+        noise(0.32, 'bandpass', 1100, 2800, 0.14, 0.08);
+        break;
+      }
+      case 'cavaleiro_partilha_dano': {
+        // Resonant shield chain link hum distributing impact
+        tone(340, 190, 0.32, 'triangle', 0.2, 0);
+        [523.25, 659.25, 783.99].forEach((f, i) =>
+          tone(f, f * 0.98, 0.26, 'sine', 0.13, 0.06 + i * 0.04)
+        );
+        break;
+      }
+      case 'bor_fire_rally': {
+        // Warhorn flame burst + roaring brass fire chord
+        noise(0.54, 'bandpass', 360, 1850, 0.28, 0.02);
+        tone(196, 392, 0.46, 'sawtooth', 0.16, 0);
+        [392, 493.88, 587.33, 783.99].forEach((f, i) =>
+          tone(f, f * 1.06, 0.4, 'triangle', 0.14, 0.1 + i * 0.055)
+        );
+        break;
+      }
+      case 'ilio_sleep_growth': {
+        // Deep dreamlike hum swelling into powerful mythic resonance
+        tone(130.81, 196, 0.65, 'sine', 0.22, 0);
+        [261.63, 329.63, 392, 523.25].forEach((f, i) =>
+          tone(f, f * 1.05, 0.5, 'triangle', 0.12, 0.14 + i * 0.08)
+        );
+        break;
+      }
+      case 'krust_player_heal': {
+        // Abyssal tidal shimmer + restorative emerald-aqua chime
+        noise(0.42, 'bandpass', 600, 2200, 0.16, 0);
+        [392, 493.88, 587.33, 783.99, 987.77].forEach((f, i) =>
+          tone(f, f * 1.04, 0.44, 'sine', 0.13, 0.08 + i * 0.07)
+        );
+        break;
+      }
+      case 'daniel_summon_block': {
+        // Sacred cathedral seal slam + crystalline decree barrier
+        tone(185, 92.5, 0.48, 'triangle', 0.24, 0);
+        [587.33, 880, 1174.66].forEach((f, i) =>
+          tone(f, f * 0.96, 0.42, 'sine', 0.15, 0.08 + i * 0.07)
+        );
+        noise(0.28, 'highpass', 1800, 4800, 0.14, 0.05);
+        break;
+      }
+      case 'zael_magic_cosmic_ward': {
+        // Radiant archangelic deflection gong + prismatic shimmer
+        tone(880, 1318.5, 0.36, 'sine', 0.18, 0);
+        tone(1174.66, 1760, 0.42, 'triangle', 0.14, 0.04);
+        noise(0.26, 'highpass', 2400, 6200, 0.15, 0.02);
+        break;
+      }
+      // ---- TIER 5 LENDÁRIAS (NOVAS & MODERNIZADAS) ----
+      case 'barao_well_stance_shift': {
+        // Electric storm stance lock: crisp lightning discharge + metallic thunder-plate resonance
+        noise(0.32, 'highpass', 2000, 5600, 0.22, 0);
+        tone(660, 1320, 0.24, 'sawtooth', 0.15, 0);
+        tone(220, 440, 0.36, 'triangle', 0.18, 0.12);
+        [523.25, 783.99, 1046.5].forEach((f, i) => tone(f, f * 1.02, 0.38, 'sine', 0.12, 0.16 + i * 0.055));
+        break;
+      }
+      case 'barao_well_storm_ascension': {
+        // Storm Baron Level 2 Ascension: thundercloud swell -> twin sky strikes -> victorious storm fanfare
+        tone(84, 38, 0.68, 'triangle', 0.28, 0);
+        noise(0.75, 'bandpass', 480, 3400, 0.26, 0.05);
+        tone(1240, 220, 0.32, 'sawtooth', 0.20, 0.32);
+        tone(1480, 260, 0.32, 'sawtooth', 0.18, 0.52);
+        [329.63, 440, 523.25, 659.25, 880, 1318.5].forEach((f, i) =>
+          tone(f, f * 1.03, 0.72, i % 2 === 0 ? 'triangle' : 'sine', 0.14, 0.55 + i * 0.065)
+        );
+        break;
+      }
+      case 'bonetrus_global_power_blessing': {
+        // Glacial Sovereign Global Decree (+10 Power): deep glacial horn -> crystalline aurora sweep -> frost crown chime
+        tone(110, 164.81, 0.65, 'sawtooth', 0.18, 0);
+        noise(0.78, 'highpass', 1400, 4800, 0.22, 0.08);
+        [587.33, 880, 1174.66, 1479.98, 1760, 2349.32].forEach((f, i) =>
+          tone(f, f * 1.015, 0.58, 'sine', 0.13, 0.22 + i * 0.075)
+        );
+        break;
+      }
+      case 'bonetrus_lvl2_ice_wave': {
+        // Sovereign Frost Tidal Wave: sub-zero rumble -> sweeping blizzard glacier surge -> shattering crystal freeze
+        tone(120, 42, 0.68, 'triangle', 0.28, 0);
+        noise(0.95, 'bandpass', 720, 3600, 0.30, 0.06);
+        noise(0.45, 'highpass', 2800, 6800, 0.24, 0.48);
+        [1318.5, 1567.98, 2093, 2637].forEach((f, i) =>
+          tone(f, f * 0.97, 0.45, 'sine', 0.12, 0.52 + i * 0.06)
+        );
+        break;
+      }
+      case 'craff_runic_presence': {
+        // Runic Giant Monolith Awakening: seismic bass impact -> resonant stone rune choir
+        tone(98, 32, 0.72, 'triangle', 0.32, 0);
+        noise(0.55, 'lowpass', 620, 110, 0.28, 0);
+        [220, 329.63, 440, 587.33, 880].forEach((f, i) =>
+          tone(f, f * 1.02, 0.62, i < 2 ? 'triangle' : 'sine', 0.14, 0.18 + i * 0.075)
+        );
+        break;
+      }
+      case 'craff_rochedo_power_surge': {
+        // Rochedo Runic Empowerment (+5 Power): tectonic slam -> ascending emerald-gold chime
+        tone(130, 46, 0.48, 'triangle', 0.28, 0);
+        noise(0.32, 'lowpass', 880, 180, 0.22, 0);
+        [392, 523.25, 659.25, 987.77].forEach((f, i) =>
+          tone(f, f * 1.05, 0.44, 'sine', 0.14, 0.16 + i * 0.06)
+        );
+        break;
+      }
+      case 'helio_dual_flare_conjure': {
+        // Solar Twin-Flare Forge: blazing solar ignition -> twin whistling solar comets into hand
+        noise(0.62, 'bandpass', 650, 2900, 0.26, 0);
+        tone(293.66, 880, 0.38, 'sawtooth', 0.15, 0);
+        tone(440, 1174.66, 0.36, 'triangle', 0.15, 0.24);
+        [587.33, 880, 1174.66, 1567.98].forEach((f, i) =>
+          tone(f, f * 1.04, 0.46, 'sine', 0.13, 0.32 + i * 0.06)
+        );
+        break;
+      }
+      case 'helio_first_attack_rally': {
+        // Solar Dawn War-Rally (Bravura +10/+5): triumphant brass-solar fanfare + roaring sunflare wave
+        noise(0.72, 'bandpass', 480, 2600, 0.28, 0.04);
+        tone(196, 392, 0.52, 'sawtooth', 0.18, 0);
+        [392, 523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) =>
+          tone(f, f * 1.02, 0.68, i < 3 ? 'triangle' : 'sine', 0.15, 0.14 + i * 0.065)
+        );
+        break;
+      }
+      case 'helio_solar_overdrive': {
+        // Solar Supernova Solo Overdrive: intense plasma lock + blazing double-flare chord
+        noise(0.55, 'bandpass', 900, 3600, 0.26, 0);
+        tone(329.63, 1318.5, 0.45, 'sawtooth', 0.16, 0);
+        [523.25, 783.99, 1046.5, 1567.98].forEach((f, i) =>
+          tone(f, f * 1.03, 0.5, 'sine', 0.13, 0.18 + i * 0.06)
+        );
+        break;
+      }
+      case 'lunario_letargia_conjure': {
+        // Moonlit Letargia Conjure: silvery celestial chime cascade + velvety lunar breeze
+        noise(0.52, 'bandpass', 1200, 3200, 0.14, 0);
+        [880, 1174.66, 1318.5, 1567.98, 1975.53].forEach((f, i) =>
+          tone(f, f * 0.98, 0.56, 'sine', 0.12, 0.06 + i * 0.08)
+        );
+        break;
+      }
+      case 'lunario_sleep_siphon': {
+        // Dream Siphon (+10 Sapience): ethereal ascending stardust siphon
+        tone(440, 880, 0.48, 'sine', 0.15, 0);
+        [659.25, 987.77, 1318.5, 1760].forEach((f, i) =>
+          tone(f, f * 1.04, 0.42, 'sine', 0.12, 0.14 + i * 0.065)
+        );
+        break;
+      }
+      case 'lunario_silver_skin_ward': {
+        // Passiva Pele de Prata (-15% dmg): liquid-silver mirror chime + crystalline deflection
+        tone(1046.5, 1567.98, 0.34, 'sine', 0.16, 0);
+        tone(1318.5, 1975.53, 0.36, 'triangle', 0.12, 0.05);
+        noise(0.22, 'highpass', 2600, 6400, 0.14, 0.02);
+        break;
+      }
+      case 'titano_abyssal_weaken': {
+        // Abyssal Hydrostatic Crush (ENFRAQUECER -40%): deep ocean vortex -> crushing low sweep -> crimson-blue snap
+        tone(160, 44, 0.62, 'sawtooth', 0.24, 0);
+        noise(0.58, 'bandpass', 380, 1450, 0.24, 0.04);
+        [349.23, 293.66, 220, 174.61].forEach((f, i) =>
+          tone(f, f * 0.88, 0.42, 'triangle', 0.15, 0.16 + i * 0.07)
+        );
         break;
       }
     }
@@ -2945,6 +3360,69 @@ class SoundSystem {
         osc.start(start);
         osc.stop(start + 0.34);
       });
+    }
+  }
+
+  // ----------------------------------------------------
+  // FRACTAIS DE MANA (Spend & Round Refill Crystalline Cues)
+  // ----------------------------------------------------
+  public playManaSpend(cost: number = 1) {
+    const out = this.getOutputNode();
+    if (!out || !this.ctx) return;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const clampedCost = Math.max(1, Math.min(7, Math.floor(cost)));
+    const baseFreq = 520 + clampedCost * 34;
+
+    // Crisp faceted prism absorb chime
+    [baseFreq, baseFreq * 1.498].forEach((freq, idx) => {
+      const start = t + idx * 0.032;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.86, start + 0.16);
+
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(idx === 0 ? 0.11 : 0.08, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.18);
+
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(start);
+      osc.stop(start + 0.2);
+    });
+  }
+
+  public playManaRefill(newMax: number = 2) {
+    const out = this.getOutputNode();
+    if (!out || !this.ctx) return;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
+    const count = Math.max(2, Math.min(7, Math.floor(newMax)));
+    const step = 0.045;
+
+    for (let i = 0; i < count; i++) {
+      const start = t + i * step;
+      const freq = scale[i];
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i === count - 1 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.012, start + 0.26);
+
+      const peak = i === count - 1 ? 0.11 : 0.065;
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(peak, start + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.28);
+
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(start);
+      osc.stop(start + 0.3);
     }
   }
 }

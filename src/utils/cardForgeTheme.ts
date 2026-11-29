@@ -1,3 +1,5 @@
+import { HIDE_TIER_6_BORDER } from '../data/cards';
+
 export interface ForgedTierPalette {
   name: string;
   outerMetalGradient: string;
@@ -130,9 +132,10 @@ export const FORGED_TIER_PALETTES: Record<number, ForgedTierPalette> = {
 
 export function getForgedPalette(
   tier: number,
-  options?: { isLevel2?: boolean; isFugaz?: boolean; isSkill?: boolean }
+  options?: { isLevel2?: boolean; isFugaz?: boolean; isSkill?: boolean; allowHiddenTier6?: boolean }
 ): ForgedTierPalette {
-  const base = FORGED_TIER_PALETTES[tier] || FORGED_TIER_PALETTES[1];
+  const effectiveTier = HIDE_TIER_6_BORDER && !options?.allowHiddenTier6 && tier >= 6 ? 5 : tier;
+  const base = FORGED_TIER_PALETTES[effectiveTier] || FORGED_TIER_PALETTES[1];
 
   if (options?.isFugaz) {
     return {
@@ -145,7 +148,7 @@ export function getForgedPalette(
     };
   }
 
-  if (options?.isLevel2 && tier < 6) {
+  if (options?.isLevel2 && effectiveTier < 6) {
     return {
       ...base,
       outerMetalGradient: 'linear-gradient(145deg, #fef9c3 0%, #fbbf24 24%, #92400e 50%, #fde047 76%, #b45309 100%)',

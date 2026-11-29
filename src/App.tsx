@@ -14,6 +14,8 @@ import { AuthModal } from './components/AuthModal';
 import { PvpLobbyModal } from './components/PvpLobbyModal';
 import { MobileOrientationGuard } from './components/MobileOrientationGuard';
 import { DEFAULT_DECK_IDS, DECK_PRESETS } from './logic/deckFactory';
+import { isManaLabFeatureEnabled } from './logic/manaSystem';
+import type { SummonRuleMode } from './types/game';
 import { OnlineMatchBootstrap } from './types/pvp';
 import { pvpSocket } from './services/pvpSocket';
 import {
@@ -87,6 +89,7 @@ export default function App() {
   const [isTestingArena, setIsTestingArena] = useState<boolean>(false);
   const [isTutorialMode, setIsTutorialMode] = useState<boolean>(false);
   const [isGuidedPviaMode, setIsGuidedPviaMode] = useState<boolean>(false);
+  const [summonRuleMode, setSummonRuleMode] = useState<SummonRuleMode>('classic');
   const [builderSlotId, setBuilderSlotId] = useState<number>(1);
 
   const handleStartGame = (
@@ -100,6 +103,7 @@ export default function App() {
     setIsTestingArena(false);
     setIsTutorialMode(false);
     setIsGuidedPviaMode(guided);
+    setSummonRuleMode('classic');
     setIsGameModeModalOpen(false);
     setIsOnlineLobbyOpen(false);
     setScreen('playing');
@@ -112,6 +116,7 @@ export default function App() {
     setIsTestingArena(false);
     setIsTutorialMode(true);
     setIsGuidedPviaMode(false);
+    setSummonRuleMode('classic');
     setIsGameModeModalOpen(false);
     setIsOnlineLobbyOpen(false);
     setScreen('playing');
@@ -141,6 +146,7 @@ export default function App() {
     setIsTestingArena(false);
     setIsTutorialMode(false);
     setIsGuidedPviaMode(false);
+    setSummonRuleMode('classic');
     setIsOnlineLobbyOpen(false);
     setIsGameModeModalOpen(false);
     setIsDeckSelectorOpen(false);
@@ -154,6 +160,21 @@ export default function App() {
     setIsTestingArena(true);
     setIsTutorialMode(false);
     setIsGuidedPviaMode(false);
+    setSummonRuleMode('classic');
+    setIsGameModeModalOpen(false);
+    setIsOnlineLobbyOpen(false);
+    setScreen('playing');
+  };
+
+  const handleOpenManaLab = () => {
+    if (!isManaLabFeatureEnabled()) return;
+    setOnlineMatchBootstrap(null);
+    setGameMode('ai');
+    setMatchType('normal');
+    setIsTestingArena(false);
+    setIsTutorialMode(false);
+    setIsGuidedPviaMode(false);
+    setSummonRuleMode('mana');
     setIsGameModeModalOpen(false);
     setIsOnlineLobbyOpen(false);
     setScreen('playing');
@@ -288,7 +309,7 @@ export default function App() {
           key={
             onlineMatchBootstrap
               ? `online_${onlineMatchBootstrap.roomCode}_${onlineMatchBootstrap.matchInstanceId || 'initial'}`
-              : `${gameMode}_${matchType}_${isTestingArena}_${isTutorialMode}_${isGuidedPviaMode}`
+              : `${gameMode}_${matchType}_${isTestingArena}_${isTutorialMode}_${isGuidedPviaMode}_${summonRuleMode}`
           }
           gameMode={gameMode}
           matchType={matchType}
@@ -296,6 +317,7 @@ export default function App() {
           isTestingArena={isTestingArena}
           isTutorialMode={isTutorialMode}
           isGuidedPviaMode={isGuidedPviaMode}
+          summonRuleMode={summonRuleMode}
           activeDeckName={activeDeckName}
           customPlayerDeckCardIds={playerDeckCardIds}
           onOpenDeckBuilder={() => handleOpenDeckBuilder(playerState?.activeSlotId || 1, 'playing')}
@@ -314,6 +336,7 @@ export default function App() {
         onSelectMode={(mode, type, guided) => handleStartGame(mode, type, guided)}
         onOpenOnlineLobby={(type) => handleOpenOnlineLobby(type, 'mode_select')}
         onOpenTestingArena={handleOpenTestingArena}
+        onOpenManaLab={handleOpenManaLab}
         onStartTutorial={handleStartTutorial}
         onOpenDeckBuilder={() =>
           handleOpenDeckBuilder(playerState?.activeSlotId || 1, 'mode_select')

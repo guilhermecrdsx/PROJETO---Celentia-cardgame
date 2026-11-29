@@ -1,7 +1,14 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { CardInstance, ElementType, TierType } from '../types/game';
-import { CARD_TEMPLATES } from '../data/cards';
+import { CARD_TEMPLATES, isCardDisabled } from '../data/cards';
 import { createCardInstance } from '../logic/deckFactory';
+import {
+  CURATED_MANA_CARD_ID_SET,
+  getSkillManaCost,
+  getMaxReserveManaForRound,
+  MAX_MANA_FRACTALS,
+  MAX_SKILL_MANA,
+} from '../logic/manaSystem';
 import { CardView } from './CardView';
 import { FormattedCardDescription } from './FormattedCardDescription';
 import {
@@ -23,6 +30,8 @@ import {
   Snowflake,
   ArrowUpToLine,
   Sun,
+  Gem,
+  RotateCcw,
 } from 'lucide-react';
 import { sound } from '../services/soundEffects';
 
@@ -43,6 +52,21 @@ interface TestingArenaDrawerProps {
   onPutCardOnTopOfDeck?: (card: CardInstance) => void;
   currentTopCardName?: string;
   deckCount?: number;
+  isManaMode?: boolean;
+  round?: number;
+  freeSkillMana?: boolean;
+  onToggleFreeSkillMana?: () => void;
+  playerMana?: number;
+  playerMaxMana?: number;
+  playerSkillMana?: number;
+  opponentMana?: number;
+  opponentMaxMana?: number;
+  opponentSkillMana?: number;
+  onRefillMana?: () => void;
+  onAddMaxMana?: () => void;
+  onFillMaxMana?: () => void;
+  onAddSkillMana?: () => void;
+  onResetMana?: () => void;
 }
 
 const ELEMENTS: { label: string; value: ElementType | 'all'; icon: React.ReactNode; color: string }[] = [
@@ -76,6 +100,21 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
   onPutCardOnTopOfDeck,
   currentTopCardName,
   deckCount,
+  isManaMode = false,
+  round = 1,
+  freeSkillMana = false,
+  onToggleFreeSkillMana,
+  playerMana = 1,
+  playerMaxMana = 1,
+  playerSkillMana = 0,
+  opponentMana = 1,
+  opponentMaxMana = 1,
+  opponentSkillMana = 0,
+  onRefillMana,
+  onAddMaxMana,
+  onFillMaxMana,
+  onAddSkillMana,
+  onResetMana,
 }) => {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -83,10 +122,16 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
   const [selectedSkillFilter, setSelectedSkillFilter] = useState<'all' | 'rapida' | 'lenta' | 'fugaz'>('all');
   const [selectedElement, setSelectedElement] = useState<ElementType | 'all'>('all');
   const [selectedTier, setSelectedTier] = useState<TierType | 'all'>('all');
+  const [poolScope, setPoolScope] = useState<'curated' | 'all'>(isManaMode ? 'curated' : 'all');
+
+  useEffect(() => {
+    setPoolScope(isManaMode ? 'curated' : 'all');
+  }, [isManaMode]);
 
   const filteredCards = useMemo(() => {
     return CARD_TEMPLATES.filter((template) => {
-      if (template.id === 'pack_atormentador' || template.id === 'dummy_target' || template.isSecret) return false;
+      if (template.id === 'pack_atormentador' || template.id === 'dummy_target' || template.isSecret || isCardDisabled(template)) return false;
+      if (isManaMode && poolScope === 'curated' && !CURATED_MANA_CARD_ID_SET.has(template.id)) return false;
 
       if (selectedType === 'unit' && template.type !== 'unit') return false;
       if (selectedType === 'skill' && template.type !== 'skill') return false;
@@ -116,9 +161,7 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
         }
       }
       if (selectedTier !== 'all') {
-        if (selectedTier === 5) {
-          if (template.tier !== 5 && template.tier !== 6) return false;
-        } else if (template.tier !== selectedTier) {
+        if (template.tier !== selectedTier) {
           return false;
         }
       }
@@ -130,7 +173,7 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
       }
       return true;
     });
-  }, [searchTerm, selectedType, selectedSkillFilter, selectedElement, selectedTier]);
+  }, [searchTerm, selectedType, selectedSkillFilter, selectedElement, selectedTier, isManaMode, poolScope]);
 
   if (!isOpen) return null;
 
@@ -237,6 +280,80 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
               <Trash2 size={12} className="text-stone-400 shrink-0" /> Limpar Mão Inimiga
             </button>
           )}
+        </div>
+
+        {/* Skill Mana Fractals (3 Main + 2 Reserve) Sandbox Controls — Always available in Testing Arena */}
+        <div className="px-4 py-2.5 bg-gradient-to-r from-sky-950/60 via-indigo-950/55 to-sky-950/60 border-b border-cyan-500/30 flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2 text-[11px] flex-wrap">
+            <span className="font-serif font-black text-cyan-200 uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap">
+              <Gem size={13} className="text-cyan-300 shrink-0" />
+              Mana de Habilidades ({MAX_MANA_FRACTALS}+{MAX_SKILL_MANA} Res.)
+            </span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono tabular-nums text-[10px] text-cyan-200/90 whitespace-nowrap">
+                Você <strong>{playerMana}/{playerMaxMana}</strong>{' '}
+                <span className="text-violet-300">(+{playerSkillMana}/{getMaxReserveManaForRound(round)})</span> · Rival{' '}
+                <strong>{opponentMana}/{opponentMaxMana}</strong>{' '}
+                <span className="text-violet-300">(+{opponentSkillMana})</span>
+              </span>
+              {onToggleFreeSkillMana && (
+                <button
+                  type="button"
+                  onClick={() => onToggleFreeSkillMana()}
+                  className={`px-2 py-0.5 rounded-lg border font-mono font-black text-[10px] transition-all cursor-pointer whitespace-nowrap ${
+                    freeSkillMana
+                      ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200 shadow-[0_0_10px_rgba(52,211,153,0.4)]'
+                      : 'bg-stone-900/90 border-stone-600 text-stone-300 hover:border-cyan-400/60'
+                  }`}
+                  title="Alterna Mana Livre para conjurar qualquer Habilidade sem custo de Fractais na Arena de Testes"
+                >
+                  {freeSkillMana ? '∞ Mana Livre: ON' : 'Mana Livre: OFF'}
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="grid grid-cols-5 gap-1.5">
+            <button
+              type="button"
+              onClick={() => onRefillMana?.()}
+              className="px-1.5 py-1.5 rounded-lg bg-cyan-950/80 hover:bg-cyan-900 text-cyan-100 border border-cyan-400/45 font-serif font-bold text-[10px] flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+              title="Recarrega os Fractais principais atuais até o limite da rodada"
+            >
+              <RefreshCw size={11} className="text-cyan-300 shrink-0" /> Recarregar
+            </button>
+            <button
+              type="button"
+              onClick={() => onAddMaxMana?.()}
+              className="px-1.5 py-1.5 rounded-lg bg-sky-950/80 hover:bg-sky-900 text-sky-100 border border-sky-400/45 font-serif font-bold text-[10px] flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+              title="Concede +1 Fractal Principal permanente (simula cartas futuras que expandem o limite principal)"
+            >
+              <Plus size={11} className="text-sky-300 shrink-0" /> +1 Princ.
+            </button>
+            <button
+              type="button"
+              onClick={() => onFillMaxMana?.()}
+              className="px-1.5 py-1.5 rounded-lg bg-indigo-950/80 hover:bg-indigo-900 text-amber-200 border border-amber-400/45 font-serif font-bold text-[10px] flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+              title="Preenche os 3 Fractais Principais + 2 de Reserva (teto 5)"
+            >
+              <Gem size={11} className="text-amber-300 shrink-0" /> Cheio 3+2
+            </button>
+            <button
+              type="button"
+              onClick={() => onAddSkillMana?.()}
+              className="px-1.5 py-1.5 rounded-lg bg-violet-950/80 hover:bg-violet-900 text-violet-100 border border-violet-400/50 font-serif font-bold text-[10px] flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+              title={`Preenche a Reserva de Habilidades para ${MAX_SKILL_MANA}/${MAX_SKILL_MANA}`}
+            >
+              <Sparkles size={11} className="text-violet-300 shrink-0" /> +{MAX_SKILL_MANA} Res.
+            </button>
+            <button
+              type="button"
+              onClick={() => onResetMana?.()}
+              className="px-1.5 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-200 border border-stone-600/70 font-serif font-bold text-[10px] flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+              title="Reseta Fractais para o valor base da rodada atual (remove bônus e zera Reserva)"
+            >
+              <RotateCcw size={11} className="text-stone-400 shrink-0" /> Reset
+            </button>
+          </div>
         </div>
 
         {/* Top of Deck Status Banner */}
@@ -377,8 +494,8 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
             ))}
           </div>
 
-          {/* Tier filters */}
-          <div className="flex items-center gap-1 text-[11px] text-stone-400">
+          {/* Tier filters & Curated Mana Pool toggle */}
+          <div className="flex flex-wrap items-center gap-1 text-[11px] text-stone-400">
             <span className="font-semibold text-stone-500 mr-1">Tier:</span>
             {(['all', 1, 2, 3, 4, 5] as const).map((t) => (
               <button
@@ -386,13 +503,44 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
                 onClick={() => setSelectedTier(t)}
                 className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
                   selectedTier === t
-                    ? 'bg-amber-400 text-stone-950 font-bold'
+                    ? isManaMode
+                      ? 'bg-cyan-400 text-stone-950 font-bold'
+                      : 'bg-amber-400 text-stone-950 font-bold'
                     : 'bg-stone-900 hover:bg-stone-800 text-stone-400'
                 }`}
               >
                 {t === 'all' ? 'Todos' : `T${t}`}
               </button>
             ))}
+
+            {isManaMode && (
+              <div className="ml-2 inline-flex items-center rounded-lg bg-stone-900 border border-cyan-500/30 p-0.5 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => setPoolScope('curated')}
+                  className={`px-2 py-0.5 rounded font-bold transition-colors cursor-pointer ${
+                    poolScope === 'curated'
+                      ? 'bg-cyan-500/90 text-stone-950'
+                      : 'text-stone-400 hover:text-stone-200'
+                  }`}
+                  title="Base curada de testes (5–10 cartas por Tier)"
+                >
+                  Base Mana ({CURATED_MANA_CARD_ID_SET.size})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPoolScope('all')}
+                  className={`px-2 py-0.5 rounded font-bold transition-colors cursor-pointer ${
+                    poolScope === 'all'
+                      ? 'bg-amber-500/90 text-stone-950'
+                      : 'text-stone-400 hover:text-stone-200'
+                  }`}
+                >
+                  Todas
+                </button>
+              </div>
+            )}
+
             <span className="ml-auto text-stone-500 tabular-nums">{filteredCards.length} cartas</span>
           </div>
         </div>
@@ -407,13 +555,15 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
                 className="p-3 rounded-2xl bg-stone-900/75 border border-white/10 hover:border-amber-500/50 transition-all flex flex-col justify-between gap-2 shadow-md group"
               >
                 <div className="flex items-center justify-center py-1">
-                  <CardView card={previewCard} size="sm" isPlayable={false} />
+                  <CardView card={previewCard} size="sm" isPlayable={false} manaMode={isManaMode} />
                 </div>
 
                 <div className="text-center">
                   <div className="font-bold text-xs text-amber-200 line-clamp-1">{template.name}</div>
                   <div className="text-[10px] text-stone-400 font-mono">
-                    Tier {template.tier} · {template.element} · {template.type === 'unit' ? 'Unidade' : 'Habilidade'}
+                    Tier {template.tier}
+                    {template.type === 'skill' ? ` · ${getSkillManaCost(template)}◆ Mana` : ''} · {template.element} ·{' '}
+                    {template.type === 'unit' ? 'Unidade' : 'Habilidade'}
                   </div>
                   {template.effectDescription && (
                     <div className="mt-1.5 p-2 rounded-xl bg-stone-950/70 border border-stone-800/80">

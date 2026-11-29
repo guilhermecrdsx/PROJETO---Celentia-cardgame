@@ -220,7 +220,9 @@ export function syncClassPowerBonuses(card: CardInstance): void {
       const removeHp = Math.abs(deltaHp);
       const prevHp = card.hp;
       card.maxHp = Math.max(1, card.maxHp - removeHp);
-      card.hp = Math.min(card.maxHp, card.hp);
+      if (card.hp > 0) {
+        card.hp = Math.max(1, Math.min(card.maxHp, card.hp));
+      }
       if (isMaskedByVoto) {
         card.votoSilencioTeluricoBonusRemoved =
           (card.votoSilencioTeluricoBonusRemoved ?? 0) + removeHp;
@@ -526,7 +528,7 @@ export function calculateCombatDamage(
     damage += pwr;
   }
 
-  // Passiva de Milton: +25% de dano para unidades Telúricas aliadas se Milton estiver na mesa aliada
+  // Passiva de Milton: +30% de dano para unidades Telúricas aliadas se Milton estiver na mesa aliada
   if (
     (hasCardClass(attacker, 'Telúrico') || hasCardClass(attacker, 'Terra')) &&
     attackerBoard &&
@@ -536,18 +538,18 @@ export function calculateCombatDamage(
       (c) => (c.templateId === 'n_milton' || c.name.toLowerCase().includes('milton')) && c.hp > 0 && c.silencedRounds === 0
     );
     if (hasMilton) {
-      damage = Math.round(damage * 1.25);
+      damage = Math.round(damage * 1.30);
     }
   }
 
-  // Inariel, o Arcanjo: Atacar inimigos já com Queimadura ativa aumenta o dano causado por Inariel em 25%
+  // Inariel, o Arcanjo: Atacar inimigos já com Queimadura ativa aumenta o dano causado por Inariel em 30%
   if (
     (attacker.templateId === 'm_inariel' || attacker.name.toLowerCase().includes('inariel')) &&
     attacker.silencedRounds === 0 &&
     defender &&
     (defender.conditions.has('queimadura') || (defender.burnTurnsRemaining != null && defender.burnTurnsRemaining > 0))
   ) {
-    damage = Math.round(damage * 1.25);
+    damage = Math.round(damage * 1.30);
   }
 
   // ELETRIFICADO: Unidades eletrificadas recebem +20% de dano ELÉTRICO
@@ -572,6 +574,34 @@ export function calculateCombatDamage(
     defenderHasTorpor
   ) {
     damage = damage * 2;
+  }
+
+  // Craff, o Gigante Rúnico: Enquanto estiver na mesa, concede um bônus de 40% da Vida Máxima de cada unidade aliada em dano individualmente
+  if (attackerBoard && attackerBoard.length > 0) {
+    const hasCraff = attackerBoard.some(
+      (c) => (c.templateId === 'g_craff' || c.name.toLowerCase().includes('craff')) && c.hp > 0 && c.silencedRounds === 0
+    );
+    if (hasCraff) {
+      damage += Math.floor((attacker.maxHp || 0) * 0.40);
+    }
+  }
+
+  // Bonetrus: Causa +25% de dano adicional em unidades afligidas por CONGELAR
+  if (
+    (attacker.templateId === 'm_bonetrus' || attacker.name.toLowerCase().includes('bonetrus')) &&
+    attacker.silencedRounds === 0 &&
+    defender &&
+    (defender.conditions.has('congelado') || (defender.freezeRoundsRemaining != null && defender.freezeRoundsRemaining > 0))
+  ) {
+    damage = Math.round(damage * 1.25);
+  }
+
+  // ENFRAQUECER: Reduz o dano causado pela unidade em 40%
+  if (
+    attacker.conditions.has('enfraquecido') ||
+    (attacker.enfraquecidoRoundsRemaining != null && attacker.enfraquecidoRoundsRemaining > 0)
+  ) {
+    damage = Math.round(damage * 0.60);
   }
 
   return Math.max(0, damage);
@@ -701,30 +731,46 @@ export function applyPragaToUnit(
     return true;
   }
 
-  const redMaxHp = Math.floor(card.maxHp * 0.25);
-  const redHp = Math.floor(card.hp * 0.25);
-  const redAtk = Math.floor(card.atk * 0.25);
-  const redDef = Math.floor(card.def * 0.25);
-  const redPwr = Math.floor(card.power * 0.25);
+  const prevMaxHp = card.maxHp;
+  const prevHp = card.hp;
+  const prevAtk = card.atk;
+  const prevDef = card.def;
+  const prevPwr = card.power;
 
-  card.pragaReducedMaxHp = redMaxHp;
-  card.pragaReducedHp = redHp;
-  card.pragaReducedAtk = redAtk;
-  card.pragaReducedDef = redDef;
-  card.pragaReducedPower = redPwr;
+  const rawRedMaxHp = Math.floor(prevMaxHp * 0.25);
+  const rawRedHp = Math.floor(prevHp * 0.25);
+  const rawRedAtk = Math.floor(prevAtk * 0.25);
+  const rawRedDef = Math.floor(prevDef * 0.25);
+  const rawRedPwr = Math.floor(prevPwr * 0.25);
 
-  card.maxHp = Math.max(1, card.maxHp - redMaxHp);
-  card.hp = Math.max(1, Math.min(card.maxHp, card.hp - redHp));
+  // PRAGA nunca mata a unidade e reduz atributos no máximo até o mínimo de 1
+  const nextMaxHp = Math.max(1, prevMaxHp - rawRedMaxHp);
+  const nextHp = Math.max(1, Math.min(nextMaxHp, prevHp - rawRedHp));
+  const nextAtk = prevAtk > 0 ? Math.max(1, prevAtk - rawRedAtk) : 0;
+  const nextDef = prevDef > 0 ? Math.max(1, prevDef - rawRedDef) : 0;
+  const nextPwr = prevPwr > 0 ? Math.max(1, prevPwr - rawRedPwr) : 0;
+
+  card.maxHp = nextMaxHp;
+  card.hp = nextHp;
+  card.atk = nextAtk;
+  card.def = nextDef;
+  card.power = nextPwr;
+
+  card.pragaReducedMaxHp = Math.max(0, prevMaxHp - nextMaxHp);
+  card.pragaReducedHp = Math.max(0, prevHp - nextHp);
+  card.pragaReducedAtk = Math.max(0, prevAtk - nextAtk);
+  card.pragaReducedDef = Math.max(0, prevDef - nextDef);
+  card.pragaReducedPower = Math.max(0, prevPwr - nextPwr);
+
   if (card.element === 'Cósmico' || card.sapience != null) {
-    card.sapience = card.hp;
+    card.sapience = Math.max(1, card.hp);
     if (card.baseSapience != null) {
-      card.pragaReducedSapience = Math.floor(card.baseSapience * 0.25);
-      card.baseSapience = Math.max(1, card.baseSapience - card.pragaReducedSapience);
+      const prevBaseSap = card.baseSapience;
+      const nextBaseSap = Math.max(1, prevBaseSap - Math.floor(prevBaseSap * 0.25));
+      card.pragaReducedSapience = Math.max(0, prevBaseSap - nextBaseSap);
+      card.baseSapience = nextBaseSap;
     }
   }
-  card.atk = Math.max(0, card.atk - redAtk);
-  card.def = Math.max(0, card.def - redDef);
-  card.power = Math.max(0, card.power - redPwr);
 
   card.conditions.add('praga');
   card.pragaRoundsRemaining = rounds;
@@ -812,7 +858,8 @@ export function resolveCombatPair(
   onAttackerHealedPlayer?: (amount: number) => void,
   isAttackerSolo: boolean = false,
   hasOSolLvl2Attacking: boolean = false,
-  hasOSolLvl2Defending: boolean = false
+  hasOSolLvl2Defending: boolean = false,
+  isEnfrentarChallenge: boolean = false
 ): CombatResultDetail {
   const attackerAngiris = hasAliancaAngiris(attacker, attackerBoard);
   const defenderAngiris = defender ? hasAliancaAngiris(defender, defenderBoard) : false;
@@ -870,7 +917,6 @@ export function resolveCombatPair(
     const hasLifeSteal =
       attacker.conditions.has('roubo_de_vida') ||
       attacker.hasLifeSteal ||
-      (attacker.templateId === 'g_daniel' && attacker.silencedRounds === 0) ||
       (attacker.templateId === 'g_barao_well' && attacker.level === 2 && attacker.silencedRounds === 0);
 
     if (hasLifeSteal && onAttackerHealedPlayer) {
@@ -885,44 +931,52 @@ export function resolveCombatPair(
       tiryuAttackerSelfHarm = true;
     }
 
-    // Bonetrus Nível 2 Solo Attack Splash Damage mesmo sem bloqueador direto
+    // Bonetrus Nível 2 Solo Attack (Sem defensor): causa 75% do seu dano em TODAS as unidades inimigas
     const unblockedBonetrusCleavedIds: string[] = [];
     let unblockedSplashLog = '';
     if (isBonetrusLvl2 && isAttackerSolo && defenderBoard && defenderBoard.length > 0) {
-      let baseCombatDmg = calculateCombatDamage(attacker, undefined, false, votoSilencioActive, attackerBoard);
-      if (attackerAngiris) baseCombatDmg = Math.round(baseCombatDmg * 1.5);
-      const splashDamage = Math.round(baseCombatDmg * 0.5);
-      if (splashDamage > 0) {
-        const hitLogNames: string[] = [];
-        for (const otherEnemy of defenderBoard) {
-          if (otherEnemy.hp <= 0) continue;
-          const isOtherCeliaImmune =
-            (otherEnemy.templateId === 'm_celia' ||
-              otherEnemy.name.toLowerCase().includes('celia') ||
-              otherEnemy.name.toLowerCase().includes('célia')) &&
-            otherEnemy.silencedRounds === 0;
-          if (
-            otherEnemy.conditions.has('imunidade') ||
-            isOtherCeliaImmune ||
-            isOSolLevel2Immortal(otherEnemy) ||
-            isALuaLevel2Supreme(otherEnemy)
-          ) {
-            continue;
-          }
-          const otherDef = getEffectiveDefense(otherEnemy, votoSilencioActive);
-          const otherDefAbsorbed = Math.min(otherDef, splashDamage);
-          otherEnemy.def = Math.max(0, otherEnemy.def - otherDefAbsorbed);
-          const otherHpDamage = splashDamage - otherDefAbsorbed;
-          otherEnemy.hp = Math.max(0, otherEnemy.hp - otherHpDamage);
-          if (otherEnemy.element === 'Cósmico' || otherEnemy.sapience != null) {
-            otherEnemy.sapience = otherEnemy.hp;
-          }
-          unblockedBonetrusCleavedIds.push(otherEnemy.instanceId);
-          hitLogNames.push(`${otherEnemy.name} (-${splashDamage})`);
+      const hitLogNames: string[] = [];
+      for (const otherEnemy of defenderBoard) {
+        if (otherEnemy.hp <= 0) continue;
+        const isOtherCeliaImmune =
+          (otherEnemy.templateId === 'm_celia' ||
+            otherEnemy.name.toLowerCase().includes('celia') ||
+            otherEnemy.name.toLowerCase().includes('célia')) &&
+          otherEnemy.silencedRounds === 0;
+        if (
+          otherEnemy.conditions.has('imunidade') ||
+          isOtherCeliaImmune ||
+          isOSolLevel2Immortal(otherEnemy) ||
+          isALuaLevel2Supreme(otherEnemy)
+        ) {
+          continue;
         }
-        if (hitLogNames.length > 0) {
-          unblockedSplashLog = ` [❄️🌪️ NEVASCA DEVASTADORA: Bonetrus atacou sozinho e varreu o campo com 50% de dano em: ${hitLogNames.join(', ')}!]`;
+        let baseCombatDmg = calculateCombatDamage(
+          attacker,
+          otherEnemy.element,
+          otherEnemy.element === 'Neutro',
+          votoSilencioActive,
+          attackerBoard,
+          otherEnemy
+        );
+        if (attackerAngiris) baseCombatDmg = Math.round(baseCombatDmg * 1.5);
+        let splashDamage = Math.round(baseCombatDmg * 0.75);
+        const silverSkin = applyLunarioSilverSkinReduction(otherEnemy, splashDamage);
+        splashDamage = silverSkin.finalDamage;
+        if (splashDamage <= 0) continue;
+        const otherDef = getEffectiveDefense(otherEnemy, votoSilencioActive);
+        const otherDefAbsorbed = Math.min(otherDef, splashDamage);
+        otherEnemy.def = Math.max(0, otherEnemy.def - otherDefAbsorbed);
+        const otherHpDamage = splashDamage - otherDefAbsorbed;
+        otherEnemy.hp = Math.max(0, otherEnemy.hp - otherHpDamage);
+        if (otherEnemy.element === 'Cósmico' || otherEnemy.sapience != null) {
+          otherEnemy.sapience = otherEnemy.hp;
         }
+        unblockedBonetrusCleavedIds.push(otherEnemy.instanceId);
+        hitLogNames.push(`${otherEnemy.name} (-${splashDamage}${silverSkin.mitigated ? ' 🌔' : ''})`);
+      }
+      if (hitLogNames.length > 0) {
+        unblockedSplashLog = ` [❄️🌪️ NEVASCA SOBERANA: Bonetrus atacou sozinho sem defensor e varreu TODA a mesa inimiga com 75% de dano em: ${hitLogNames.join(', ')}!]`;
       }
     }
 
@@ -954,6 +1008,8 @@ export function resolveCombatPair(
       tiryuAttackerSelfHarm: tiryuAttackerSelfHarm || undefined,
       bonetrusLvl2CleaveTargetIds: unblockedBonetrusCleavedIds.length > 0 ? unblockedBonetrusCleavedIds : undefined,
       bonetrusLvl2SoloAttack: Boolean(isBonetrusLvl2 && isAttackerSolo),
+      bonetrusLvl2SoloUndefended: Boolean(isBonetrusLvl2 && isAttackerSolo),
+      helioLvl2SoloOverdrive: Boolean(isHelioLvl2 && isAttackerSolo) || undefined,
       description: desc,
     };
   }
@@ -1079,6 +1135,85 @@ export function resolveCombatPair(
     };
   }
 
+  // Umael, o Arcanjo: "Quando Umael desafiar uma unidade com ENFRENTAR ele lança uma rajada elétrica
+  // na unidade antes do ataque ser concluído. Essa rajada causa 7 de dano e aplica ELETRIFICADO por 1 rodada."
+  const isUmaelAttacker =
+    (attacker.templateId === 'm_umael' || attacker.name.toLowerCase().includes('umael')) &&
+    attacker.silencedRounds === 0;
+  let umaelEnfrentarBoltTriggered = false;
+  let umaelEnfrentarBoltDamage = 0;
+  let umaelBoltDesc = '';
+
+  if (isUmaelAttacker && isEnfrentarChallenge) {
+    umaelEnfrentarBoltTriggered = true;
+    if (defender.conditions.has('imunidade')) {
+      umaelBoltDesc = `[⚡🌟 Rajada Elétrica de Umael: ${defender.name} possui IMUNIDADE e anulou os 7 de dano e ELETRIFICADO!]`;
+    } else {
+      let boltDmg = 7;
+      if (
+        defender.conditions.has('eletrificado') ||
+        (defender.eletrificadoRoundsRemaining != null && defender.eletrificadoRoundsRemaining > 0)
+      ) {
+        boltDmg = Math.round(boltDmg * 1.2);
+      }
+      if (defender.conditions.has('congelado')) {
+        boltDmg = Math.round(boltDmg * 1.5);
+      }
+      const defHasTen = defender.conditions.has('tenacidade');
+      if (defHasTen && defenderAngiris) {
+        boltDmg = Math.round(boltDmg * 0.325);
+      } else if (defHasTen) {
+        boltDmg = Math.round(boltDmg * 0.65);
+      } else if (defenderAngiris) {
+        boltDmg = Math.round(boltDmg * 0.5);
+      }
+
+      if (defender.conditions.has('barreira') && boltDmg > 0) {
+        defender.conditions.delete('barreira');
+        removeCardConditionSource(defender, 'barreira');
+        umaelEnfrentarBoltDamage = 0;
+        defender.conditions.add('eletrificado');
+        defender.eletrificadoRoundsRemaining = Math.max(defender.eletrificadoRoundsRemaining || 0, 1);
+        setCardConditionSource(defender, 'eletrificado', 'unidade_inimiga', attacker.name);
+        umaelBoltDesc = `[⚡🛡️ Rajada Elétrica de Umael (Enfrentar): A rajada de ${boltDmg} dano quebrou a BARREIRA de ${defender.name} e aplicou ELETRIFICADO por 1 rodada antes do ataque!]`;
+      } else {
+        const boltDef = getEffectiveDefense(defender, votoSilencioActive);
+        const boltDefAbs = Math.min(boltDef, boltDmg);
+        defender.def = Math.max(0, defender.def - boltDefAbs);
+        const boltHpDmg = boltDmg - boltDefAbs;
+        defender.hp = Math.max(0, defender.hp - boltHpDmg);
+        if (defender.element === 'Cósmico' || defender.sapience != null) {
+          defender.sapience = defender.hp;
+        }
+        umaelEnfrentarBoltDamage = boltDmg;
+        defender.conditions.add('eletrificado');
+        defender.eletrificadoRoundsRemaining = Math.max(defender.eletrificadoRoundsRemaining || 0, 1);
+        setCardConditionSource(defender, 'eletrificado', 'unidade_inimiga', attacker.name);
+        umaelBoltDesc = `[⚡🪽 Rajada Elétrica de Umael (Enfrentar): Causou ${boltDmg} de dano elétrico e aplicou ELETRIFICADO (1r) em ${defender.name} antes do ataque!]`;
+      }
+
+      // Se a rajada elétrica pré-ataque eliminou o defensor antes do golpe principal
+      if (defender.hp <= 0) {
+        return {
+          attackerName: attacker.name,
+          defenderName: defender.name,
+          attackerCard: { ...attacker },
+          defenderCard: { ...defender },
+          attackerDamageDealt: umaelEnfrentarBoltDamage,
+          reboundDamageDealt: 0,
+          directPlayerDamage: 0,
+          defenderDied: true,
+          attackerDied: false,
+          bravuraPierce: false,
+          umaelEnfrentarBoltTriggered: true,
+          umaelEnfrentarBoltDamage,
+          umaelEnfrentarBoltKilledDefender: true,
+          description: `⚡🪽 [IMPOSIÇÃO DO DUELO] ${attacker.name} desafiou ${defender.name} com ENFRENTAR e disparou uma rajada elétrica pré-ataque (${umaelEnfrentarBoltDamage} dano + ELETRIFICADO), eliminando ${defender.name} antes mesmo de concluir o golpe!`,
+        };
+      }
+    }
+  }
+
   // Check Pcie 30% chance to block attack completely:
   const isPcie =
     (defender.templateId === 'g_pcie' || defender.name.toLowerCase().includes('pcie')) &&
@@ -1089,7 +1224,7 @@ export function resolveCombatPair(
       defenderName: defender.name,
       attackerCard: { ...attacker },
       defenderCard: { ...defender },
-      attackerDamageDealt: 0,
+      attackerDamageDealt: umaelEnfrentarBoltDamage,
       reboundDamageDealt: 0,
       directPlayerDamage: 0,
       defenderDied: false,
@@ -1097,7 +1232,9 @@ export function resolveCombatPair(
       bravuraPierce: false,
       pcieBlocked: true,
       pcieCardSide: 'defender',
-      description: `🛡️ BLOQUEIO PERFEITO! O escudo mágico de ${defender.name} bloqueou completamente o ataque de ${attacker.name}!`,
+      umaelEnfrentarBoltTriggered: umaelEnfrentarBoltTriggered || undefined,
+      umaelEnfrentarBoltDamage: umaelEnfrentarBoltDamage > 0 ? umaelEnfrentarBoltDamage : undefined,
+      description: `${umaelBoltDesc ? `${umaelBoltDesc} ` : ''}🛡️ BLOQUEIO PERFEITO! O escudo mágico de ${defender.name} bloqueou completamente o ataque de ${attacker.name}!`,
     };
   }
 
@@ -1111,7 +1248,7 @@ export function resolveCombatPair(
       defenderName: defender.name,
       attackerCard: { ...attacker },
       defenderCard: { ...defender },
-      attackerDamageDealt: 0,
+      attackerDamageDealt: umaelEnfrentarBoltDamage,
       reboundDamageDealt: 0,
       directPlayerDamage: 0,
       defenderDied: false,
@@ -1119,7 +1256,9 @@ export function resolveCombatPair(
       bravuraPierce: false,
       tynDodged: true,
       tynCardSide: 'defender',
-      description: `⚡ ESQUIVA RELÂMPAGO! Com velocidade extrema, ${defender.name} desviou completamente do ataque de ${attacker.name}!`,
+      umaelEnfrentarBoltTriggered: umaelEnfrentarBoltTriggered || undefined,
+      umaelEnfrentarBoltDamage: umaelEnfrentarBoltDamage > 0 ? umaelEnfrentarBoltDamage : undefined,
+      description: `${umaelBoltDesc ? `${umaelBoltDesc} ` : ''}⚡ ESQUIVA RELÂMPAGO! Com velocidade extrema, ${defender.name} desviou completamente do ataque de ${attacker.name}!`,
     };
   }
 
@@ -1155,7 +1294,12 @@ export function resolveCombatPair(
       defender.name.toLowerCase().includes('célia')) &&
     hasCardClass(attacker, 'Gelo') &&
     defender.silencedRounds === 0;
-  if (isDefenderVilmaImmuneToFire || isDefenderCeliaImmuneToIce) {
+  // Zael, o Arcanjo: Imune a dano MÁGICO e CÓSMICO
+  const isDefenderZaelImmuneToMagicOrCosmic =
+    (defender.templateId === 'n_zael' || defender.name.toLowerCase().includes('zael')) &&
+    (hasCardClass(attacker, 'Mágico') || hasCardClass(attacker, 'Cósmico')) &&
+    defender.silencedRounds === 0;
+  if (isDefenderVilmaImmuneToFire || isDefenderCeliaImmuneToIce || isDefenderZaelImmuneToMagicOrCosmic) {
     singleStrikeDamage = 0;
   }
 
@@ -1176,6 +1320,14 @@ export function resolveCombatPair(
     singleStrikeDamage = Math.round(singleStrikeDamage * 1.5);
   }
 
+  // Hélio Nível 2: Caso seja a única unidade designada em um ATAQUE, DOBRA seu valor de ATAQUE
+  if (isHelioLvl2 && isAttackerSolo) {
+    singleStrikeDamage = singleStrikeDamage * 2;
+  }
+
+  // Snapshot pré-Tenacidade/Angiris do defensor para a divisão de dano do Cavaleiro sem Nome / Faleziel
+  const preMitigationSingleStrikeDamage = singleStrikeDamage;
+
   // Barão Well em defesa ativa Tenacidade
   const isWellDefending =
     (defender.templateId === 'g_barao_well' || defender.name.toLowerCase().includes('well')) &&
@@ -1195,9 +1347,11 @@ export function resolveCombatPair(
     singleStrikeDamage = Math.round(singleStrikeDamage * 0.5);
   }
 
-  // Hélio Nível 2: Caso seja a única unidade designada em um ATAQUE, DOBRA seu valor de ATAQUE
-  if (isHelioLvl2 && isAttackerSolo) {
-    singleStrikeDamage = singleStrikeDamage * 2;
+  // Passiva de Lunario — Pele de Prata: 15% de Redução de Dano
+  let defenderLunarioSilverSkin = false;
+  if (singleStrikeDamage > 0 && isLunarioSilverSkinActive(defender)) {
+    singleStrikeDamage = Math.round(singleStrikeDamage * 0.85);
+    defenderLunarioSilverSkin = true;
   }
 
   // Tiryu: Auto-flagelar (Sempre que ataca ou defende, perde 5 de Sapiência)
@@ -1216,12 +1370,14 @@ export function resolveCombatPair(
 
   // Ataque-duplo: A unidade executa um segundo ataque na unidade causando 60% do seu dano original.
   const secondStrikeDamage = Math.round(singleStrikeDamage * 0.60);
+  const preMitigationSecondStrikeDamage = Math.round(preMitigationSingleStrikeDamage * 0.60);
 
   // Classe Sombrio: Causa 50% do seu Poder atual como dano Crítico (diretamente na Vida da unidade atacada).
   // Obs: Com o efeito Crítico ativo, causa o dano normalmente à Vida e mais um adicional de 50% do Poder atual no momento do Ataque!
   let singleSombrioCrit = getSombrioCritBonusDamage(attacker, votoSilencioActive);
+  let preMitigationSingleSombrioCrit = 0;
   if (singleSombrioCrit > 0) {
-    if (isDefenderVilmaImmuneToFire || isDefenderCeliaImmuneToIce) {
+    if (isDefenderVilmaImmuneToFire || isDefenderCeliaImmuneToIce || isDefenderZaelImmuneToMagicOrCosmic) {
       singleSombrioCrit = 0;
     } else {
       if (defender.conditions.has('congelado')) {
@@ -1230,6 +1386,7 @@ export function resolveCombatPair(
       if (attackerAngiris) {
         singleSombrioCrit = Math.round(singleSombrioCrit * 1.5);
       }
+      preMitigationSingleSombrioCrit = singleSombrioCrit;
       if (defenderHasTenacidade && defenderAngiris) {
         singleSombrioCrit = Math.round(singleSombrioCrit * 0.325);
       } else if (defenderHasTenacidade) {
@@ -1237,30 +1394,44 @@ export function resolveCombatPair(
       } else if (defenderAngiris) {
         singleSombrioCrit = Math.round(singleSombrioCrit * 0.5);
       }
+      if (isLunarioSilverSkinActive(defender)) {
+        singleSombrioCrit = Math.round(singleSombrioCrit * 0.85);
+        defenderLunarioSilverSkin = true;
+      }
     }
   }
   const secondSombrioCrit = Math.round(singleSombrioCrit * 0.60);
+  const preMitigationSecondSombrioCrit = Math.round(preMitigationSingleSombrioCrit * 0.60);
 
   // Barreira do Defensor: Bloqueia completamente qualquer forma de dano 1 vez
   // Se o atacante tiver ATAQUE-DUPLO, a barreira bloqueia o 1º golpe e o 2º golpe (60%) atinge normalmente
   const defenderHadBarreira =
     defender.conditions.has('barreira') &&
     !isDefenderVilmaImmuneToFire &&
-    !isDefenderCeliaImmuneToIce;
+    !isDefenderCeliaImmuneToIce &&
+    !isDefenderZaelImmuneToMagicOrCosmic;
   let totalAttackerDamage = 0;
   let totalSombrioCritDamage = 0;
-  if (isDefenderVilmaImmuneToFire || isDefenderCeliaImmuneToIce) {
+  let preMitigationTotalDamage = 0;
+  let preMitigationTotalSombrioCrit = 0;
+  if (isDefenderVilmaImmuneToFire || isDefenderCeliaImmuneToIce || isDefenderZaelImmuneToMagicOrCosmic) {
     totalAttackerDamage = 0;
     totalSombrioCritDamage = 0;
+    preMitigationTotalDamage = 0;
+    preMitigationTotalSombrioCrit = 0;
   } else if (defenderHadBarreira) {
     defender.conditions.delete('barreira');
     removeCardConditionSource(defender, 'barreira');
     if (hasDoubleAttack) {
       totalAttackerDamage = secondStrikeDamage;
       totalSombrioCritDamage = secondSombrioCrit;
+      preMitigationTotalDamage = preMitigationSecondStrikeDamage;
+      preMitigationTotalSombrioCrit = preMitigationSecondSombrioCrit;
     } else {
       totalAttackerDamage = 0;
       totalSombrioCritDamage = 0;
+      preMitigationTotalDamage = 0;
+      preMitigationTotalSombrioCrit = 0;
     }
   } else {
     totalAttackerDamage = hasDoubleAttack
@@ -1269,6 +1440,12 @@ export function resolveCombatPair(
     totalSombrioCritDamage = hasDoubleAttack
       ? singleSombrioCrit + secondSombrioCrit
       : singleSombrioCrit;
+    preMitigationTotalDamage = hasDoubleAttack
+      ? preMitigationSingleStrikeDamage + preMitigationSecondStrikeDamage
+      : preMitigationSingleStrikeDamage;
+    preMitigationTotalSombrioCrit = hasDoubleAttack
+      ? preMitigationSingleSombrioCrit + preMitigationSecondSombrioCrit
+      : preMitigationSingleSombrioCrit;
   }
 
   // Lunario (Nível 1): Requisito para subir de nível: precisa DEFENDER ataques duas vezes
@@ -1283,7 +1460,7 @@ export function resolveCombatPair(
       defender.name = 'Lunario, Emissário Cósmico Supremo';
       defender.exclusiveName = 'Devorador de Sonhos';
       defender.effectDescription =
-        'Lendária [Tier 5 - Nível 2]. No início de cada nova rodada, consome o efeito SONO de todas as unidades na mesa. Ganha +5/+5 de Sapiência e Poder por cada SONO consumido e causa 7 de dano à Resistência da unidade afetada.';
+        'Lendária [Tier 5 - Nível 2]. No início de cada nova rodada, consome o efeito SONO de todas as unidades na mesa, ganhando +5/+5 de Sapiência e Poder por cada SONO consumido e causando 7 de dano à Resistência da unidade afetada. A cada 2 rodadas gera uma Letargia Lunar fugaz na mão.';
     }
   }
 
@@ -1324,14 +1501,10 @@ export function resolveCombatPair(
 
   // Roubo de Vida: Cura 40% do seu dano causado ao ATACAR uma unidade (cura apenas a VIDA).
   // Na resolução de combate a vida roubada deve se somar a VIDA da carta ANTES que o dano do rebote seja aplicado!
-  const isUnsilencedDaniel =
-    (attacker.templateId === 'g_daniel' || attacker.name.toLowerCase().includes('daniel')) &&
-    attacker.silencedRounds === 0;
   const attackerHasLifeSteal =
-    !isUnsilencedDaniel &&
-    (attacker.conditions.has('roubo_de_vida') ||
-      attacker.hasLifeSteal ||
-      (attacker.templateId === 'g_barao_well' && attacker.level === 2 && attacker.silencedRounds === 0));
+    attacker.conditions.has('roubo_de_vida') ||
+    attacker.hasLifeSteal ||
+    (attacker.templateId === 'g_barao_well' && attacker.level === 2 && attacker.silencedRounds === 0);
 
   const extraEffectsDesc: string[] = [];
   let lifeStealHealedAmount = 0;
@@ -1364,7 +1537,11 @@ export function resolveCombatPair(
   const defenderPreConds = new Set(defender.conditions);
 
   let defenderDied = false;
+  let heroxCosmicExecuted = false;
   const bonetrusCleavedIds: string[] = [];
+  const cavaleiroDamageShared: Array<{ unitId: string; unitName: string; damage: number; died?: boolean }> = [];
+  let cavaleiroShareSourceId: string | undefined;
+  let cavaleiroShareSide: 'attacker' | 'defender' | undefined;
   const hasActiveCriticoCondition =
     !attackerFriendlyFireTarget &&
     attacker.conditions.has('critico') &&
@@ -1387,11 +1564,112 @@ export function resolveCombatPair(
     // Bonetrus Nível 2 Execution:
     // "Ao atacar inimigos afligidos por CONGELAR os executam caso tenha 12 ou menos de Vida"
     const isFrozen = defender.conditions.has('congelado');
+    const isDefenderCavaleiroOrFaleziel =
+      (defender.templateId === 'm_cavaleiro_sem_nome' ||
+        defender.templateId === 'm_faleziel' ||
+        Boolean(defender.isRevealedFaleziel)) &&
+      defender.silencedRounds === 0;
+    const livingDefenderAllies = (defenderBoard || []).filter(
+      (u) => u.instanceId !== defender.instanceId && u.hp > 0
+    );
+    const shouldShareCavaleiroDamage =
+      isDefenderCavaleiroOrFaleziel &&
+      livingDefenderAllies.length > 0 &&
+      !isDefenderVilmaImmuneToFire &&
+      !isDefenderCeliaImmuneToIce &&
+      !isDefenderZaelImmuneToMagicOrCosmic &&
+      (preMitigationTotalDamage > 0 || preMitigationTotalSombrioCrit > 0);
 
     if (isBonetrusLvl2 && isFrozen && defender.hp <= 12) {
       defender.hp = 0;
       defenderDied = true;
       extraEffectsDesc.push(`[💀❄️ EXECUÇÃO GÉLIDA: Bonetrus (Nível 2) executou ${defender.name} congelado instantaneamente (Vida <= 12)!]`);
+    } else if (shouldShareCavaleiroDamage) {
+      // Cavaleiro sem Nome / Faleziel: divide igualmente o dano de ataques diretos de combate entre si e todos os aliados na mesa;
+      // a Tenacidade (e Aliança Angiris) mitiga individualmente a parcela recebida por cada unidade!
+      const participants = [defender, ...livingDefenderAllies];
+      const shareCount = participants.length;
+      const rawSharePerUnit = Math.ceil(preMitigationTotalDamage / shareCount);
+      const rawSombrioSharePerUnit =
+        preMitigationTotalSombrioCrit > 0 ? Math.ceil(preMitigationTotalSombrioCrit / shareCount) : 0;
+      const attackerIsCrit = attacker.conditions.has('critico') && attacker.silencedRounds === 0;
+      cavaleiroShareSourceId = defender.instanceId;
+      cavaleiroShareSide = 'defender';
+
+      let summedSharedDamage = 0;
+      const shareLogParts: string[] = [];
+      for (const unit of participants) {
+        const unitVilmaImmune =
+          (unit.templateId === 'm_vilma' || unit.name.toLowerCase().includes('vilma')) &&
+          hasCardClass(attacker, 'Fogo') &&
+          unit.silencedRounds === 0;
+        const unitCeliaImmune =
+          (unit.templateId === 'm_celia' ||
+            unit.name.toLowerCase().includes('celia') ||
+            unit.name.toLowerCase().includes('célia')) &&
+          hasCardClass(attacker, 'Gelo') &&
+          unit.silencedRounds === 0;
+        const unitZaelImmune =
+          (unit.templateId === 'n_zael' || unit.name.toLowerCase().includes('zael')) &&
+          (hasCardClass(attacker, 'Mágico') || hasCardClass(attacker, 'Cósmico')) &&
+          unit.silencedRounds === 0;
+
+        if (
+          isOSolLevel2Immortal(unit) ||
+          isALuaLevel2Supreme(unit) ||
+          unit.conditions.has('imunidade') ||
+          unitVilmaImmune ||
+          unitCeliaImmune ||
+          unitZaelImmune
+        ) {
+          cavaleiroDamageShared.push({ unitId: unit.instanceId, unitName: unit.name, damage: 0, died: false });
+          shareLogParts.push(`${unit.name} (Imune)`);
+          continue;
+        }
+        if (unit.instanceId !== defender.instanceId && unit.conditions.has('barreira')) {
+          unit.conditions.delete('barreira');
+          removeCardConditionSource(unit, 'barreira');
+          cavaleiroDamageShared.push({ unitId: unit.instanceId, unitName: unit.name, damage: 0, died: false });
+          shareLogParts.push(`${unit.name} (Barreira)`);
+          continue;
+        }
+
+        const unitHasTen = unit.conditions.has('tenacidade');
+        const unitHasAng = hasAliancaAngiris(unit, defenderBoard);
+        let mult = unitHasTen && unitHasAng ? 0.325 : unitHasTen ? 0.65 : unitHasAng ? 0.5 : 1;
+        if (isLunarioSilverSkinActive(unit)) {
+          mult *= 0.85;
+        }
+        const unitDmg = Math.round(rawSharePerUnit * mult);
+        const unitSombrioDmg = rawSombrioSharePerUnit > 0 ? Math.round(rawSombrioSharePerUnit * mult) : 0;
+
+        if (attackerIsCrit) {
+          unit.hp = Math.max(0, unit.hp - (unitDmg + unitSombrioDmg));
+        } else {
+          const unitEffDef = getEffectiveDefense(unit, votoSilencioActive);
+          const defAbs = Math.min(unitEffDef, unitDmg);
+          unit.def = Math.max(0, unit.def - defAbs);
+          const hpDmg = unitDmg - defAbs + unitSombrioDmg;
+          unit.hp = Math.max(0, unit.hp - hpDmg);
+        }
+        if (unit.element === 'Cósmico' || unit.sapience != null) {
+          unit.sapience = unit.hp;
+        }
+        const unitTotal = unitDmg + unitSombrioDmg;
+        summedSharedDamage += unitTotal;
+        cavaleiroDamageShared.push({
+          unitId: unit.instanceId,
+          unitName: unit.name,
+          damage: unitTotal,
+          died: unit.hp <= 0,
+        });
+        shareLogParts.push(`${unit.name} (-${unitTotal}${unitHasTen ? ' 🛡️' : ''})`);
+      }
+      totalAttackerDamage = summedSharedDamage;
+      defenderDied = defender.hp <= 0;
+      extraEffectsDesc.push(
+        `[🛡️⚔️ PARTILHA DE DANO (${defender.name}): ${preMitigationTotalDamage} dividido entre ${shareCount} aliados (base ${rawSharePerUnit}/unid., mitigado por Tenacidade) → ${shareLogParts.join(', ')}!]`
+      );
     } else if (attacker.conditions.has('critico') && attacker.silencedRounds === 0) {
       // CRÍTICO: Unidades com Crítico ativo causam dano diretamente na vida da unidade atacada, ignora completamente a Defesa.
       // Obs Sombrio: Unidades sombrias com Crítico ativo causam o dano normalmente à vida da unidade atacada + 50% do PODER atual no momento do Ataque!
@@ -1416,6 +1694,8 @@ export function resolveCombatPair(
         extraEffectsDesc.push(`[🔥🛡️ Imune a Fogo: ${defender.name} anulou todo o dano de FOGO de ${attacker.name}!]`);
       } else if (isDefenderCeliaImmuneToIce) {
         extraEffectsDesc.push(`[❄️🛡️ Imune a Gelo: ${defender.name} anulou todo o dano de GELO de ${attacker.name}!]`);
+      } else if (isDefenderZaelImmuneToMagicOrCosmic) {
+        extraEffectsDesc.push(`[🪽✨ Imune a Mágico/Cósmico: ${defender.name} anulou completamente o dano ${attacker.element} de ${attacker.name}!]`);
       } else {
         const defAbsorbed = Math.min(defenderEffectiveDef, totalAttackerDamage);
         defender.def = Math.max(0, defender.def - defAbsorbed);
@@ -1433,11 +1713,40 @@ export function resolveCombatPair(
       }
     }
 
+    // Herox, o Vigilante (T3 Cósmico): EXECUTA inimigos com 15 ou menos de Vida atual ao serem atacados,
+    // mesmo que o dano seja mitigado pela Defesa (respeita Imunidade / O Sol Lv2 / A Lua Lv2).
+    const isHeroxAttacker =
+      (attacker.templateId === 'g_herox' || attacker.name.toLowerCase().includes('herox')) &&
+      attacker.silencedRounds === 0;
+    if (isHeroxAttacker && (defenderPreHp <= 15 || (defender.hp > 0 && defender.hp <= 15))) {
+      if (
+        defender.conditions.has('imunidade') ||
+        isOSolLevel2Immortal(defender) ||
+        isALuaLevel2Supreme(defender)
+      ) {
+        if (!defenderDied) {
+          extraEffectsDesc.push(
+            `[🌟 Imunidade: ${defender.name} resistiu à Execução Cósmica de ${attacker.name}!]`
+          );
+        }
+      } else {
+        heroxCosmicExecuted = true;
+        defender.hp = 0;
+        if (defender.element === 'Cósmico' || defender.sapience != null) {
+          defender.sapience = 0;
+        }
+        defenderDied = true;
+        extraEffectsDesc.push(
+          `[🌌⚔️ EXECUÇÃO CÓSMICA! A Espada Cósmica de ${attacker.name} partiu ${defender.name} ao meio (Vida atual ≤ 15), executando-a mesmo através da Defesa!]`
+        );
+      }
+    }
+
     // Bonetrus Nível 2 Solo Attack Splash Damage:
     // "Se Bonetrus for designado sozinho para um ataque ele causa dano em TODAS as unidades da mesa inimiga além da carta que defende seu ataque. Na unidade que o defende ele causa 100% do seu dano, nas demais causa 50%."
     if (isBonetrusLvl2 && isAttackerSolo && defenderBoard && defenderBoard.length > 0) {
-      const splashDamage = Math.round(totalAttackerDamage * 0.5);
-      if (splashDamage > 0) {
+      const baseSplashDamage = Math.round(totalAttackerDamage * 0.5);
+      if (baseSplashDamage > 0) {
         const otherEnemies = defenderBoard.filter((u) => u.instanceId !== defender.instanceId && u.hp > 0);
         const hitLogNames: string[] = [];
         for (const otherEnemy of otherEnemies) {
@@ -1454,6 +1763,8 @@ export function resolveCombatPair(
           ) {
             continue;
           }
+          const silverSkin = applyLunarioSilverSkinReduction(otherEnemy, baseSplashDamage);
+          const splashDamage = silverSkin.finalDamage;
           const otherDef = getEffectiveDefense(otherEnemy, votoSilencioActive);
           const otherDefAbsorbed = Math.min(otherDef, splashDamage);
           otherEnemy.def = Math.max(0, otherEnemy.def - otherDefAbsorbed);
@@ -1463,7 +1774,7 @@ export function resolveCombatPair(
             otherEnemy.sapience = otherEnemy.hp;
           }
           bonetrusCleavedIds.push(otherEnemy.instanceId);
-          hitLogNames.push(`${otherEnemy.name} (-${splashDamage})`);
+          hitLogNames.push(`${otherEnemy.name} (-${splashDamage}${silverSkin.mitigated ? ' 🌔' : ''})`);
         }
         if (hitLogNames.length > 0) {
           extraEffectsDesc.push(`[❄️🌪️ NEVASCA DEVASTADORA: Bonetrus atacou sozinho e varreu o campo com 50% de dano em: ${hitLogNames.join(', ')}!]`);
@@ -1504,7 +1815,12 @@ export function resolveCombatPair(
       attacker.name.toLowerCase().includes('célia')) &&
     hasCardClass(defender, 'Gelo') &&
     attacker.silencedRounds === 0;
-  if (isAttackerVilmaImmuneToFire || isAttackerCeliaImmuneToIce) {
+  // Zael, o Arcanjo: Imune a dano MÁGICO e CÓSMICO (inclusive no rebote)
+  const isAttackerZaelImmuneToMagicOrCosmic =
+    (attacker.templateId === 'n_zael' || attacker.name.toLowerCase().includes('zael')) &&
+    (hasCardClass(defender, 'Mágico') || hasCardClass(defender, 'Cósmico')) &&
+    attacker.silencedRounds === 0;
+  if (isAttackerVilmaImmuneToFire || isAttackerCeliaImmuneToIce || isAttackerZaelImmuneToMagicOrCosmic) {
     reboundDamage = 0;
   }
 
@@ -1547,19 +1863,22 @@ export function resolveCombatPair(
     }
   }
 
+  let attackerLunarioSilverSkin = false;
   if (defenderFriendlyFireTarget) {
     // Rebound hit ally instead of attacker
+    const silverAlly = applyLunarioSilverSkinReduction(defenderFriendlyFireTarget, reboundDamage);
+    const allyRebound = silverAlly.finalDamage;
     const allyDef = getEffectiveDefense(defenderFriendlyFireTarget, votoSilencioActive);
-    const allyDefAbsorbed = Math.min(allyDef, reboundDamage);
+    const allyDefAbsorbed = Math.min(allyDef, allyRebound);
     defenderFriendlyFireTarget.def = Math.max(0, defenderFriendlyFireTarget.def - allyDefAbsorbed);
-    const allyHpDamage = reboundDamage - allyDefAbsorbed;
+    const allyHpDamage = allyRebound - allyDefAbsorbed;
     defenderFriendlyFireTarget.hp = Math.max(0, defenderFriendlyFireTarget.hp - allyHpDamage);
     if (defenderFriendlyFireTarget.element === 'Cósmico' || defenderFriendlyFireTarget.sapience != null) {
       defenderFriendlyFireTarget.sapience = defenderFriendlyFireTarget.hp;
     }
     reboundDamage = 0;
   } else {
-    // Attacker mitigation against rebound (Tenacidade e Aliança Angiris):
+    // Attacker mitigation against rebound (Tenacidade, Aliança Angiris e Pele de Prata de Lunario):
     const attackerHasTenacidade = attacker.conditions.has('tenacidade');
     if (attackerHasTenacidade && attackerAngiris) {
       reboundDamage = Math.round(reboundDamage * 0.325);
@@ -1567,6 +1886,10 @@ export function resolveCombatPair(
       reboundDamage = Math.round(reboundDamage * 0.65);
     } else if (attackerAngiris) {
       reboundDamage = Math.round(reboundDamage * 0.5);
+    }
+    if (reboundDamage > 0 && isLunarioSilverSkinActive(attacker)) {
+      reboundDamage = Math.round(reboundDamage * 0.85);
+      attackerLunarioSilverSkin = true;
     }
 
     // Rebound damage absorbs attacker Def first, then HP
@@ -1585,7 +1908,7 @@ export function resolveCombatPair(
   if (attackerFriendlyFireTarget) {
     desc = `🌀 TORPOR DESORIENTADOR! ${attacker.name} ficou confuso pelo Torpor e atacou sua aliada ${attackerFriendlyFireTarget.name} (${totalAttackerDamage} dano)!`;
   } else {
-    desc = `${attacker.name} atacou ${defender.name} (${totalAttackerDamage} dano${hasDoubleAttack ? ' [Ataque Duplo: 2x golpes]' : ''}${isHelioLvl2 && isAttackerSolo ? ' [☀️ Hélio Nível 2: Ataque Solo Dobrado!]' : ''}).`;
+    desc = `${umaelBoltDesc ? `${umaelBoltDesc} ` : ''}${attacker.name} atacou ${defender.name} (${totalAttackerDamage} dano${hasDoubleAttack ? ' [Ataque Duplo: 2x golpes]' : ''}${isHelioLvl2 && isAttackerSolo ? ' [☀️ Hélio Nível 2: Ataque Solo Dobrado!]' : ''}).`;
     if (extraEffectsDesc.length > 0) {
       desc += ' ' + extraEffectsDesc.join(' ');
     }
@@ -1603,6 +1926,9 @@ export function resolveCombatPair(
     desc += ` ${defender.name} aplicou rebote (${reboundDamage} dano).`;
   }
 
+  if (isAttackerZaelImmuneToMagicOrCosmic) {
+    desc += ` [🪽✨ Imune a Mágico/Cósmico: ${attacker.name} anulou o rebote ${defender.element} de ${defender.name}!]`;
+  }
   if (defenderHadBarreira) {
     desc += ` [🛡️✨ BARREIRA: ${defender.name} absorveu o primeiro golpe com sua Barreira Celestial!]`;
   }
@@ -1677,6 +2003,7 @@ export function resolveCombatPair(
     defender.conditions.delete('entorpecer');
     defender.conditions.delete('torpor');
     defender.entorpecerRoundsRemaining = 0;
+    defender.atlazielTorporSourceSide = undefined;
     removeCardConditionSource(defender, 'entorpecer');
     if (!defenderDied) {
       const isDefenderVilma =
@@ -1757,68 +2084,97 @@ export function resolveCombatPair(
       desc += ` [🌟 Imunidade: ${defender.name} resistiu ao Sangramento de ${attacker.name}!]`;
     } else {
       const bleedHits = hasDoubleAttack ? 2 : 1;
-      let bleedRoundsAppliedThisAttack = false;
+      let bleedRoundsExtendedThisAttack = false;
+      let renewalMarksAddedThisAttack = 0;
       for (let hitIdx = 0; hitIdx < bleedHits; hitIdx++) {
         if (defender.hp <= 0) break;
 
-        if (!bleedRoundsAppliedThisAttack || !defender.conditions.has('sangramento')) {
+        const isCurrentlyBleeding =
+          defender.conditions.has('sangramento') || (defender.sangramentoRoundsRemaining ?? 0) > 0;
+
+        if (!isCurrentlyBleeding) {
+          // 1ª aplicação (ou reaplicação após sangramento expirar/detonar):
+          // Ativa Sangramento por 2 rodadas com +0 marcas (preservando eventuais marcas intercaladas anteriores).
+          // A 1ª marca só acumula ao receber dano de Sangramento na rodada ou em uma renovação enquanto já estiver ativo.
           defender.conditions.add('sangramento');
-          defender.sangramentoRoundsRemaining = (defender.sangramentoRoundsRemaining || 0) + 2;
+          defender.sangramentoRoundsRemaining = 2;
           setCardConditionSource(defender, 'sangramento', 'unidade_inimiga', attacker.name);
-          bleedRoundsAppliedThisAttack = true;
-        }
-
-        defender.sangramentoMarks = (defender.sangramentoMarks || 0) + 1;
-
-        if (defender.sangramentoMarks >= 4) {
-          const hitHemo = Math.max(1, Math.floor(defender.maxHp * 0.25));
-          defender.hp = Math.max(0, defender.hp - hitHemo);
-          if (defender.element === 'Cósmico' || defender.sapience != null) {
-            defender.sapience = defender.hp;
+          bleedRoundsExtendedThisAttack = true;
+        } else {
+          // Renovação: alvo JÁ está com Sangramento ativo -> renova duração e acumula +1 marca extra de Hemorragia!
+          if (!bleedRoundsExtendedThisAttack) {
+            defender.sangramentoRoundsRemaining = (defender.sangramentoRoundsRemaining || 0) + 2;
+            bleedRoundsExtendedThisAttack = true;
+          } else {
+            defender.sangramentoRoundsRemaining = Math.max(defender.sangramentoRoundsRemaining || 0, 2);
           }
-          defender.sangramentoMarks = 0;
-          defender.sangramentoRoundsRemaining = 0;
-          defender.conditions.delete('sangramento');
-          removeCardConditionSource(defender, 'sangramento');
-          hemorrhageTriggeredDefender = true;
-          hemorrhageDamageDealt += hitHemo;
-          bleedRoundsAppliedThisAttack = false;
+          defender.conditions.add('sangramento');
+          setCardConditionSource(defender, 'sangramento', 'unidade_inimiga', attacker.name);
 
-          if (defender.hp <= 0) {
-            defenderDied = true;
-            break;
+          defender.sangramentoMarks = (defender.sangramentoMarks || 0) + 1;
+          renewalMarksAddedThisAttack += 1;
+
+          if (defender.sangramentoMarks >= 4) {
+            const hitHemo = Math.max(1, Math.ceil(defender.maxHp * 0.30));
+            defender.hp = Math.max(0, defender.hp - hitHemo);
+            if (defender.element === 'Cósmico' || defender.sapience != null) {
+              defender.sapience = defender.hp;
+            }
+            defender.sangramentoMarks = 0;
+            defender.sangramentoRoundsRemaining = 0;
+            defender.conditions.delete('sangramento');
+            removeCardConditionSource(defender, 'sangramento');
+            hemorrhageTriggeredDefender = true;
+            hemorrhageDamageDealt += hitHemo;
+            bleedRoundsExtendedThisAttack = false;
+
+            if (defender.hp <= 0) {
+              defenderDied = true;
+              break;
+            }
           }
         }
       }
 
       bleedAppliedToDefender = defender.conditions.has('sangramento');
       if (hemorrhageTriggeredDefender) {
-        desc += ` [💔🩸 HEMORRAGIA ACELERADA! ${attacker.name} completou a 4ª marca de Sangramento em ${defender.name}, causando ${hemorrhageDamageDealt} de dano (25% da Vida Máxima) e resetando as marcas!${
+        desc += ` [💔🩸 HEMORRAGIA ACELERADA! ${attacker.name} completou a 4ª marca de Sangramento em ${defender.name}, causando ${hemorrhageDamageDealt} de dano direto na Vida (30% da Vida Máxima, ignorando Defesa) e resetando as marcas!${
           bleedAppliedToDefender
             ? ` (2º golpe reaplicou Sangramento: ${defender.sangramentoRoundsRemaining}r · Marcas: ${defender.sangramentoMarks || 0}/4)`
             : ''
         }]`;
+      } else if (renewalMarksAddedThisAttack > 0) {
+        desc += ` [🩸 ${attacker.name}: Renovou SANGRAMENTO em ${defender.name} (+${renewalMarksAddedThisAttack} marca${
+          renewalMarksAddedThisAttack > 1 ? 's' : ''
+        } de Hemorragia${hasDoubleAttack ? ' · Ataque-Duplo' : ''} · Total: ${defender.sangramentoRoundsRemaining}r · Marcas: ${
+          defender.sangramentoMarks || 0
+        }/4)!]`;
       } else {
-        desc += ` [🩸 ${attacker.name}: ${defender.name} recebeu SANGRAMENTO por 2 rodadas (Total: ${defender.sangramentoRoundsRemaining}r · Marcas: ${defender.sangramentoMarks || 0}/4${
-          hasDoubleAttack ? ' [+2 Ataque-Duplo]' : ''
-        })!]`;
+        desc += ` [🩸 ${attacker.name}: ${defender.name} recebeu SANGRAMENTO por 2 rodadas (10% Vida Máx/rodada direto na Vida · Marcas: ${
+          defender.sangramentoMarks || 0
+        }/4)!]`;
       }
     }
   }
 
-  // Titano: Causar dano em unidades afetadas por SANGRAMENTO concede CURA a Titano por 2 rodadas (atacando ou defendendo).
-  let titanoAttackerBleedHeal = false;
-  let titanoDefenderBleedHeal = false;
+  // Titano (Nível 1): Causar dano a unidades afligidas por SANGRAMENTO as ENFRAQUECE (-40% dano) por 2 rodadas (atacando ou defendendo).
+  const titanoWeakenTargetIds: string[] = [];
   const isTitanoAttackerUnit =
     (attacker.templateId === 'm_titano' || attacker.name.toLowerCase().includes('titano')) &&
     attacker.silencedRounds === 0;
-  if (isTitanoAttackerUnit && !attackerFriendlyFireTarget && combinedTotalDamage > 0 && defenderHadSangramento) {
-    attacker.conditions.add('cura');
-    attacker.curaTurnsRemaining = Math.max(attacker.curaTurnsRemaining || 0, 2);
-    attacker.healingAmount = attacker.healingAmount ?? 9;
-    setCardConditionSource(attacker, 'cura', 'passiva_propria', attacker.name);
-    titanoAttackerBleedHeal = true;
-    desc += ` [🌊💚 ${attacker.name}: Causou dano em ${defender.name} afetada por SANGRAMENTO e recebeu CURA por 2 rodadas!]`;
+  if (
+    isTitanoAttackerUnit &&
+    !attackerFriendlyFireTarget &&
+    combinedTotalDamage > 0 &&
+    defenderHadSangramento
+  ) {
+    if (!defender.conditions.has('imunidade')) {
+      defender.conditions.add('enfraquecido');
+      defender.enfraquecidoRoundsRemaining = Math.max(defender.enfraquecidoRoundsRemaining || 0, 2);
+      setCardConditionSource(defender, 'enfraquecido', 'unidade_inimiga', attacker.name);
+      titanoWeakenTargetIds.push(defender.instanceId);
+      desc += ` [🌊🔻 ENFRAQUECER: ${attacker.name} golpeou ${defender.name} sob SANGRAMENTO e a ENFRAQUECEU (-40% dano) por 2 rodadas!]`;
+    }
   }
 
   const isTitanoDefenderUnit =
@@ -1832,21 +2188,32 @@ export function resolveCombatPair(
     reboundDamage > 0 &&
     attackerHadSangramento
   ) {
-    defender.conditions.add('cura');
-    defender.curaTurnsRemaining = Math.max(defender.curaTurnsRemaining || 0, 2);
-    defender.healingAmount = defender.healingAmount ?? 9;
-    setCardConditionSource(defender, 'cura', 'passiva_propria', defender.name);
-    titanoDefenderBleedHeal = true;
-    desc += ` [🌊💚 ${defender.name}: Causou dano em ${attacker.name} afetada por SANGRAMENTO e recebeu CURA por 2 rodadas!]`;
+    if (!attacker.conditions.has('imunidade')) {
+      attacker.conditions.add('enfraquecido');
+      attacker.enfraquecidoRoundsRemaining = Math.max(attacker.enfraquecidoRoundsRemaining || 0, 2);
+      setCardConditionSource(attacker, 'enfraquecido', 'unidade_inimiga', defender.name);
+      titanoWeakenTargetIds.push(attacker.instanceId);
+      desc += ` [🌊🔻 ENFRAQUECER: ${defender.name} contra-atacou ${attacker.name} sob SANGRAMENTO e a ENFRAQUECEU (-40% dano) por 2 rodadas!]`;
+    }
+  }
+
+  if (defenderLunarioSilverSkin) {
+    desc += ` [🌔🛡️ Pele de Prata: ${defender.name} reduziu o dano sofrido em 15%!]`;
+  }
+  if (attackerLunarioSilverSkin) {
+    desc += ` [🌔🛡️ Pele de Prata: ${attacker.name} reduziu o dano de rebote em 15%!]`;
   }
 
   let sanielLvl2Absorbed = false;
+  let sanielAbsorbedStats: CombatResultDetail['sanielAbsorbedStats'] = undefined;
+  let helioLvl2KillHeal = false;
 
   if (defenderDied && !attackerFriendlyFireTarget) {
     desc += ` ${defender.name} foi derrotado!`;
 
     // Hélio Nível 2: Se eliminar uma unidade defensora, se cura em 10 de Resistência (priorizando a Vida e depois a Defesa)
     if (isHelioLvl2) {
+      helioLvl2KillHeal = true;
       if (hasCorrosao(attacker)) {
         addDefensePoints(attacker, 10, false);
         desc += ` [☀️🧪 Hélio (Nível 2): Eliminou o defensor, mas Corrosão cortou a cura de Vida (+10 Defesa)!]`;
@@ -1879,30 +2246,47 @@ export function resolveCombatPair(
       addDefensePoints(attacker, defenderPreDef);
       addPowerPoints(attacker, defenderPrePower);
 
+      const absorbedConditions: string[] = [];
       if (defenderPreConds.has('bravura')) {
         attacker.conditions.add('bravura');
         setCardConditionSource(attacker, 'bravura', 'unidade_compartilhada', `${defender.name} (absorvido por Saniel Nível 2)`);
+        absorbedConditions.push('Bravura');
       }
       if (defenderPreConds.has('furtividade')) {
         attacker.conditions.add('furtividade');
         setCardConditionSource(attacker, 'furtividade', 'unidade_compartilhada', `${defender.name} (absorvido por Saniel Nível 2)`);
+        absorbedConditions.push('Furtividade');
       }
       if (defenderPreConds.has('cura')) {
         attacker.conditions.add('cura');
         setCardConditionSource(attacker, 'cura', 'unidade_compartilhada', `${defender.name} (absorvido por Saniel Nível 2)`);
+        absorbedConditions.push('Cura');
       }
       if (defenderPreConds.has('tenacidade')) {
         attacker.conditions.add('tenacidade');
         setCardConditionSource(attacker, 'tenacidade', 'unidade_compartilhada', `${defender.name} (absorvido por Saniel Nível 2)`);
+        absorbedConditions.push('Tenacidade');
       }
       if (defenderPreConds.has('ressurreicao')) {
         attacker.conditions.add('ressurreicao');
         setCardConditionSource(attacker, 'ressurreicao', 'unidade_compartilhada', `${defender.name} (absorvido por Saniel Nível 2)`);
+        absorbedConditions.push('Ressurreição');
       }
       if (defenderPreConds.has('etereo')) {
         attacker.conditions.add('etereo');
         setCardConditionSource(attacker, 'etereo', 'unidade_compartilhada', `${defender.name} (absorvido por Saniel Nível 2)`);
+        absorbedConditions.push('Etéreo');
       }
+
+      sanielAbsorbedStats = {
+        hp: defenderPreHp,
+        atk: defenderPreAtk + bonusAtkFromPower,
+        def: defenderPreDef,
+        power: defenderPrePower,
+        victimName: defender.name,
+        victimId: defender.instanceId,
+        conditions: absorbedConditions,
+      };
 
       desc += ` [👑 Saniel (Nível 2) absorveu os atributos de ${defender.name}: +${defenderPreHp} Vida, +${defenderPreAtk + bonusAtkFromPower} Atk (incluindo +${bonusAtkFromPower} de 50% do Poder), +${defenderPreDef} Def, +${defenderPrePower} Poder!]`;
     }
@@ -2027,6 +2411,7 @@ export function resolveCombatPair(
     bonetrusLvl2CleaveTargetIds: bonetrusCleavedIds.length > 0 ? bonetrusCleavedIds : undefined,
     bonetrusLvl2SoloAttack: Boolean(isBonetrusLvl2 && isAttackerSolo),
     sanielLvl2Absorbed: sanielLvl2Absorbed || undefined,
+    sanielAbsorbedStats,
     lucentTorporConvert: lucentTorporConvert || undefined,
     mavieAtkKill: mavieAtkKill || undefined,
     mavieDefKill: mavieDefKill || undefined,
@@ -2034,18 +2419,63 @@ export function resolveCombatPair(
     bleedMarksAfterAttack: bleedAppliedToDefender ? defender.sangramentoMarks || 0 : undefined,
     hemorrhageTriggeredDefender: hemorrhageTriggeredDefender || undefined,
     hemorrhageDamageDealt: hemorrhageDamageDealt > 0 ? hemorrhageDamageDealt : undefined,
-    titanoBleedHealTriggered:
-      titanoAttackerBleedHeal && titanoDefenderBleedHeal
+    titanoWeakenTargetIds: titanoWeakenTargetIds.length > 0 ? titanoWeakenTargetIds : undefined,
+    lunarioSilverSkinTriggered:
+      attackerLunarioSilverSkin && defenderLunarioSilverSkin
         ? 'both'
-        : titanoAttackerBleedHeal
+        : attackerLunarioSilverSkin
         ? 'attacker'
-        : titanoDefenderBleedHeal
+        : defenderLunarioSilverSkin
         ? 'defender'
         : undefined,
+    helioLvl2SoloOverdrive: Boolean(isHelioLvl2 && isAttackerSolo) || undefined,
+    helioLvl2KillHeal: helioLvl2KillHeal || undefined,
+    heroxCosmicExecuted: heroxCosmicExecuted || undefined,
+    umaelEnfrentarBoltTriggered: umaelEnfrentarBoltTriggered || undefined,
+    umaelEnfrentarBoltDamage: umaelEnfrentarBoltDamage > 0 ? umaelEnfrentarBoltDamage : undefined,
+    cavaleiroDamageShared: cavaleiroDamageShared.length > 0 ? cavaleiroDamageShared : undefined,
+    cavaleiroShareSourceId,
+    cavaleiroShareSide,
+    zaelMagicCosmicBlocked: isDefenderZaelImmuneToMagicOrCosmic
+      ? 'defender'
+      : isAttackerZaelImmuneToMagicOrCosmic
+      ? 'attacker'
+      : undefined,
     elementalImmunityTriggers:
       elementalImmunityTriggers.length > 0 ? elementalImmunityTriggers : undefined,
     description: desc,
   };
+}
+
+// Helper reutilizável: verifica se o alvo é Lunario (não silenciado) com Passiva Pele de Prata ativa (15% Redução de Dano)
+export function isLunarioSilverSkinActive(target?: CardInstance | null): boolean {
+  if (!target || target.silencedRounds > 0) return false;
+  return target.templateId === 'g_lunario' || target.name.toLowerCase().includes('lunario');
+}
+
+export function applyLunarioSilverSkinReduction(
+  target: CardInstance,
+  rawDamage: number
+): { finalDamage: number; mitigated: boolean } {
+  if (rawDamage <= 0 || !isLunarioSilverSkinActive(target)) {
+    return { finalDamage: Math.max(0, rawDamage), mitigated: false };
+  }
+  return { finalDamage: Math.max(0, Math.round(rawDamage * 0.85)), mitigated: true };
+}
+
+// Helper reutilizável: verifica se o alvo é Zael (não silenciado) imune a dano de origem Mágica ou Cósmica
+export function isZaelImmuneToMagicOrCosmic(
+  target: CardInstance,
+  sourceElement?: ElementType | CardInstance | null
+): boolean {
+  if (target.silencedRounds > 0) return false;
+  const isZael = target.templateId === 'n_zael' || target.name.toLowerCase().includes('zael');
+  if (!isZael) return false;
+  if (!sourceElement) return false;
+  if (typeof sourceElement === 'string') {
+    return sourceElement === 'Mágico' || sourceElement === 'Cósmico';
+  }
+  return hasCardClass(sourceElement, 'Mágico') || hasCardClass(sourceElement, 'Cósmico');
 }
 
 // Karlo explosion on death:
@@ -2054,34 +2484,43 @@ export function triggerKarloExplosion(
   karlo: CardInstance,
   enemyBoard: CardInstance[],
   votoSilencioActive: boolean = false
-): { damageDealt: number; killedNames: string[]; blockedVilmaIds: string[] } {
+): { damageDealt: number; killedNames: string[]; blockedVilmaIds: string[]; blockedZaelIds: string[] } {
   if (karlo.templateId !== 'g_karlo' || karlo.silencedRounds > 0) {
-    return { damageDealt: 0, killedNames: [], blockedVilmaIds: [] };
+    return { damageDealt: 0, killedNames: [], blockedVilmaIds: [], blockedZaelIds: [] };
   }
   const explosionDamage = getEffectivePower(karlo, votoSilencioActive);
-  if (explosionDamage <= 0) return { damageDealt: 0, killedNames: [], blockedVilmaIds: [] };
+  if (explosionDamage <= 0) return { damageDealt: 0, killedNames: [], blockedVilmaIds: [], blockedZaelIds: [] };
 
   const killedNames: string[] = [];
   const blockedVilmaIds: string[] = [];
+  const blockedZaelIds: string[] = [];
   for (const enemy of enemyBoard) {
     const isVilmaImmune =
       (enemy.templateId === 'm_vilma' || enemy.name.toLowerCase().includes('vilma')) &&
       enemy.silencedRounds === 0;
-    if (enemy.hp <= 0 || isOSolLevel2Immortal(enemy)) continue;
+    if (enemy.hp <= 0 || isOSolLevel2Immortal(enemy) || isALuaLevel2Supreme(enemy) || enemy.conditions.has('imunidade')) continue;
+    if (isZaelImmuneToMagicOrCosmic(enemy, karlo.element)) {
+      blockedZaelIds.push(enemy.instanceId);
+      continue;
+    }
     if (isVilmaImmune) {
       blockedVilmaIds.push(enemy.instanceId);
       continue;
     }
-    const defAbsorbed = Math.min(enemy.def, explosionDamage);
+    const { finalDamage: enemyExplosionDmg } = applyLunarioSilverSkinReduction(enemy, explosionDamage);
+    const defAbsorbed = Math.min(enemy.def, enemyExplosionDmg);
     enemy.def -= defAbsorbed;
-    const hpDmg = explosionDamage - defAbsorbed;
+    const hpDmg = enemyExplosionDmg - defAbsorbed;
     enemy.hp = Math.max(0, enemy.hp - hpDmg);
+    if (enemy.element === 'Cósmico' || enemy.sapience != null) {
+      enemy.sapience = enemy.hp;
+    }
     if (enemy.hp <= 0) {
       killedNames.push(enemy.name);
     }
   }
 
-  return { damageDealt: explosionDamage, killedNames, blockedVilmaIds };
+  return { damageDealt: explosionDamage, killedNames, blockedVilmaIds, blockedZaelIds };
 }
 
 // Kore death trigger:
@@ -2112,9 +2551,10 @@ export function triggerKoreDeath(
       enemy.conditions.add('congelado');
       setCardConditionSource(enemy, 'congelado', 'unidade_inimiga', kore.name);
     }
-    const defAbsorbed = Math.min(enemy.def, freezeDamage);
+    const { finalDamage: enemyFreezeDmg } = applyLunarioSilverSkinReduction(enemy, freezeDamage);
+    const defAbsorbed = Math.min(enemy.def, enemyFreezeDmg);
     enemy.def -= defAbsorbed;
-    const hpDmg = freezeDamage - defAbsorbed;
+    const hpDmg = enemyFreezeDmg - defAbsorbed;
     enemy.hp = Math.max(0, enemy.hp - hpDmg);
     if (enemy.element === 'Cósmico' || enemy.sapience != null) {
       enemy.sapience = enemy.hp;
@@ -2128,8 +2568,8 @@ export function triggerKoreDeath(
 }
 
 // Nova Curva de Liberação de Tiers por Rodada:
-// Padrão: T1 (R1), T2 (R3), T3 (R5), T4 (R7), T5 (R9), T6 (R10)
-// Divino (Patch 1.4): T1 (R1), T2 (R2), T3 (R4), T4 (R5), T5/T6 (R7)
+// Padrão: T1 (R1), T2 (R3), T3 (R5), T4 (R7), T5 (R9)
+// Divino (Patch 1.4): T1 (R1), T2 (R2), T3 (R4), T4 (R5), T5 (R7)
 // Cartas geradas em combate (tokens ou geradas por efeitos/subida de nível) ignoram a restrição de Tier por rodada.
 export function isTierAllowedInRound(
   tier: TierType,
@@ -2146,13 +2586,12 @@ export function isTierAllowedInRound(
   }
   const isDivino = card ? hasCardClass(card, 'Divino') : false;
   if (isDivino) {
-    if (round >= 7) return true;
+    if (round >= 7) return tier <= 5;
     if (round >= 5) return tier <= 4;
     if (round >= 4) return tier <= 3;
     if (round >= 2) return tier <= 2;
     return tier === 1;
   }
-  if (round >= 10) return true;
   if (round >= 9) return tier <= 5;
   if (round >= 7) return tier <= 4;
   if (round >= 5) return tier <= 3;

@@ -33,7 +33,9 @@ export type ConditionEffect =
   | 'praga'
   | 'corrosao'
   | 'sangramento'
-  | 'hemorragia';
+  | 'hemorragia'
+  | 'imovel'
+  | 'enfraquecido';
 
 export type ConditionOriginKind =
   | 'habilidade'
@@ -75,6 +77,7 @@ export interface CardTemplate {
   sapience?: number;
   isToken?: boolean;
   isSecret?: boolean;
+  isDisabled?: boolean;
   hasFirstAttacked?: boolean;
 }
 
@@ -176,6 +179,9 @@ export interface CardInstance {
   votoSilencioNeutroDefBonusRemoved?: number;
   votoSilencioNeutroDefRemoved?: number;
   isRevealedFaleziel?: boolean; // Passiva secreta de Filho da Luz: Cavaleiro sem Nome revelado como Faleziel, o Arcanjo
+  isRedeemedAtlaziel?: boolean; // Passiva de Filho da Luz: Atlaziel redimido (Sombrio + Divino, arte m_atlaziel_redimido.jpg, aplica Torpor com brilho divino)
+  atlazielTorporSourceSide?: 'player' | 'opponent'; // Marca que o Torpor ativo nesta unidade foi causado por Atlaziel Redimido daquele lado
+  atlazielTorporEndOfRoundSide?: 'player' | 'opponent'; // Snapshot de fim de rodada antes do decaimento de Torpor para detonação de 11 de Resistência em rodadas de defesa
   // Praga (-25% all attributes while active)
   pragaRoundsRemaining?: number;
   pragaReducedHp?: number;
@@ -189,9 +195,21 @@ export interface CardInstance {
   imprisonedOriginalOwner?: 'player' | 'opponent';
   // Corrosão: 1 de dano direto na Vida a cada turno das rodadas ativo e corta toda cura recebida
   corrosaoRoundsRemaining?: number;
-  // Sangramento: 2 de dano por rodada ativo; ao causar dano 4 vezes (em sequência ou intercalando), transforma-se em Hemorragia (25% da Vida Máxima) e reseta o contador
+  // Sangramento: 10% da Vida Máxima (arredondado para cima, mín. 1) direto na Vida por rodada ativo (ignora Defesa); 1ª marca só ao receber dano/renovação; 4 marcas ativam Hemorragia (+30% da Vida Máxima direto na Vida) e resetam o contador
   sangramentoRoundsRemaining?: number;
   sangramentoMarks?: number;
+  // A Lâmina do Inverno: contador de rodadas para disparo periódico da Crio-gênese (na invocação e a cada 2 rodadas)
+  laminaCriogeneseCounter?: number;
+  // Rainha Liz: marca unidades que receberam o aumento de Poder da Rainha Liz para exibir a coroa real flutuante
+  rainhaLizBuffed?: boolean;
+  // General Bor: marca que já renasceu via Mesofênix (Cura e Bravura permanentes até o fim do combate)
+  borPhoenixRevived?: boolean;
+  // Enfraquecer: reduz o dano causado pela unidade em 40% enquanto ativo
+  enfraquecidoRoundsRemaining?: number;
+  // Hélio: marca se o bônus global do primeiro ataque (Bravura e +10/+5) já foi disparado
+  helioFirstAttackTriggered?: boolean;
+  // Lunario Nível 2: contador de rodadas para gerar Letargia Lunar fugaz a cada 2 rodadas
+  lunarioLetargiaCounter?: number;
 }
 
 export interface PlayerState {
@@ -225,7 +243,13 @@ export interface PlayerState {
   finnFairyHpSlots?: number; // Extra permanent Max HP segments granted by Finn (rendered in fairy green-pink)
   pinkExtraHpSlots?: number; // Extra HP points granted by Corte das Fadas (rendered in pink)
   corteDasFadasUsed?: boolean; // Tracks if Corte das Fadas already saved the player once
+  mana?: number; // Skill Mana Fractals: current available main fractals (R1-2: 1, R3-4: 2, R5+: 3, + bonusMaxMana)
+  maxMana?: number; // Skill Mana Fractals: current effective max main fractals (baseRoundMain + bonusMaxMana)
+  skillMana?: number; // Skill Mana Fractals: stored Reserve fractals (max 0 in R1-2, 1 in R3-4, 2 in R5+)
+  bonusMaxMana?: number; // Permanent bonus to Main Mana Fractal cap granted by card effects (always increases Main limit)
 }
+
+export type SummonRuleMode = 'classic' | 'mana';
 
 export type GamePhase =
   | 'action'
@@ -277,7 +301,17 @@ export interface CombatResultDetail {
   oSolAttackerObliterated?: boolean;
   bonetrusLvl2CleaveTargetIds?: string[];
   bonetrusLvl2SoloAttack?: boolean;
+  bonetrusLvl2SoloUndefended?: boolean;
   sanielLvl2Absorbed?: boolean;
+  sanielAbsorbedStats?: {
+    hp: number;
+    atk: number;
+    def: number;
+    power: number;
+    victimName: string;
+    victimId: string;
+    conditions: string[];
+  };
   lucentTorporConvert?: boolean;
   mavieAtkKill?: boolean;
   mavieDefKill?: boolean;
@@ -286,6 +320,23 @@ export interface CombatResultDetail {
   hemorrhageTriggeredDefender?: boolean;
   hemorrhageDamageDealt?: number;
   titanoBleedHealTriggered?: 'attacker' | 'defender' | 'both';
+  titanoWeakenTargetIds?: string[];
+  lunarioSilverSkinTriggered?: 'attacker' | 'defender' | 'both';
+  helioLvl2SoloOverdrive?: boolean;
+  helioLvl2KillHeal?: boolean;
+  heroxCosmicExecuted?: boolean;
+  umaelEnfrentarBoltTriggered?: boolean;
+  umaelEnfrentarBoltDamage?: number;
+  umaelEnfrentarBoltKilledDefender?: boolean;
+  cavaleiroDamageShared?: Array<{
+    unitId: string;
+    unitName: string;
+    damage: number;
+    died?: boolean;
+  }>;
+  cavaleiroShareSourceId?: string;
+  cavaleiroShareSide?: 'attacker' | 'defender';
+  zaelMagicCosmicBlocked?: 'attacker' | 'defender';
   elementalImmunityTriggers?: Array<{
     targetId: string;
     element: 'Gelo' | 'Fogo';

@@ -2873,9 +2873,121 @@ html[data-ambient-anim="off"] .arena-cardback-live .cb-dragon-heart {
   animation: none !important;
 }
 
+/* ============================================================ */
+/* MILTON TELÚRICO: PEDRINHAS FLUTUANDO NO ATRIBUTO DE ATAQUE   */
+/* ============================================================ */
 
+@keyframes miltonPebbleFloatA {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) rotate(0deg) scale(1);
+    opacity: 0.92;
+  }
+  33% {
+    transform: translate3d(2px, -5px, 0) rotate(22deg) scale(1.12);
+    opacity: 1;
+  }
+  66% {
+    transform: translate3d(-2px, -2px, 0) rotate(-16deg) scale(0.95);
+    opacity: 0.85;
+  }
+}
 
+@keyframes miltonPebbleFloatB {
+  0%, 100% {
+    transform: translate3d(0px, -1px, 0) rotate(12deg) scale(0.95);
+    opacity: 0.88;
+  }
+  40% {
+    transform: translate3d(-2.5px, -6px, 0) rotate(-28deg) scale(1.14);
+    opacity: 1;
+  }
+  75% {
+    transform: translate3d(2px, -2px, 0) rotate(18deg) scale(1);
+    opacity: 0.9;
+  }
+}
 
+@keyframes miltonPebbleFloatC {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) rotate(-8deg) scale(0.9);
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate3d(1.5px, -7px, 0) rotate(32deg) scale(1.1);
+    opacity: 1;
+  }
+}
 
+@keyframes miltonAtkWellGlow {
+  0%, 100% {
+    box-shadow: inset 0 0 8px rgba(180, 128, 72, 0.25), 0 0 6px rgba(132, 204, 22, 0.25);
+  }
+  50% {
+    box-shadow: inset 0 0 12px rgba(217, 158, 86, 0.48), 0 0 11px rgba(163, 230, 53, 0.5);
+  }
+}
 
+.milton-pebble-a {
+  animation: miltonPebbleFloatA 2.35s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.milton-pebble-b {
+  animation: miltonPebbleFloatB 2.85s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.milton-pebble-c {
+  animation: miltonPebbleFloatC 2.1s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.milton-atk-buff-well {
+  animation: miltonAtkWellGlow 2.6s ease-in-out infinite;
+}
+
+@keyframes lizCrownFloat {
+  0%, 100% {
+    transform: translate3d(-50%, 0px, 0) rotate(-4deg) scale(1);
+    opacity: 0.94;
+  }
+  50% {
+    transform: translate3d(-50%, -6px, 0) rotate(4deg) scale(1.12);
+    opacity: 1;
+  }
+}
+
+@keyframes lizCrownSparkle {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) scale(0.75);
+    opacity: 0.35;
+  }
+  50% {
+    transform: translate3d(0px, -4px, 0) scale(1.2);
+    opacity: 1;
+  }
+}
+
+@keyframes lizPowerWellGlow {
+  0%, 100% {
+    box-shadow: inset 0 0 8px rgba(251, 191, 36, 0.25), 0 0 7px rgba(245, 158, 11, 0.35);
+  }
+  50% {
+    box-shadow: inset 0 0 14px rgba(253, 224, 71, 0.52), 0 0 13px rgba(251, 191, 36, 0.68);
+  }
+}
+
+.liz-floating-crown {
+  animation: lizCrownFloat 2.3s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.liz-crown-sparkle {
+  animation: lizCrownSparkle 1.85s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.liz-power-buff-well {
+  animation: lizPowerWellGlow 2.4s ease-in-out infinite;
+}
 

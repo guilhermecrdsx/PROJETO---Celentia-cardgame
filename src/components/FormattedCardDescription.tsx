@@ -9,7 +9,7 @@ export interface FormattedCardDescriptionProps {
 }
 
 interface ParsedSegment {
-  type: 'tier_header' | 'effect' | 'summon_cond' | 'passive' | 'requirement' | 'level2_extra';
+  type: 'tier_header' | 'effect' | 'summon_cond' | 'requirement' | 'level2_extra';
   label?: string;
   content: string;
 }
@@ -33,8 +33,7 @@ export function parseCardDescriptionSegments(
     .replace(/\s*(Lendária\s*\[[^\]]+\]\.?)\s*/gi, '$1\n')
     .replace(/\s*(Condição de Invocação\s*:)/gi, '\n$1')
     .replace(/\s*(Requisito para subir de nível\s*:)/gi, '\n$1')
-    .replace(/\s*(Efeito EXTRA (?:de )?nível 2\s*:)/gi, '\n$1')
-    .replace(/\s*(Passiva\s*[-:]\s*)/gi, '\n$1');
+    .replace(/\s*(Efeito EXTRA (?:de )?nível 2\s*:)/gi, '\n$1');
 
   // 2. Split by explicit newlines first
   const rawLines = normalized
@@ -94,18 +93,6 @@ export function parseCardDescriptionSegments(
           content: parts[i],
         });
       }
-      continue;
-    }
-
-    const passiveMatch = line.match(/^Passiva\s*(?:-\s*([^:]+):|:|-)\s*(.+)$/i);
-    if (passiveMatch) {
-      const passiveName = passiveMatch[1]?.trim();
-      const passiveBody = passiveMatch[2].trim();
-      segments.push({
-        type: 'passive',
-        label: passiveName ? `Passiva · ${passiveName}` : 'Passiva',
-        content: passiveBody,
-      });
       continue;
     }
 
@@ -300,14 +287,6 @@ export const FormattedCardDescription: React.FC<FormattedCardDescriptionProps> =
               </div>
             );
           }
-          if (seg.type === 'passive') {
-            return (
-              <div key={idx} className="text-amber-200 font-semibold">
-                <span className="font-extrabold">{seg.label}: </span>
-                {seg.content}
-              </div>
-            );
-          }
           if (seg.type === 'summon_cond') {
             return (
               <div key={idx} className="text-indigo-200 font-semibold">
@@ -349,17 +328,6 @@ export const FormattedCardDescription: React.FC<FormattedCardDescriptionProps> =
                 className="px-2 py-1 rounded-md bg-purple-950/40 border border-purple-500/30 text-[10px] text-purple-200 leading-snug"
               >
                 <strong className="text-purple-300 uppercase font-mono">✨ {seg.label}: </strong>
-                <span>{renderHighlightedText(seg.content)}</span>
-              </div>
-            );
-          }
-          if (seg.type === 'passive') {
-            return (
-              <div
-                key={idx}
-                className="px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/25 text-[10px] text-amber-200 leading-snug"
-              >
-                <strong className="text-amber-300">🪽 {seg.label}: </strong>
                 <span>{renderHighlightedText(seg.content)}</span>
               </div>
             );
@@ -412,21 +380,6 @@ export const FormattedCardDescription: React.FC<FormattedCardDescriptionProps> =
                 ⏳ {seg.label}
               </div>
               <div>{renderHighlightedText(seg.content)}</div>
-            </div>
-          );
-        }
-
-        if (seg.type === 'passive') {
-          return (
-            <div
-              key={idx}
-              className="px-2.5 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-100 leading-relaxed flex items-start gap-2"
-            >
-              <span className="text-amber-400 text-xs shrink-0 mt-0.5 select-none">🪽</span>
-              <div className="flex-1">
-                <strong className="text-amber-300 font-bold">{seg.label}: </strong>
-                <span>{renderHighlightedText(seg.content)}</span>
-              </div>
             </div>
           );
         }

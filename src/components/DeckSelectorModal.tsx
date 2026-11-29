@@ -179,7 +179,7 @@ export const DeckSelectorModal: React.FC<DeckSelectorModalProps> = ({
               <div className="p-3 rounded-xl bg-amber-950/20 border border-amber-500/30 text-xs text-amber-200/90 leading-relaxed flex items-center gap-2.5">
                 <Sparkles size={16} className="text-amber-400 shrink-0" />
                 <span>
-                  Baralhos pré-construídos combinando unidades, habilidades e passivas de classe com curvas balanceadas de Tier 1 ao Tier 6.
+                  Baralhos pré-construídos combinando unidades, habilidades e passivas de classe com curvas balanceadas de Tier 1 ao Tier 5.
                 </span>
               </div>
 

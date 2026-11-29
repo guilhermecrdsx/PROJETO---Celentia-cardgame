@@ -181,6 +181,10 @@ export function hydratePlayerState(
 ): PlayerState {
   return {
     ...raw,
+    mana: typeof raw.mana === 'number' ? raw.mana : 1,
+    maxMana: typeof raw.maxMana === 'number' ? raw.maxMana : 1,
+    skillMana: typeof raw.skillMana === 'number' ? raw.skillMana : 0,
+    bonusMaxMana: typeof raw.bonusMaxMana === 'number' ? raw.bonusMaxMana : 0,
     deck: (raw.deck || []).map(hydrateCardInstance),
     hand: (raw.hand || []).map(hydrateCardInstance),
     board: (raw.board || []).map(hydrateCardInstance),
