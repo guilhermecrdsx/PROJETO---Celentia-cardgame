@@ -1,6 +1,7 @@
 import React from 'react';
 import { CardInstance } from '../types/game';
 import { getCardArtCandidates, advanceCardArtFallback } from '../utils/cardVisuals';
+import { isDivineDanielCard } from '../logic/combat';
 import { Shield, Swords, Sparkles, Skull, Scroll, Layers, Gavel, CheckCircle } from 'lucide-react';
 import { useVisualPreferences } from '../utils/visualTheme';
 
@@ -9,6 +10,7 @@ const CardArtImage: React.FC<{ card: CardInstance; className?: string }> = ({ ca
     isLvl2: card.level === 2,
     isRevealedFaleziel: card.isRevealedFaleziel,
     isRedeemedAtlaziel: card.isRedeemedAtlaziel,
+    isDivineDaniel: isDivineDanielCard(card),
     isPack: card.templateId === 'pack_atormentador' || card.isPack,
     name: card.name,
   });

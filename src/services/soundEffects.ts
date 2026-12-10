@@ -4,6 +4,7 @@
 class SoundSystem {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private celestialCouncilBus: GainNode | null = null;
   private isMuted: boolean = false;
   private volume: number = 0.8;
 
@@ -621,12 +622,54 @@ class SoundSystem {
     });
   }
 
-  // Fanfarra Celestial Divina — Vitória do Conselho Celestial (Aliança Angiris)
+  // Interrompe suavemente a fanfarra do Conselho Celestial (usado ao pular prévia)
+  public stopCelestialCouncilVictory() {
+    if (!this.ctx || !this.celestialCouncilBus) return;
+    const bus = this.celestialCouncilBus;
+    this.celestialCouncilBus = null;
+    try {
+      const now = this.ctx.currentTime;
+      bus.gain.cancelScheduledValues(now);
+      bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), now);
+      bus.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+      setTimeout(() => {
+        try {
+          bus.disconnect();
+        } catch {
+          // ignore disconnect errors
+        }
+      }, 180);
+    } catch {
+      // ignore audio context errors
+    }
+  }
+
+  // Fanfarra Celestial Divina (7.6s, 4 Atos) — Apoteose Seráfica do Conselho Celestial
   public playCelestialCouncilVictory() {
     const out = this.getOutputNode();
     if (!out || !this.ctx) return;
 
-    const t = this.ctx.currentTime;
+    this.stopCelestialCouncilVictory();
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    const bus = ctx.createGain();
+    bus.gain.setValueAtTime(0.95, t);
+    bus.connect(out);
+    this.celestialCouncilBus = bus;
+
+    // Schedule clean bus cleanup after sequence tail finishes
+    setTimeout(() => {
+      if (this.celestialCouncilBus === bus) {
+        this.celestialCouncilBus = null;
+      }
+      try {
+        bus.disconnect();
+      } catch {
+        // ignore
+      }
+    }, 8400);
 
     const playTone = (
       freq: number,
@@ -634,49 +677,224 @@ class SoundSystem {
       dur: number,
       type: OscillatorType,
       vol: number,
-      attack = 0.04
+      attack = 0.04,
+      detuneCents = 0,
+      target: AudioNode = bus
     ) => {
-      if (!this.ctx) return;
       const st = t + startOffset;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
       osc.type = type;
       osc.frequency.setValueAtTime(freq, st);
-      gain.gain.setValueAtTime(0.001, st);
-      gain.gain.linearRampToValueAtTime(vol, st + attack);
-      gain.gain.exponentialRampToValueAtTime(0.001, st + dur);
+      if (detuneCents !== 0) {
+        osc.detune.setValueAtTime(detuneCents, st);
+      }
+      gain.gain.setValueAtTime(0.0001, st);
+      gain.gain.linearRampToValueAtTime(vol, st + Math.min(attack, dur * 0.45));
+      gain.gain.exponentialRampToValueAtTime(0.0001, st + dur);
       osc.connect(gain);
-      gain.connect(out);
+      gain.connect(target);
       osc.start(st);
-      osc.stop(st + dur + 0.04);
+      osc.stop(st + dur + 0.05);
     };
 
-    // Fase 1 (0.0s): Harpa Celestial ascendente + Coro de catedral suave
-    const harpNotes = [261.63, 392.0, 523.25, 659.25, 783.99, 987.77, 1174.66, 1567.98];
-    harpNotes.forEach((f, idx) => {
-      playTone(f, idx * 0.085, 0.85, 'sine', 0.13, 0.02);
-    });
-    [130.81, 196.0, 329.63, 493.88].forEach((f) => {
-      playTone(f, 0.0, 1.4, 'triangle', 0.09, 0.25);
+    const playFilteredNoise = (
+      startOffset: number,
+      dur: number,
+      freqStart: number,
+      freqEnd: number,
+      q: number,
+      vol: number,
+      filterType: BiquadFilterType = 'bandpass'
+    ) => {
+      const st = t + startOffset;
+      const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < sampleCount; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = filterType;
+      filter.Q.setValueAtTime(q, st);
+      filter.frequency.setValueAtTime(Math.max(40, freqStart), st);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), st + dur);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, st);
+      gain.gain.linearRampToValueAtTime(vol, st + Math.min(0.18, dur * 0.3));
+      gain.gain.exponentialRampToValueAtTime(0.0001, st + dur);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(bus);
+      src.start(st);
+      src.stop(st + dur + 0.04);
+    };
+
+    // =========================================================================
+    // ATO I (0.0s – 2.0s): Convocação Astral
+    // Drone grave de catedral (C2 + G2) + 5 sinos/harpas cristalinas sincronizadas
+    // com a ascensão escalonada das 5 cartas (0ms, 240ms, 480ms, 720ms, 960ms)
+    // =========================================================================
+    const droneFilter = ctx.createBiquadFilter();
+    droneFilter.type = 'lowpass';
+    droneFilter.frequency.setValueAtTime(340, t);
+    droneFilter.frequency.exponentialRampToValueAtTime(760, t + 2.0);
+    droneFilter.connect(bus);
+
+    playTone(65.41, 0.0, 2.5, 'triangle', 0.14, 0.45, 0, droneFilter); // C2
+    playTone(98.0, 0.05, 2.4, 'sine', 0.1, 0.45, 0, droneFilter); // G2
+    playTone(130.81, 0.1, 2.3, 'sawtooth', 0.04, 0.55, -5, droneFilter); // C3 subtle warmth
+    playTone(130.81, 0.1, 2.3, 'sawtooth', 0.04, 0.55, 5, droneFilter);
+
+    // 5 Archangel summoning chimes synced to 240ms card stagger
+    const archangelChimes = [
+      { freq: 523.25, overtone: 1046.5, offset: 0.06 }, // Tier I  - C5
+      { freq: 783.99, overtone: 1567.98, offset: 0.30 }, // Tier II - G5
+      { freq: 987.77, overtone: 1975.53, offset: 0.54 }, // Tier III - B5
+      { freq: 1174.66, overtone: 2349.32, offset: 0.78 }, // Tier IV - D6
+      { freq: 1567.98, overtone: 3135.96, offset: 1.02 }, // Tier V  - G6
+    ];
+    archangelChimes.forEach((chime) => {
+      playTone(chime.freq, chime.offset, 1.35, 'sine', 0.11, 0.015);
+      playTone(chime.overtone, chime.offset, 0.75, 'triangle', 0.045, 0.01);
     });
 
-    // Fase 2 (1.2s): Ascensão das Asas Seráficas (acorde celestial crescente)
-    const ascensionChimes = [392.0, 587.33, 783.99, 987.77, 1318.51];
-    ascensionChimes.forEach((f, idx) => {
-      playTone(f, 1.2 + idx * 0.1, 1.15, 'triangle', 0.13, 0.05);
-    });
-    [196.0, 293.66, 493.88].forEach((f) => {
-      playTone(f, 1.2, 1.35, 'sine', 0.12, 0.2);
+    // Subtle ascending harp arpeggio into Act II
+    [392.0, 523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, idx) => {
+      playTone(f, 1.35 + idx * 0.085, 0.75, 'sine', 0.065, 0.02);
     });
 
-    // Fase 3 (2.45s): Apoteose Divina — Sinos celestiais e acorde triunfal dourado
-    const apotheosisChord = [130.81, 261.63, 392.0, 523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
-    apotheosisChord.forEach((f, idx) => {
-      playTone(f, 2.45 + idx * 0.025, 1.7, idx < 3 ? 'triangle' : 'sine', idx < 3 ? 0.14 : 0.11, 0.04);
+    // =========================================================================
+    // ATO II (2.0s – 4.0s): Convergência dos Cinco Selos
+    // Coro astral em filtro passa-baixa abrindo 420Hz -> 2400Hz + carga harmônica
+    // =========================================================================
+    const choirFilter = ctx.createBiquadFilter();
+    choirFilter.type = 'lowpass';
+    choirFilter.Q.setValueAtTime(1.8, t + 2.0);
+    choirFilter.frequency.setValueAtTime(420, t + 2.0);
+    choirFilter.frequency.exponentialRampToValueAtTime(2450, t + 3.98);
+    choirFilter.connect(bus);
+
+    // Rich choir pad (G2, D3, G3, B3, D4, F#4 -> radiant Lydian tension)
+    const choirVoices = [98.0, 146.83, 196.0, 246.94, 293.66, 369.99];
+    choirVoices.forEach((f) => {
+      playTone(f, 2.0, 2.15, 'sawtooth', 0.032, 0.5, -7, choirFilter);
+      playTone(f, 2.0, 2.15, 'sawtooth', 0.032, 0.5, 7, choirFilter);
+      playTone(f, 2.0, 2.15, 'triangle', 0.045, 0.45, 0, choirFilter);
     });
-    // Badalada de sino sagrado agudo
-    [1046.5, 1567.98, 2093.0].forEach((f, idx) => {
-      playTone(f, 2.5, 1.5 - idx * 0.2, 'sine', 0.11, 0.015);
+
+    // Rising convergence energy beams sweep
+    const beamOsc = ctx.createOscillator();
+    const beamGain = ctx.createGain();
+    beamOsc.type = 'sine';
+    beamOsc.frequency.setValueAtTime(220, t + 2.05);
+    beamOsc.frequency.exponentialRampToValueAtTime(880, t + 3.98);
+    beamGain.gain.setValueAtTime(0.0001, t + 2.05);
+    beamGain.gain.linearRampToValueAtTime(0.08, t + 3.75);
+    beamGain.gain.exponentialRampToValueAtTime(0.0001, t + 4.02);
+    beamOsc.connect(beamGain);
+    beamGain.connect(bus);
+    beamOsc.start(t + 2.05);
+    beamOsc.stop(t + 4.06);
+
+    playFilteredNoise(2.3, 1.7, 320, 2200, 2.6, 0.055, 'bandpass');
+
+    // =========================================================================
+    // ATO III (4.0s – 5.6s): Despertar das Seis Asas
+    // Impacto de tímpano sub-grave + sopro de abertura das asas + metais/órgão
+    // =========================================================================
+    const boomOsc = ctx.createOscillator();
+    const boomGain = ctx.createGain();
+    boomOsc.type = 'sine';
+    boomOsc.frequency.setValueAtTime(135, t + 4.0);
+    boomOsc.frequency.exponentialRampToValueAtTime(36, t + 4.85);
+    boomGain.gain.setValueAtTime(0.0001, t + 4.0);
+    boomGain.gain.linearRampToValueAtTime(0.32, t + 4.025);
+    boomGain.gain.exponentialRampToValueAtTime(0.0001, t + 5.15);
+    boomOsc.connect(boomGain);
+    boomGain.connect(bus);
+    boomOsc.start(t + 4.0);
+    boomOsc.stop(t + 5.2);
+
+    // Airy six-wing unfurl whoosh
+    playFilteredNoise(4.0, 1.25, 1600, 380, 1.1, 0.11, 'bandpass');
+
+    // Radiant open-fifth organ & brass swell (C3, G3, C4, E4, G4, D5)
+    const brassFilter = ctx.createBiquadFilter();
+    brassFilter.type = 'lowpass';
+    brassFilter.frequency.setValueAtTime(950, t + 4.0);
+    brassFilter.frequency.exponentialRampToValueAtTime(3200, t + 5.5);
+    brassFilter.connect(bus);
+
+    [130.81, 196.0, 261.63, 329.63, 392.0, 587.33].forEach((f, idx) => {
+      playTone(f, 4.02 + idx * 0.025, 1.75, 'sawtooth', 0.036, 0.14, -4, brassFilter);
+      playTone(f, 4.02 + idx * 0.025, 1.75, 'triangle', 0.068, 0.1, 4, brassFilter);
+    });
+
+    // Shimmering feather chimes
+    [1046.5, 1318.51, 1567.98, 2093.0].forEach((f, idx) => {
+      playTone(f, 4.2 + idx * 0.14, 1.1, 'sine', 0.055, 0.02);
+    });
+
+    // =========================================================================
+    // ATO IV (5.6s – 7.6s): Decreto de Apoteose
+    // Acorde dourado triunfal Cmaj9 + 3 badaladas solenes de sinos tubulares
+    // =========================================================================
+    // Secondary supernova impact pulse
+    const superOsc = ctx.createOscillator();
+    const superGain = ctx.createGain();
+    superOsc.type = 'sine';
+    superOsc.frequency.setValueAtTime(110, t + 5.6);
+    superOsc.frequency.exponentialRampToValueAtTime(42, t + 6.35);
+    superGain.gain.setValueAtTime(0.0001, t + 5.6);
+    superGain.gain.linearRampToValueAtTime(0.24, t + 5.62);
+    superGain.gain.exponentialRampToValueAtTime(0.0001, t + 6.5);
+    superOsc.connect(superGain);
+    superGain.connect(bus);
+    superOsc.start(t + 5.6);
+    superOsc.stop(t + 6.55);
+
+    playFilteredNoise(5.6, 0.9, 2600, 620, 0.9, 0.08, 'highpass');
+
+    // Triumphant Golden Cmaj9 Apotheosis Chord
+    const apotheosisFilter = ctx.createBiquadFilter();
+    apotheosisFilter.type = 'lowpass';
+    apotheosisFilter.frequency.setValueAtTime(3400, t + 5.6);
+    apotheosisFilter.frequency.exponentialRampToValueAtTime(1200, t + 7.75);
+    apotheosisFilter.connect(bus);
+
+    const apotheosisChord = [
+      { f: 65.41, vol: 0.13, type: 'triangle' as OscillatorType },  // C2
+      { f: 130.81, vol: 0.11, type: 'triangle' as OscillatorType }, // C3
+      { f: 196.0, vol: 0.09, type: 'sawtooth' as OscillatorType },  // G3
+      { f: 261.63, vol: 0.09, type: 'triangle' as OscillatorType }, // C4
+      { f: 329.63, vol: 0.075, type: 'sawtooth' as OscillatorType }, // E4
+      { f: 392.0, vol: 0.08, type: 'triangle' as OscillatorType },  // G4
+      { f: 493.88, vol: 0.06, type: 'sine' as OscillatorType },     // B4
+      { f: 587.33, vol: 0.065, type: 'sine' as OscillatorType },    // D5
+      { f: 783.99, vol: 0.065, type: 'sine' as OscillatorType },    // G5
+      { f: 1046.5, vol: 0.07, type: 'sine' as OscillatorType },     // C6
+    ];
+    apotheosisChord.forEach((n, idx) => {
+      const vol = n.type === 'sawtooth' ? n.vol * 0.5 : n.vol;
+      playTone(n.f, 5.6 + idx * 0.018, 2.15, n.type, vol, 0.06, idx % 2 === 0 ? -3 : 3, apotheosisFilter);
+    });
+
+    // Three solemn sacred tubular bell tolls (5.62s, 6.05s, 6.55s)
+    const bellTolls = [
+      { offset: 5.62, base: 1046.5, vol: 0.105 }, // C6
+      { offset: 6.06, base: 1318.51, vol: 0.09 }, // E6
+      { offset: 6.54, base: 1567.98, vol: 0.095 }, // G6
+    ];
+    bellTolls.forEach((bell) => {
+      playTone(bell.base, bell.offset, 1.45, 'sine', bell.vol, 0.01);
+      playTone(bell.base * 2, bell.offset, 0.95, 'sine', bell.vol * 0.42, 0.008);
+      playTone(bell.base * 2.756, bell.offset, 0.55, 'triangle', bell.vol * 0.2, 0.006); // metallic bell partial
     });
   }
 
@@ -1129,91 +1347,136 @@ class SoundSystem {
     noise.stop(clashTime + scrapeDur + 0.02);
   }
 
-  // 5. VOTO DOS CAÍDOS: Lamento de espectro branco + impacto atordoante
+  // 5. VOTO DOS CAÍDOS (REFEITO): Erguimento de lápide rúnica + 4 correntes espectrais travando
   public playSkillVotoCaidos() {
     const out = this.getOutputNode();
     if (!out || !this.ctx) return;
     const t = this.ctx.currentTime;
 
-    // A) Lamento etéreo do espectro branco mergulhando sobre o alvo
-    [784, 1046.5].forEach((freq, idx) => {
-      const wail = this.ctx!.createOscillator();
-      const wGain = this.ctx!.createGain();
-      wail.type = 'sine';
-      wail.frequency.setValueAtTime(freq, t);
-      wail.frequency.exponentialRampToValueAtTime(freq * 1.32, t + 0.35);
-      wail.frequency.exponentialRampToValueAtTime(freq * 0.58, t + 0.95);
-      wGain.gain.setValueAtTime(0.001, t);
-      wGain.gain.linearRampToValueAtTime(0.16 - idx * 0.04, t + 0.15);
-      wGain.gain.exponentialRampToValueAtTime(0.001, t + 1.0);
-      wail.connect(wGain);
-      wGain.connect(out);
-      wail.start(t);
-      wail.stop(t + 1.05);
+    // A) Ressonância grave de pedra rúnica erguendo-se
+    const stone = this.ctx.createOscillator();
+    const stoneFilter = this.ctx.createBiquadFilter();
+    const sGain = this.ctx.createGain();
+    stone.type = 'sawtooth';
+    stone.frequency.setValueAtTime(68, t);
+    stone.frequency.exponentialRampToValueAtTime(118, t + 0.28);
+    stone.frequency.exponentialRampToValueAtTime(46, t + 0.92);
+    stoneFilter.type = 'lowpass';
+    stoneFilter.frequency.setValueAtTime(280, t);
+    sGain.gain.setValueAtTime(0.001, t);
+    sGain.gain.linearRampToValueAtTime(0.28, t + 0.14);
+    sGain.gain.exponentialRampToValueAtTime(0.001, t + 0.96);
+    stone.connect(stoneFilter);
+    stoneFilter.connect(sGain);
+    sGain.connect(out);
+    stone.start(t);
+    stone.stop(t + 1.0);
+
+    // B) Estalos metálicos das 4 correntes espectrais sendo lançadas e trancadas
+    [0.24, 0.34, 0.44, 0.56].forEach((delay, idx) => {
+      const st = t + delay;
+      const clang = this.ctx!.createOscillator();
+      const ring = this.ctx!.createOscillator();
+      const cGain = this.ctx!.createGain();
+
+      clang.type = 'square';
+      clang.frequency.setValueAtTime(840 + idx * 145, st);
+      clang.frequency.exponentialRampToValueAtTime(320, st + 0.14);
+
+      ring.type = 'triangle';
+      ring.frequency.setValueAtTime(1780 + idx * 190, st);
+      ring.frequency.exponentialRampToValueAtTime(610, st + 0.22);
+
+      cGain.gain.setValueAtTime(0.16, st);
+      cGain.gain.exponentialRampToValueAtTime(0.001, st + 0.24);
+
+      clang.connect(cGain);
+      ring.connect(cGain);
+      cGain.connect(out);
+      clang.start(st);
+      ring.start(st);
+      clang.stop(st + 0.26);
+      ring.stop(st + 0.26);
     });
 
-    // B) Impacto espectral de atordoamento (t + 0.52s)
-    const hitT = t + 0.52;
+    // C) Golpe grave final do selo de paralisia travado
+    const lockT = t + 0.56;
     const thud = this.ctx.createOscillator();
     const tGain = this.ctx.createGain();
-    thud.type = 'sawtooth';
-    thud.frequency.setValueAtTime(210, hitT);
-    thud.frequency.exponentialRampToValueAtTime(42, hitT + 0.48);
-    tGain.gain.setValueAtTime(0.35, hitT);
-    tGain.gain.exponentialRampToValueAtTime(0.001, hitT + 0.52);
+    thud.type = 'triangle';
+    thud.frequency.setValueAtTime(175, lockT);
+    thud.frequency.exponentialRampToValueAtTime(38, lockT + 0.42);
+    tGain.gain.setValueAtTime(0.36, lockT);
+    tGain.gain.exponentialRampToValueAtTime(0.001, lockT + 0.46);
     thud.connect(tGain);
     tGain.connect(out);
-    thud.start(hitT);
-    thud.stop(hitT + 0.55);
+    thud.start(lockT);
+    thud.stop(lockT + 0.48);
   }
 
-  // 6. DESTREZA: Lâmina cortando o vento duas vezes em altíssima velocidade
+  // 6. DESTREZA (REFEITO): Dança de ecos cinéticos & pulso duplo astral
   public playSkillDestreza() {
     const out = this.getOutputNode();
     if (!out || !this.ctx) return;
     const t = this.ctx.currentTime;
 
-    // Dois cortes supersônicos de vento e lâmina (t + 0.10s e t + 0.42s)
-    [0.10, 0.42].forEach((slashStart, idx) => {
-      const sTime = t + slashStart;
-      const dur = 0.26;
+    // A) Impulso orbital ascendente (rastro astral em infinito)
+    const shimmer = this.ctx.createOscillator();
+    const shGain = this.ctx.createGain();
+    shimmer.type = 'sine';
+    shimmer.frequency.setValueAtTime(440, t);
+    shimmer.frequency.exponentialRampToValueAtTime(1320, t + 0.34);
+    shGain.gain.setValueAtTime(0.001, t);
+    shGain.gain.linearRampToValueAtTime(0.14, t + 0.12);
+    shGain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+    shimmer.connect(shGain);
+    shGain.connect(out);
+    shimmer.start(t);
+    shimmer.stop(t + 0.45);
+
+    // B) Dois pulsos cinéticos de tempo duplo (1º forte, 2º rápido cristalino)
+    [
+      { start: 0.22, f1: 784, f2: 1568, vol: 0.22 },
+      { start: 0.50, f1: 987.77, f2: 1975.53, vol: 0.20 },
+    ].forEach((beat) => {
+      const st = t + beat.start;
+      // Whoosh aerodinâmico filtrado
+      const dur = 0.20;
       const bufSize = Math.floor(this.ctx!.sampleRate * dur);
       const buf = this.ctx!.createBuffer(1, bufSize, this.ctx!.sampleRate);
       const data = buf.getChannelData(0);
       for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
-
-      const wind = this.ctx!.createBufferSource();
-      wind.buffer = buf;
+      const noise = this.ctx!.createBufferSource();
+      noise.buffer = buf;
       const bp = this.ctx!.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.Q.setValueAtTime(5.5, sTime);
-      bp.frequency.setValueAtTime(idx === 0 ? 900 : 1200, sTime);
-      bp.frequency.exponentialRampToValueAtTime(3600, sTime + 0.09);
-      bp.frequency.exponentialRampToValueAtTime(420, sTime + dur);
+      bp.Q.setValueAtTime(4.0, st);
+      bp.frequency.setValueAtTime(1100, st);
+      bp.frequency.exponentialRampToValueAtTime(3400, st + 0.12);
+      const nGain = this.ctx!.createGain();
+      nGain.gain.setValueAtTime(0.001, st);
+      nGain.gain.linearRampToValueAtTime(0.24, st + 0.03);
+      nGain.gain.exponentialRampToValueAtTime(0.001, st + dur);
+      noise.connect(bp);
+      bp.connect(nGain);
+      nGain.connect(out);
+      noise.start(st);
+      noise.stop(st + dur + 0.02);
 
-      const wGain = this.ctx!.createGain();
-      wGain.gain.setValueAtTime(0.001, sTime);
-      wGain.gain.linearRampToValueAtTime(0.35, sTime + 0.04);
-      wGain.gain.exponentialRampToValueAtTime(0.001, sTime + dur);
-
-      wind.connect(bp);
-      bp.connect(wGain);
-      wGain.connect(out);
-      wind.start(sTime);
-      wind.stop(sTime + dur + 0.02);
-
-      // Assobio afiado do aço cortando o ar
-      const blade = this.ctx!.createOscillator();
-      const bGain = this.ctx!.createGain();
-      blade.type = 'triangle';
-      blade.frequency.setValueAtTime(idx === 0 ? 1480 : 1860, sTime);
-      blade.frequency.exponentialRampToValueAtTime(340, sTime + 0.20);
-      bGain.gain.setValueAtTime(0.22, sTime);
-      bGain.gain.exponentialRampToValueAtTime(0.001, sTime + 0.22);
-      blade.connect(bGain);
-      bGain.connect(out);
-      blade.start(sTime);
-      blade.stop(sTime + 0.24);
+      // Harmônicos cristalinos de eco duplo
+      [beat.f1, beat.f2].forEach((freq, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const g = this.ctx!.createGain();
+        osc.type = idx === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq, st);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.18, st + 0.22);
+        g.gain.setValueAtTime(beat.vol / (idx + 1), st);
+        g.gain.exponentialRampToValueAtTime(0.001, st + 0.34);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(st);
+        osc.stop(st + 0.36);
+      });
     });
   }
 
@@ -1255,101 +1518,135 @@ class SoundSystem {
     });
   }
 
-  // 8. VOTO DO SILÊNCIO: Selo gigante arcano trancando e silenciando o campo
+  // 8. VOTO DO SILÊNCIO (TIER 3): Selo do Eclipse Arcano + vácuo de silêncio + estilhaço de condições
   public playSkillVotoSilencio() {
     const out = this.getOutputNode();
     if (!out || !this.ctx) return;
     const t = this.ctx.currentTime;
 
-    // A) Badalada solene de sino arcano + queda de frequência (vácuo de silêncio)
-    const bellFreqs = [196.0, 293.66, 392.0];
-    bellFreqs.forEach((f) => {
+    // A) Badalada solene de sino arcano + queda de frequência (vácuo de supressão)
+    const bellFreqs = [196.0, 293.66, 392.0, 587.33];
+    bellFreqs.forEach((f, idx) => {
       const osc = this.ctx!.createOscillator();
       const g = this.ctx!.createGain();
-      osc.type = 'triangle';
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
       osc.frequency.setValueAtTime(f, t);
-      osc.frequency.exponentialRampToValueAtTime(f * 0.45, t + 1.25);
-      g.gain.setValueAtTime(0.20, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 1.35);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.42, t + 1.35);
+      g.gain.setValueAtTime(idx < 2 ? 0.2 : 0.11, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 1.45);
       osc.connect(g);
       g.connect(out);
       osc.start(t);
-      osc.stop(t + 1.4);
+      osc.stop(t + 1.5);
     });
 
-    // B) Impacto pesado do Selo Gigante cravando na mesa (t + 0.42s)
-    const sealTime = t + 0.42;
+    // B) Impacto colossal do Selo do Eclipse cravando no centro da mesa (t + 0.36s)
+    const sealTime = t + 0.36;
     const slam = this.ctx.createOscillator();
     const sGain = this.ctx.createGain();
     slam.type = 'sine';
-    slam.frequency.setValueAtTime(150, sealTime);
-    slam.frequency.exponentialRampToValueAtTime(28, sealTime + 0.65);
-    sGain.gain.setValueAtTime(0.42, sealTime);
-    sGain.gain.exponentialRampToValueAtTime(0.001, sealTime + 0.72);
+    slam.frequency.setValueAtTime(165, sealTime);
+    slam.frequency.exponentialRampToValueAtTime(26, sealTime + 0.72);
+    sGain.gain.setValueAtTime(0.46, sealTime);
+    sGain.gain.exponentialRampToValueAtTime(0.001, sealTime + 0.78);
     slam.connect(sGain);
     sGain.connect(out);
     slam.start(sealTime);
-    slam.stop(sealTime + 0.75);
+    slam.stop(sealTime + 0.82);
+
+    // C) Estilhaço cristalino dos glifos de condição suspensos (t + 0.44s)
+    [1318.5, 1046.5, 880.0, 659.25].forEach((freq, i) => {
+      const st = sealTime + 0.08 + i * 0.06;
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, st);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.78, st + 0.28);
+      g.gain.setValueAtTime(0.09, st);
+      g.gain.exponentialRampToValueAtTime(0.001, st + 0.32);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(st);
+      osc.stop(st + 0.35);
+    });
   }
 
-  // 9. SABEDORIA CÓSMICA: Aura astral de imunidade e mandala cósmica
+  // 9. SABEDORIA CÓSMICA (TIER 3): Astrolábio Celestial & Égide Estelar
   public playSkillSabedoriaCosmica() {
     const out = this.getOutputNode();
     if (!out || !this.ctx) return;
     const t = this.ctx.currentTime;
 
-    const cosmicChord = [261.63, 329.63, 392.0, 523.25, 659.25, 783.99, 1046.5];
+    // Acorde astral ascendente com ressonância cristalina
+    const cosmicChord = [261.63, 329.63, 392.0, 493.88, 659.25, 783.99, 1046.5, 1318.51];
     cosmicChord.forEach((freq, idx) => {
       const osc = this.ctx!.createOscillator();
       const g = this.ctx!.createGain();
-      const st = t + idx * 0.08;
+      const st = t + idx * 0.065;
       osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
       osc.frequency.setValueAtTime(freq, st);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.015, st + 1.15);
       g.gain.setValueAtTime(0.001, st);
-      g.gain.linearRampToValueAtTime(0.11, st + 0.06);
-      g.gain.exponentialRampToValueAtTime(0.001, st + 1.15);
+      g.gain.linearRampToValueAtTime(idx < 4 ? 0.12 : 0.085, st + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, st + 1.3);
       osc.connect(g);
       g.connect(out);
       osc.start(st);
-      osc.stop(st + 1.2);
+      osc.stop(st + 1.35);
     });
   }
 
-  // 10. CHAMADO DA VITÓRIA: Fanfarra triunfal + 3 portais de convocação em sequência
+  // 10. CHAMADO DA VITÓRIA (TIER 3): Trombeta Imperial & Tríade de Portais Solares
   public playSkillChamadoVitoria() {
     const out = this.getOutputNode();
     if (!out || !this.ctx) return;
     const t = this.ctx.currentTime;
 
+    // Fanfarra imperial em camadas (trombetas harmônicas)
     const fanfare = [329.63, 392.0, 523.25, 659.25, 783.99, 1046.5];
     fanfare.forEach((freq, idx) => {
+      const st = t + idx * 0.085;
       const osc = this.ctx!.createOscillator();
       const g = this.ctx!.createGain();
-      const st = t + idx * 0.09;
-      osc.type = 'triangle';
+      osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(freq, st);
+      const lp = this.ctx!.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1850, st);
       g.gain.setValueAtTime(0.001, st);
-      g.gain.linearRampToValueAtTime(0.15, st + 0.03);
-      g.gain.exponentialRampToValueAtTime(0.001, st + 0.65);
-      osc.connect(g);
+      g.gain.linearRampToValueAtTime(0.11, st + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, st + 0.72);
+      osc.connect(lp);
+      lp.connect(g);
       g.connect(out);
       osc.start(st);
-      osc.stop(st + 0.7);
+      osc.stop(st + 0.76);
     });
 
-    // 3 impactos de invocação nas posições aliadas
-    [0.25, 0.55, 0.85].forEach((offset) => {
+    // 3 impactos majestosos dos portais solares + brilho cristalino em cada unidade
+    [0.24, 0.52, 0.80].forEach((offset, i) => {
       const thud = this.ctx!.createOscillator();
       const tg = this.ctx!.createGain();
       thud.type = 'sine';
-      thud.frequency.setValueAtTime(185, t + offset);
-      thud.frequency.exponentialRampToValueAtTime(42, t + offset + 0.25);
-      tg.gain.setValueAtTime(0.32, t + offset);
-      tg.gain.exponentialRampToValueAtTime(0.001, t + offset + 0.28);
+      thud.frequency.setValueAtTime(195, t + offset);
+      thud.frequency.exponentialRampToValueAtTime(42, t + offset + 0.28);
+      tg.gain.setValueAtTime(0.34, t + offset);
+      tg.gain.exponentialRampToValueAtTime(0.001, t + offset + 0.32);
       thud.connect(tg);
       tg.connect(out);
       thud.start(t + offset);
-      thud.stop(t + offset + 0.3);
+      thud.stop(t + offset + 0.34);
+
+      const chime = this.ctx!.createOscillator();
+      const cg = this.ctx!.createGain();
+      chime.type = 'triangle';
+      chime.frequency.setValueAtTime(783.99 + i * 130, t + offset + 0.02);
+      cg.gain.setValueAtTime(0.11, t + offset + 0.02);
+      cg.gain.exponentialRampToValueAtTime(0.001, t + offset + 0.42);
+      chime.connect(cg);
+      cg.connect(out);
+      chime.start(t + offset + 0.02);
+      chime.stop(t + offset + 0.45);
     });
   }
 
@@ -2018,25 +2315,89 @@ class SoundSystem {
     });
   }
 
-  // 26. ESTÁTICO: Bobina voltaica concedendo classe ELÉTRICO
-  public playSkillEstatico() {
+  // 26. VOLTÁICO (ex-Estático): Arco voltáico & bobina de alta tensão concedendo classe ELÉTRICO
+  public playSkillVoltaico() {
     const out = this.getOutputNode();
     if (!out || !this.ctx) return;
     const t = this.ctx.currentTime;
-    [0, 0.14, 0.28].forEach((delay, idx) => {
+
+    // A) Zumbido eletromagnético de ignição da bobina
+    const hum = this.ctx.createOscillator();
+    const humFilter = this.ctx.createBiquadFilter();
+    const humGain = this.ctx.createGain();
+    hum.type = 'sawtooth';
+    hum.frequency.setValueAtTime(110, t);
+    hum.frequency.exponentialRampToValueAtTime(220, t + 0.35);
+    hum.frequency.exponentialRampToValueAtTime(85, t + 1.15);
+    humFilter.type = 'bandpass';
+    humFilter.frequency.setValueAtTime(420, t);
+    humFilter.Q.setValueAtTime(3.2, t);
+    humGain.gain.setValueAtTime(0.001, t);
+    humGain.gain.linearRampToValueAtTime(0.18, t + 0.08);
+    humGain.gain.exponentialRampToValueAtTime(0.001, t + 1.2);
+    hum.connect(humFilter);
+    humFilter.connect(humGain);
+    humGain.connect(out);
+    hum.start(t);
+    hum.stop(t + 1.25);
+
+    // B) Descargas de arco elétrico fractal (faíscas de alta voltagem)
+    const crackDur = 0.85;
+    const bufSize = Math.floor(this.ctx.sampleRate * crackDur);
+    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      data[i] = Math.random() > 0.72 ? (Math.random() * 2 - 1) : (Math.random() * 0.2 - 0.1);
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'highpass';
+    bp.frequency.setValueAtTime(1900, t);
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(0.001, t);
+    nGain.gain.linearRampToValueAtTime(0.24, t + 0.06);
+    nGain.gain.exponentialRampToValueAtTime(0.001, t + crackDur);
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(out);
+    noise.start(t);
+    noise.stop(t + crackDur);
+
+    // C) Pulsos voltáicos de sobrecarga em cascata
+    [0.02, 0.15, 0.31, 0.48].forEach((delay, idx) => {
       const st = t + delay;
       const o = this.ctx!.createOscillator();
       const g = this.ctx!.createGain();
-      o.type = 'sawtooth';
-      o.frequency.setValueAtTime(980 + idx * 240, st);
-      o.frequency.exponentialRampToValueAtTime(320, st + 0.16);
-      g.gain.setValueAtTime(0.16, st);
-      g.gain.exponentialRampToValueAtTime(0.001, st + 0.18);
+      o.type = idx % 2 === 0 ? 'sawtooth' : 'square';
+      o.frequency.setValueAtTime(1180 + idx * 260, st);
+      o.frequency.exponentialRampToValueAtTime(290, st + 0.14);
+      g.gain.setValueAtTime(0.14, st);
+      g.gain.exponentialRampToValueAtTime(0.001, st + 0.16);
       o.connect(g);
       g.connect(out);
       o.start(st);
-      o.stop(st + 0.2);
+      o.stop(st + 0.18);
     });
+
+    // D) Acorde elétrico ressonante selando a classe
+    [523.25, 659.25, 1046.5].forEach((freq, i) => {
+      const st = t + 0.44 + i * 0.04;
+      const o = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(freq, st);
+      g.gain.setValueAtTime(0.09, st);
+      g.gain.exponentialRampToValueAtTime(0.001, st + 0.65);
+      o.connect(g);
+      g.connect(out);
+      o.start(st);
+      o.stop(st + 0.68);
+    });
+  }
+
+  public playSkillEstatico() {
+    this.playSkillVoltaico();
   }
 
   // 27. NEVASCA: Carrilhão glacial concedendo classe GELO
@@ -2151,33 +2512,57 @@ class SoundSystem {
     this.playSkillConcessaoDivina();
   }
 
-  // 32. DESTINO FATAL: Corte fúnebre de execução imediata
+  // 32. DESTINO FATAL (TIER 3): Veredito Carmesim & Lâmina Dupla do Ceifador
   public playSkillDestinoFatal() {
     const out = this.getOutputNode();
     if (!out || !this.ctx) return;
     const t = this.ctx.currentTime;
-    const slash = this.ctx.createOscillator();
-    const sg = this.ctx.createGain();
-    slash.type = 'sawtooth';
-    slash.frequency.setValueAtTime(640, t);
-    slash.frequency.exponentialRampToValueAtTime(52, t + 0.45);
-    sg.gain.setValueAtTime(0.28, t);
-    sg.gain.exponentialRampToValueAtTime(0.001, t + 0.48);
-    slash.connect(sg);
-    sg.connect(out);
-    slash.start(t);
-    slash.stop(t + 0.5);
+
+    // 1º e 2º cortes cruzados de foice carmesim
+    [0.05, 0.26].forEach((offset, idx) => {
+      const slash = this.ctx!.createOscillator();
+      const sg = this.ctx!.createGain();
+      const filt = this.ctx!.createBiquadFilter();
+      slash.type = 'sawtooth';
+      slash.frequency.setValueAtTime(idx === 0 ? 780 : 920, t + offset);
+      slash.frequency.exponentialRampToValueAtTime(48, t + offset + 0.34);
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(1100, t + offset);
+      filt.Q.setValueAtTime(1.6, t + offset);
+      sg.gain.setValueAtTime(0.001, t + offset);
+      sg.gain.linearRampToValueAtTime(0.32, t + offset + 0.02);
+      sg.gain.exponentialRampToValueAtTime(0.001, t + offset + 0.38);
+      slash.connect(filt);
+      filt.connect(sg);
+      sg.connect(out);
+      slash.start(t + offset);
+      slash.stop(t + offset + 0.42);
+    });
+
+    // Sino fúnebre + impacto grave do selo se estilhaçando
     const bell = this.ctx.createOscillator();
     const bg = this.ctx.createGain();
-    bell.type = 'sine';
-    bell.frequency.setValueAtTime(293.66, t + 0.14);
-    bell.frequency.exponentialRampToValueAtTime(146.83, t + 0.85);
-    bg.gain.setValueAtTime(0.22, t + 0.14);
-    bg.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+    bell.type = 'triangle';
+    bell.frequency.setValueAtTime(293.66, t + 0.28);
+    bell.frequency.exponentialRampToValueAtTime(138.59, t + 1.05);
+    bg.gain.setValueAtTime(0.24, t + 0.28);
+    bg.gain.exponentialRampToValueAtTime(0.001, t + 1.12);
     bell.connect(bg);
     bg.connect(out);
-    bell.start(t + 0.14);
-    bell.stop(t + 0.92);
+    bell.start(t + 0.28);
+    bell.stop(t + 1.15);
+
+    const drop = this.ctx.createOscillator();
+    const dg = this.ctx.createGain();
+    drop.type = 'sine';
+    drop.frequency.setValueAtTime(140, t + 0.30);
+    drop.frequency.exponentialRampToValueAtTime(28, t + 0.82);
+    dg.gain.setValueAtTime(0.42, t + 0.30);
+    dg.gain.exponentialRampToValueAtTime(0.001, t + 0.86);
+    drop.connect(dg);
+    dg.connect(out);
+    drop.start(t + 0.30);
+    drop.stop(t + 0.90);
   }
 
   public playUnitVfx(
@@ -2287,8 +2672,13 @@ class SoundSystem {
       | 'lunario_letargia_conjure'
       | 'lunario_sleep_siphon'
       | 'lunario_silver_skin_ward'
-      | 'titano_abyssal_weaken',
-    powerValue?: number
+      | 'titano_abyssal_weaken'
+      | 'dragon_fury_roar'
+      | 'arbitro_ether_drain'
+      | 'oder_arcane_laser'
+      | 'xadrez_checkmate_mark',
+    powerValue?: number,
+    elementHint?: string
   ) {
     const out = this.getOutputNode();
     if (!out || !this.ctx) return;
@@ -3110,6 +3500,71 @@ class SoundSystem {
         noise(0.58, 'bandpass', 380, 1450, 0.24, 0.04);
         [349.23, 293.66, 220, 174.61].forEach((f, i) =>
           tone(f, f * 0.88, 0.42, 'triangle', 0.15, 0.16 + i * 0.07)
+        );
+        break;
+      }
+      case 'dragon_fury_roar': {
+        // Elemental Dragon Fury Roar (+5 Poder + BERSERKER): primal sub-bass growl + elemental breath sweep + fierce power chord
+        const el = (elementHint || 'Fogo').toLowerCase();
+        const isIce = el.includes('gelo') || el.includes('água') || el.includes('agua');
+        const isDark = el.includes('sombrio');
+        const isCosmic = el.includes('cósmico') || el.includes('cosmico');
+        const roarStart = isIce ? 185 : isDark ? 128 : isCosmic ? 168 : 152;
+        const roarEnd = isIce ? 54 : isDark ? 36 : 42;
+        const breathLow = isIce ? 980 : isDark ? 320 : isCosmic ? 640 : 460;
+        const breathHigh = isIce ? 2650 : isDark ? 1150 : isCosmic ? 2100 : 1680;
+
+        // 1. Deep draconic throat rumble + guttural sub drop
+        tone(roarStart, roarEnd, 0.82, 'sawtooth', 0.28, 0);
+        tone(roarStart * 0.62, roarEnd * 0.78, 0.92, 'triangle', 0.26, 0.04);
+        tone(roarStart * 1.48, roarStart * 0.82, 0.56, 'sawtooth', 0.16, 0.08);
+        // 2. Elemental breath roar sweep
+        noise(0.86, 'bandpass', breathLow, breathHigh, 0.30, 0.05);
+        // 3. Berserker power surge chord (ascending fierce fifths)
+        const surgeNotes = isIce
+          ? [523.25, 659.25, 1046.5]
+          : isDark
+          ? [293.66, 349.23, 587.33]
+          : isCosmic
+          ? [392.0, 587.33, 880.0]
+          : [329.63, 493.88, 659.25];
+        surgeNotes.forEach((f, idx) =>
+          tone(f, f * 1.04, 0.48, idx === 2 ? 'sine' : 'triangle', 0.14, 0.24 + idx * 0.08)
+        );
+        break;
+      }
+      case 'arbitro_ether_drain': {
+        // Drenar Éter (Cosmic Mana Siphon): enemy fractal extraction -> astral swirl -> crystalline refill
+        noise(0.54, 'bandpass', 1400, 520, 0.18, 0);
+        [880.0, 659.25, 493.88].forEach((f, i) =>
+          tone(f, f * 0.72, 0.28, 'sine', 0.13, i * 0.07)
+        );
+        [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) =>
+          tone(f, f * 1.05, 0.34, 'triangle', 0.13, 0.28 + i * 0.075)
+        );
+        break;
+      }
+      case 'oder_arcane_laser': {
+        // Torre de Óder: carga prismática -> feixe laser arcano cortando unidade por unidade
+        tone(220, 880, 0.24, 'sine', 0.15, 0);
+        tone(440, 1320, 0.24, 'triangle', 0.11, 0.04);
+        noise(0.82, 'bandpass', 2400, 920, 0.2, 0.22);
+        tone(1180, 740, 0.72, 'sawtooth', 0.11, 0.22);
+        [0.3, 0.46, 0.62, 0.78].forEach((delay, idx) => {
+          tone(1480 + idx * 90, 420, 0.14, 'triangle', 0.12, delay);
+          noise(0.11, 'highpass', 3200, 1400, 0.13, delay);
+        });
+        break;
+      }
+      case 'xadrez_checkmate_mark': {
+        // Passiva Secreta Xadrez: trombeta real da corte -> batida de peça de xadrez -> acorde de Xeque-Mate
+        [293.66, 369.99, 440.0, 587.33].forEach((f, i) =>
+          tone(f, f * 1.01, 0.42, 'triangle', 0.13, i * 0.075)
+        );
+        tone(146.83, 62, 0.34, 'sine', 0.24, 0.42);
+        noise(0.22, 'lowpass', 900, 220, 0.22, 0.42);
+        [587.33, 739.99, 880.0, 1174.66].forEach((f, i) =>
+          tone(f, f * 1.02, 0.62, 'sine', 0.12, 0.46 + i * 0.05)
         );
         break;
       }

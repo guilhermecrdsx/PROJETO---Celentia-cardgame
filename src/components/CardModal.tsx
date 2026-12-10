@@ -1,15 +1,26 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { CardInstance, ElementType, TierType } from '../types/game';
 import {
-  calculateCardCombatResistance,
   calculateCombatDamage,
+  computeCriticoTrueDamage,
+  computeUnifiedExtraHpForPower,
+  getActiveShieldAmount,
   getCardClasses,
   getEffectivePower,
-  getIceBonusDefenseValue,
+  getValtraxShieldDamageBonus,
   hasAliancaAngiris,
   hasCardClass,
   hasCorteDasFadas,
   isFairyCard,
+  isValtraxCard,
+  isValtraxDragonBuffActive,
+  isOlgaCard,
+  isWolemCard,
+  isSynElectricBuffActive,
+  isKadegronCard,
+  isHylzCard,
+  isDivineDanielCard,
+  roundGameValue,
 } from '../logic/combat';
 import { CARD_TEMPLATES } from '../data/cards';
 import {
@@ -20,6 +31,7 @@ import {
   advanceCardArtFallback,
   getThematicCardArt,
 } from '../utils/cardVisuals';
+import { getCardStatColors } from '../utils/statColors';
 import { CardConditionItem, getCardConditionItems } from '../utils/conditionEffectsConfig';
 import { CardView } from './CardView';
 import { FormattedCardDescription } from './FormattedCardDescription';
@@ -36,7 +48,7 @@ import {
   BookOpen,
   Info,
   Swords,
-  Shield,
+  Heart,
   Sparkles,
 } from 'lucide-react';
 
@@ -69,71 +81,71 @@ const CLASS_DETAIL_MAP: Record<ElementType, ClassDetailedInfo> = {
     title: 'Classe Fogo',
     summary: 'Especialista em dano explosivo máximo.',
     damageRule: 'Dano = Ataque + 100% do Poder.',
-    defenseRule: 'Resistência = Vida + Defesa.',
+    defenseRule: 'Vida bruta (recebe dano integralmente, salvo Condição Escudo ativa).',
   },
   Água: {
     title: 'Classe Água',
-    summary: 'Equilíbrio fluido entre ataque e resistência.',
-    damageRule: 'Dano = Ataque + 50% do Poder.',
-    defenseRule: 'Resistência = Vida + Defesa + 50% do Poder.',
+    summary: 'Equilíbrio fluido entre dano elemental e Vida Extra.',
+    damageRule: 'Dano = Ataque + 75% do Poder.',
+    defenseRule: 'Recebe +50% do Poder como Vida Extra dinâmica.',
   },
   Telúrico: {
     title: 'Classe Telúrico',
-    summary: 'Muralha primordial com alta sobrevivência.',
-    damageRule: 'Dano = Ataque puro.',
-    defenseRule: 'Recebe +50% do Poder em Vida Máxima e +50% em Defesa.',
+    summary: 'Muralha primordial que converte Vida Máxima em impacto.',
+    damageRule: 'Dano = Ataque + 25% da Vida Máxima.',
+    defenseRule: 'Recebe +75% do Poder como Vida Extra dinâmica.',
   },
   Terra: {
     title: 'Classe Telúrico',
-    summary: 'Muralha primordial com alta sobrevivência.',
-    damageRule: 'Dano = Ataque puro.',
-    defenseRule: 'Recebe +50% do Poder em Vida Máxima e +50% em Defesa.',
+    summary: 'Muralha primordial que converte Vida Máxima em impacto.',
+    damageRule: 'Dano = Ataque + 25% da Vida Máxima.',
+    defenseRule: 'Recebe +75% do Poder como Vida Extra dinâmica.',
   },
   Elétrico: {
     title: 'Classe Elétrico',
     summary: 'Controle de ritmo com impacto imediato.',
     damageRule: 'Dano = Ataque + 50% do Poder.',
-    defenseRule: 'Resistência = Vida + Defesa.',
+    defenseRule: 'Vida bruta (recebe dano integralmente, salvo Condição Escudo ativa).',
     specialRule: 'O 1º ataque de toda unidade Elétrica atordoa o alvo para a rodada seguinte.',
   },
   Mágico: {
     title: 'Classe Mágico',
     summary: 'Combate canalizado por energia arcana.',
     damageRule: 'Dano = 100% do Poder (+ qualquer Ataque adicional recebido).',
-    defenseRule: 'Resistência = Vida + Defesa.',
+    defenseRule: 'Vida bruta (recebe dano integralmente, salvo Condição Escudo ativa).',
   },
   Cósmico: {
     title: 'Classe Cósmico',
     summary: 'Entidade transcendental imune a interferências comuns.',
-    damageRule: 'Dano = Poder Cósmico.',
-    defenseRule: 'Resistência = Sapiência Universal.',
+    damageRule: 'Dano = 100% do Poder Cósmico.',
+    defenseRule: 'Sapiência Universal (24 / 32 / 44 / 56 / 70 por Tier).',
     specialRule: 'Imune a Queimadura e a buffs de unidades não-cósmicas.',
   },
   Gelo: {
     title: 'Classe Gelo',
-    summary: 'Converte resiliência defensiva em dano glacial.',
-    damageRule: 'Dano = Ataque + 25% do maior pico acumulado de Defesa.',
-    defenseRule: 'Recebe +50% do Poder atual como Defesa extra.',
+    summary: 'Converte Vida Máxima e Poder em impacto glacial.',
+    damageRule: 'Dano = Ataque + 15% da Vida Máxima + 25% do Poder.',
+    defenseRule: 'Recebe +20% do Poder como Vida Extra dinâmica.',
   },
   Divino: {
     title: 'Classe Divino',
     summary: 'Ascensão acelerada e poder sagrado elevado.',
     damageRule: 'Dano = Ataque + 80% do Poder.',
-    defenseRule: 'Resistência = Vida + Defesa.',
+    defenseRule: 'Vida bruta (recebe dano integralmente, salvo Condição Escudo ativa).',
     specialRule: 'Antecipação Divina: libera Tiers antes das rodadas padrão (T2 R2 · T3 R4 · T4 R5 · T5/6 R7).',
   },
   Sombrio: {
     title: 'Classe Sombrio',
-    summary: 'Perfura defesas com dano crítico direto na Vida.',
-    damageRule: 'Ataque normal + 50% do Poder como Dano Crítico direto na Vida.',
-    defenseRule: 'Resistência = Vida + Defesa.',
-    specialRule: 'Com Crítico ativo, causa todo o Ataque direto na Vida + 50% do Poder atual.',
+    summary: 'Perfura proteções com dano verdadeiro direto na Vida.',
+    damageRule: 'Ataque normal + 50% do Poder como Dano Verdadeiro/Direto na Vida.',
+    defenseRule: 'Vida bruta (recebe dano integralmente, salvo Condição Escudo ativa).',
+    specialRule: 'O dano Sombrio ignora Escudo, Tenacidade e mitigadores (bloqueado apenas por Barreira).',
   },
   Neutro: {
     title: 'Classe Neutro',
-    summary: 'Versatilidade pura convertendo Poder em todos os atributos.',
+    summary: 'Versatilidade pura convertendo Poder em Vida e Ataque.',
     damageRule: 'Dano = Ataque (já somado com +100% do Poder).',
-    defenseRule: 'Soma +100% do Poder atual em Vida, Ataque e Defesa.',
+    defenseRule: 'Soma +100% do Poder atual em Vida Máxima e Ataque.',
   },
   Nenhum: {
     title: 'Carta de Habilidade',
@@ -306,6 +318,8 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
   const [activeTab, setActiveTab] = useState<'descricao' | 'historia'>('descricao');
   const [activeTooltip, setActiveTooltip] = useState<ActiveTooltip>(null);
 
+  const isDivineDanielArt = isDivineDanielCard(card);
+
   useEffect(() => {
     setPreviewLevel(!isSkill && card.level === 2 ? 2 : 1);
     setShowInGameFrame(false);
@@ -316,7 +330,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
     setSelectedConditionKey(null);
     setActiveTab('descricao');
     setActiveTooltip(null);
-  }, [card.instanceId, card.templateId, card.level, card.isRevealedFaleziel, card.isRedeemedAtlaziel, isSkill]);
+  }, [card.instanceId, card.templateId, card.level, card.isRevealedFaleziel, card.isRedeemedAtlaziel, isDivineDanielArt, isSkill]);
 
   useEffect(() => {
     setMainArtError(false);
@@ -417,6 +431,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
     isLvl2,
     isRevealedFaleziel: displayCard.isRevealedFaleziel,
     isRedeemedAtlaziel: displayCard.isRedeemedAtlaziel,
+    isDivineDaniel: isDivineDanielCard(displayCard),
     isPack: displayCard.templateId === 'pack_atormentador' || displayCard.isPack,
     name: displayCard.name,
   });
@@ -480,14 +495,13 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
       votoSilencioActive,
       board
     );
-    const totalComputedRes = calculateCardCombatResistance(displayCard, votoSilencioActive);
 
     const damageFormulaLines: string[] = [];
     const defenseFormulaLines: string[] = [];
 
     if (isOSolLvl2 || isALuaLvl2) {
       damageFormulaLines.push('Escala Infinita (∞): Oblitera qualquer unidade em combate.');
-      defenseFormulaLines.push('IMORTAL (∞): Resistência infinita em campo.');
+      defenseFormulaLines.push('IMORTAL (∞): Vitalidade infinita em campo.');
       return {
         activeClasses,
         isMulticlass,
@@ -498,6 +512,13 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
         defenseFormulaLines,
       };
     }
+
+    const activeShield = getActiveShieldAmount(displayCard);
+    const shieldSuffix = activeShield > 0 ? ` + 🛡️ Escudo (+${activeShield})` : '';
+    const hpExtraLabel = (pct: number, clsName: string) => {
+      const extra = roundGameValue(pwrEffective * pct);
+      return `Vida (${displayCard.hp}/${displayCard.maxHp})${shieldSuffix} · inclui +${extra} Vida Extra (${Math.round(pct * 100)}% Poder ${clsName})`;
+    };
 
     if (isMulticlass) {
       const dmgParts: string[] = [];
@@ -511,73 +532,74 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
       for (const cls of activeClasses) {
         if (cls === 'Mágico') dmgParts.push(`100% Mágico (+${pwrEffective})`);
         else if (cls === 'Fogo') dmgParts.push(`100% Fogo (+${pwrEffective})`);
-        else if (cls === 'Divino') dmgParts.push(`80% Divino (+${Math.floor(pwrEffective * 0.8)})`);
-        else if (cls === 'Água') dmgParts.push(`50% Água (+${Math.floor(pwrEffective / 2)})`);
-        else if (cls === 'Elétrico') dmgParts.push(`50% Elétrico (+${Math.floor(pwrEffective / 2)})`);
+        else if (cls === 'Divino') dmgParts.push(`80% Divino (+${roundGameValue(pwrEffective * 0.8)})`);
+        else if (cls === 'Água') dmgParts.push(`75% Água (+${roundGameValue(pwrEffective * 0.75)})`);
+        else if (cls === 'Elétrico') dmgParts.push(`50% Elétrico (+${roundGameValue(pwrEffective * 0.5)})`);
         else if (cls === 'Gelo') {
-          const iceDef = getIceBonusDefenseValue(displayCard);
-          const extraIce = displayCard.silencedRounds > 0 ? 0 : Math.floor(iceDef * 0.25);
-          dmgParts.push(`25% Gelo Pico (+${extraIce})`);
+          const gHp = roundGameValue(displayCard.maxHp * 0.15);
+          const gPwr = roundGameValue(pwrEffective * 0.25);
+          dmgParts.push(`Gelo 15% Vida + 25% Poder (+${gHp + gPwr})`);
+        } else if (cls === 'Telúrico' || cls === 'Terra') {
+          dmgParts.push(`Telúrico 25% Vida (+${roundGameValue(displayCard.maxHp * 0.25)})`);
         } else if (cls === 'Sombrio') {
-          dmgParts.push(`50% Sombrio Crítico (+${Math.floor(pwrEffective * 0.5)} na Vida)`);
+          dmgParts.push(`50% Sombrio Verdadeiro (+${roundGameValue(pwrEffective * 0.5)} na Vida)`);
         }
       }
       damageFormulaLines.push(`Fórmula Multiclasse (${activeClasses.join(' + ')}):`);
-      damageFormulaLines.push(`${dmgParts.join(' + ')} = ${totalComputedDamage} Dano Real`);
+      damageFormulaLines.push(`${dmgParts.join(' + ')} = ${totalComputedDamage} Dano`);
+      const extraHpTotal = computeUnifiedExtraHpForPower(displayCard, pwrEffective);
       defenseFormulaLines.push(
-        `Vida (${displayCard.hp}) + Defesa (${displayCard.def})${
-          hasCardClass(displayCard, 'Água') ? ` + 50% Água (+${Math.floor(pwrEffective / 2)})` : ''
-        } = ${totalComputedRes} Resistência`
-      );
-    } else if (displayCard.element === 'Fogo') {
-      damageFormulaLines.push(`Ataque (${displayCard.atk}) + 100% Poder (${pwrEffective}) = ${totalComputedDamage}`);
-      defenseFormulaLines.push(`Vida (${displayCard.hp}) + Defesa (${displayCard.def}) = ${totalComputedRes}`);
-    } else if (displayCard.element === 'Divino') {
-      const divBonus = Math.floor(pwrEffective * 0.8);
-      damageFormulaLines.push(`Ataque (${displayCard.atk}) + 80% Poder (+${divBonus}) = ${totalComputedDamage}`);
-      defenseFormulaLines.push(`Vida (${displayCard.hp}) + Defesa (${displayCard.def}) = ${totalComputedRes}`);
-    } else if (displayCard.element === 'Sombrio') {
-      const crit = Math.floor(pwrEffective * 0.5);
-      damageFormulaLines.push(`Ataque Normal (${displayCard.atk}) + Crítico Sombrio direto na Vida (+${crit})`);
-      defenseFormulaLines.push(`Vida (${displayCard.hp}) + Defesa (${displayCard.def}) = ${totalComputedRes}`);
-    } else if (displayCard.element === 'Água') {
-      const half = Math.floor(pwrEffective / 2);
-      damageFormulaLines.push(`Ataque (${displayCard.atk}) + 50% Poder (+${half}) = ${totalComputedDamage}`);
-      defenseFormulaLines.push(
-        `Vida (${displayCard.hp}) + Defesa (${displayCard.def}) + 50% Poder (+${half}) = ${totalComputedRes}`
+        `Vida (${displayCard.hp}/${displayCard.maxHp})${shieldSuffix}${
+          extraHpTotal > 0 ? ` · inclui +${extraHpTotal} Vida Extra de classe` : ''
+        }`
       );
     } else if (displayCard.element === 'Gelo') {
-      const iceDef = getIceBonusDefenseValue(displayCard);
-      const extraIce = displayCard.silencedRounds > 0 ? 0 : Math.floor(iceDef * 0.25);
-      damageFormulaLines.push(`Ataque (${displayCard.atk}) + 25% Defesa Pico (${iceDef} → +${extraIce}) = ${totalComputedDamage}`);
-      defenseFormulaLines.push(
-        `Vida (${displayCard.hp}) + Defesa (${displayCard.def}) = ${totalComputedRes} (inclui +${Math.floor(
-          pwrEffective * 0.5
-        )} Def de Poder)`
-      );
+      const hpBonus = roundGameValue(displayCard.maxHp * 0.15);
+      const pwrBonus = roundGameValue(pwrEffective * 0.25);
+      damageFormulaLines.push(`Ataque (${displayCard.atk}) + 15% Vida Máx. (+${hpBonus}) + 25% Poder (+${pwrBonus}) = ${totalComputedDamage}`);
+      defenseFormulaLines.push(hpExtraLabel(0.20, 'Gelo'));
     } else if (displayCard.element === 'Telúrico' || displayCard.element === 'Terra') {
-      damageFormulaLines.push(`Ataque puro (${displayCard.atk}) = ${totalComputedDamage}`);
-      defenseFormulaLines.push(
-        `Vida (${displayCard.hp}) + Defesa (${displayCard.def}) = ${totalComputedRes} (+${Math.floor(
-          pwrEffective * 0.5
-        )} Vida / +${Math.floor(pwrEffective * 0.5)} Def de Poder)`
-      );
+      const hpBonus = roundGameValue(displayCard.maxHp * 0.25);
+      damageFormulaLines.push(`Ataque (${displayCard.atk}) + 25% Vida Máx. (+${hpBonus}) = ${totalComputedDamage}`);
+      defenseFormulaLines.push(hpExtraLabel(0.75, 'Telúrico'));
+    } else if (displayCard.element === 'Água') {
+      const pwrBonus = roundGameValue(pwrEffective * 0.75);
+      damageFormulaLines.push(`Ataque (${displayCard.atk}) + 75% Poder (+${pwrBonus}) = ${totalComputedDamage}`);
+      defenseFormulaLines.push(hpExtraLabel(0.50, 'Água'));
+    } else if (displayCard.element === 'Fogo') {
+      damageFormulaLines.push(`Ataque (${displayCard.atk}) + 100% Poder (${pwrEffective}) = ${totalComputedDamage}`);
+      defenseFormulaLines.push(`Vida (${displayCard.hp}/${displayCard.maxHp})${shieldSuffix}`);
+    } else if (displayCard.element === 'Divino') {
+      const divBonus = roundGameValue(pwrEffective * 0.8);
+      damageFormulaLines.push(`Ataque (${displayCard.atk}) + 80% Poder (+${divBonus}) = ${totalComputedDamage}`);
+      defenseFormulaLines.push(`Vida (${displayCard.hp}/${displayCard.maxHp})${shieldSuffix}`);
+    } else if (displayCard.element === 'Sombrio') {
+      const crit = roundGameValue(pwrEffective * 0.5);
+      damageFormulaLines.push(`Ataque (${displayCard.atk}) + ${crit} Dano Verdadeiro/Direto (50% Poder na Vida) = ${totalComputedDamage}`);
+      damageFormulaLines.push('O dano Sombrio ignora Escudo, Tenacidade e mitigadores (bloqueado apenas por Barreira).');
+      defenseFormulaLines.push(`Vida (${displayCard.hp}/${displayCard.maxHp})${shieldSuffix}`);
     } else if (displayCard.element === 'Elétrico') {
-      const half = Math.floor(pwrEffective / 2);
+      const half = roundGameValue(pwrEffective * 0.5);
       damageFormulaLines.push(`Ataque (${displayCard.atk}) + 50% Poder (+${half}) = ${totalComputedDamage}`);
       damageFormulaLines.push('1º ataque atordoa a unidade inimiga para a rodada seguinte.');
-      defenseFormulaLines.push(`Vida (${displayCard.hp}) + Defesa (${displayCard.def}) = ${totalComputedRes}`);
+      defenseFormulaLines.push(`Vida (${displayCard.hp}/${displayCard.maxHp})${shieldSuffix}`);
     } else if (displayCard.element === 'Mágico') {
-      damageFormulaLines.push(
-        `100% Poder (${pwrEffective})${displayCard.atk > 0 ? ` + Ataque (${displayCard.atk})` : ''} = ${totalComputedDamage}`
-      );
-      defenseFormulaLines.push(`Vida (${displayCard.hp}) + Defesa (${displayCard.def}) = ${totalComputedRes}`);
+      damageFormulaLines.push(`100% Poder (${pwrEffective})${displayCard.atk > 0 ? ` + Ataque (${displayCard.atk})` : ''} = ${totalComputedDamage}`);
+      defenseFormulaLines.push(`Vida (${displayCard.hp}/${displayCard.maxHp})${shieldSuffix}`);
     } else if (displayCard.element === 'Cósmico') {
       damageFormulaLines.push(`Poder Cósmico (${pwrEffective}) = ${totalComputedDamage}`);
-      defenseFormulaLines.push(`Sapiência Universal (${displayCard.hp}) = ${totalComputedRes}`);
+      defenseFormulaLines.push(`Sapiência (${displayCard.hp}/${displayCard.maxHp})${shieldSuffix}`);
     } else {
-      damageFormulaLines.push(`Ataque (${displayCard.atk}) = ${totalComputedDamage} (+100% Poder somado aos atributos)`);
-      defenseFormulaLines.push(`Vida (${displayCard.hp}) + Defesa (${displayCard.def}) = ${totalComputedRes}`);
+      damageFormulaLines.push(`Ataque (${displayCard.atk}) = ${totalComputedDamage} (+100% Poder em Vida e Ataque)`);
+      defenseFormulaLines.push(`Vida (${displayCard.hp}/${displayCard.maxHp})${shieldSuffix} · inclui +${roundGameValue(pwrEffective)} Vida Extra Neutro`);
+    }
+
+    if (displayCard.conditions.has('critico') || (displayCard.criticoRoundsRemaining ?? 0) > 0) {
+      const trueDmg = computeCriticoTrueDamage(totalComputedDamage);
+      damageFormulaLines.push(`🎯 Crítico: +${trueDmg} Dano Verdadeiro/Direto (+50% do dano total — ignora Escudo, Tenacidade e mitigadores, exceto Barreira).`);
+    }
+    if (activeShield > 0) {
+      defenseFormulaLines.push(`🛡️ Condição Escudo ativa (+${activeShield}): absorve dano normal antes da Vida até ser quebrado.`);
     }
 
     const hasAlliedCraff = Boolean(
@@ -590,13 +612,41 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
         )
     );
     if (hasAlliedCraff && displayCard.maxHp > 0) {
-      const craffBonus = Math.floor(displayCard.maxHp * 0.4);
+      const craffBonus = roundGameValue(displayCard.maxHp * 0.4);
       if (craffBonus > 0) {
         damageFormulaLines.push(`Presença Rúnica (Craff): +${craffBonus} Dano (40% da Vida Máx. ${displayCard.maxHp})`);
       }
     }
+    const isValtraxDragonBuffedHere = isValtraxDragonBuffActive(displayCard, board);
+    if (isValtraxDragonBuffedHere) {
+      damageFormulaLines.push('🐉🔥 Aura de Valtrax: +20% de Dano Dracônico (Valtrax aliado em campo).');
+    }
+    if (isValtraxCard(displayCard) && displayCard.silencedRounds === 0 && !votoSilencioActive) {
+      const shieldBonus = getValtraxShieldDamageBonus(displayCard);
+      if (shieldBonus.bonusPercent > 0) {
+        damageFormulaLines.push(
+          `🛡️🔥 Égide Flamejante (Escudo ${shieldBonus.shieldPercent}%): +${shieldBonus.bonusPercent}% de Dano Geral.`
+        );
+      }
+    }
+    if (isSynElectricBuffActive(displayCard, board)) {
+      damageFormulaLines.push('⚡ Aura de Syn: +30% de Dano Elétrico (Syn aliada em campo).');
+    }
+    if (isOlgaCard(displayCard) && displayCard.silencedRounds === 0) {
+      const blastBonus = roundGameValue(pwrEffective * 0.75);
+      damageFormulaLines.push(`🔥 Explosão Ígnea (Olga): +${blastBonus} de dano (+75% Poder) ao atacar inimigos Enfraquecidos.`);
+    }
+    if (isWolemCard(displayCard) && displayCard.silencedRounds === 0) {
+      damageFormulaLines.push('❄️ Golpe Glaciante (Wolem): +30% de dano e Atordoamento (2 rodadas) contra inimigos Enfraquecidos.');
+    }
+    if ((displayCard.oderSharedPowerDelta ?? 0) > 0) {
+      damageFormulaLines.push(`🔮 Poder Compartilhado (Torre de Óder): +${displayCard.oderSharedPowerDelta} de Poder dinâmico ativo.`);
+    }
+    if ((displayCard.kadegronDragonPowerDelta ?? 0) > 0) {
+      damageFormulaLines.push(`🐉 Escamas Rúnicas (Kadegron): +${displayCard.kadegronDragonPowerDelta} de Poder Dracônico ativo.`);
+    }
     if (displayCard.conditions.has('enfraquecido') || (displayCard.enfraquecidoRoundsRemaining ?? 0) > 0) {
-      damageFormulaLines.push('🔻 Enfraquecer: Reduz o dano final causado em -40%.');
+      damageFormulaLines.push('🔻 Enfraquecer: Reduz o dano geral causado pela unidade em -40%.');
     }
     if (
       (displayCard.templateId === 'm_bonetrus' || displayCard.name.toLowerCase().includes('bonetrus')) &&
@@ -608,18 +658,29 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
       (displayCard.templateId === 'g_lunario' || displayCard.name.toLowerCase().includes('lunario')) &&
       displayCard.silencedRounds === 0
     ) {
-      defenseFormulaLines.push('🌔 Passiva Pele de Prata: Reduz em 15% todo dano recebido.');
+      defenseFormulaLines.push('🌔 Passiva Pele de Prata: Reduz em 15% todo dano normal recebido.');
+    }
+    if (isKadegronCard(displayCard) && displayCard.silencedRounds === 0) {
+      defenseFormulaLines.push('🐉🔮 Escamas Rúnicas: Imune a dano MÁGICO.');
+    }
+    if (isHylzCard(displayCard) && displayCard.silencedRounds === 0) {
+      const novaHeal = Math.max(1, roundGameValue((displayCard.maxHp || 22) * 0.60));
+      defenseFormulaLines.push(`🔥✨ Supernova Purificadora: Ao morrer cura aliados em +${novaHeal} (60% da Vida Máx. de Hylz).`);
     }
 
+    const baseSombrioTrue = roundGameValue(pwrEffective * 0.5);
+    const effectiveSombrioTrue = isValtraxDragonBuffedHere
+      ? roundGameValue(baseSombrioTrue * 1.20)
+      : baseSombrioTrue;
     const damageValueLabel =
       displayCard.element === 'Sombrio' && !isMulticlass
-        ? `${displayCard.atk} + ${Math.floor(pwrEffective * 0.5)} Crít.`
+        ? `${totalComputedDamage} + ${effectiveSombrioTrue} Verd.`
         : `${totalComputedDamage} Dano`;
 
     const defenseValueLabel =
       displayCard.element === 'Cósmico'
-        ? `${totalComputedRes} Sapiência`
-        : `${totalComputedRes} Resist. (${displayCard.hp}V + ${displayCard.def}D)`;
+        ? `${displayCard.hp}/${displayCard.maxHp} Sapiência${activeShield > 0 ? ` (+${activeShield}🛡️)` : ''}`
+        : `${displayCard.hp}/${displayCard.maxHp} Vida${activeShield > 0 ? ` (+${activeShield}🛡️)` : ''}`;
 
     return {
       activeClasses,
@@ -651,17 +712,25 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
       key: string;
       icon: string;
       label: string;
+      origin?: string;
       toneClass: string;
       title: string;
     }> = [];
 
     if (!isSilenced && isVotoBlocked) {
+      const suspendedList = displayCard.votoSilencioSuspendedConditions ?? [];
+      const suspendedSummary =
+        suspendedList.length > 0 ? ` · ${suspendedList.length} condição(ões) suspensa(s)` : '';
       list.push({
         key: 'voto_silencio',
-        icon: '🤫',
-        label: `Voto do Silêncio: Poder zerado (${displayCard.votoSilencioRoundsRemaining ?? 1}r)`,
-        toneClass: 'border-stone-600/70 bg-stone-900/70 text-stone-300',
-        title: 'Poder e bônus de classe derivados do Poder temporariamente suprimidos.',
+        icon: '🔇',
+        label: `Poder zerado e condições bloqueadas (${displayCard.votoSilencioRoundsRemaining ?? 1}r)${suspendedSummary}`,
+        origin: 'Voto do Silêncio',
+        toneClass: 'border-fuchsia-500/55 bg-fuchsia-950/50 text-fuchsia-100',
+        title:
+          suspendedList.length > 0
+            ? `Poder zerado e condições suspensas (${suspendedList.join(', ')}). Novos efeitos de condição são bloqueados. Passivas continuam funcionando normalmente.`
+            : 'Poder zerado e novos efeitos de condição bloqueados temporariamente. Passivas continuam funcionando normalmente.',
       });
     }
 
@@ -670,6 +739,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
         key: 'multiclass',
         icon: '🧬',
         label: `Multiclasse (${activeClasses.join(' + ')})`,
+        origin: displayCard.statBuffSources?.multiclass?.join(', ') || 'Habilidade de Multiclasse',
         toneClass: 'border-amber-400/60 bg-amber-950/50 text-amber-200',
         title: 'Multiplicadores de todas as classes ativas são somados no combate.',
       });
@@ -680,7 +750,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
         list.push({
           key: 'cls_fogo',
           icon: '🔥',
-          label: isOSolLvl2 ? 'Fogo: +∞ Dano' : `Fogo: +${pwrEffective} Dano (100% Poder)`,
+          label: isOSolLvl2 ? '+∞ Dano' : `+${pwrEffective} Dano (100% Poder)`,
           toneClass: 'border-orange-500/45 bg-orange-950/40 text-orange-200',
           title: 'Vantagem Fogo: soma 100% do Poder ao Dano.',
         });
@@ -688,45 +758,44 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
         list.push({
           key: 'cls_divino',
           icon: '⚜️',
-          label: `Divino: +${Math.floor(pwrEffective * 0.8)} Dano (80% Poder)`,
+          label: `+${roundGameValue(pwrEffective * 0.8)} Dano (80% Poder)`,
           toneClass: 'border-amber-400/50 bg-amber-950/40 text-amber-200',
           title: 'Vantagem Divino: +80% do Poder em Dano e liberação antecipada de Tier.',
         });
       } else if (cls === 'Água') {
-        const half = Math.floor(pwrEffective / 2);
         list.push({
           key: 'cls_agua',
           icon: '💧',
-          label: `Água: +${half} Dano / +${half} Resistência`,
+          label: `+${roundGameValue(pwrEffective * 0.75)} Dano · +${roundGameValue(pwrEffective * 0.50)} Vida Extra`,
           toneClass: 'border-sky-500/45 bg-sky-950/40 text-sky-200',
-          title: 'Vantagem Água: +50% Poder em Dano e +50% em Resistência.',
+          title: 'Vantagem Água: +75% Poder em Dano e +50% Poder como Vida Extra.',
         });
       } else if (cls === 'Gelo') {
-        const icePeakDef = getIceBonusDefenseValue(displayCard);
-        const iceExtraDmg = isSilenced ? 0 : Math.floor(icePeakDef * 0.25);
+        const hpDmg = roundGameValue((displayCard.maxHp || 0) * 0.15);
+        const pwrDmg = roundGameValue(pwrEffective * 0.25);
+        const extraHp = roundGameValue(pwrEffective * 0.20);
         list.push({
           key: 'cls_gelo',
           icon: '❄️',
-          label: isSilenced
-            ? 'Gelo: Bônus silenciado'
-            : `Gelo: +${iceExtraDmg} Dano (25% Def) · +${Math.floor(pwrEffective * 0.5)} Def`,
+          label: `+${hpDmg + pwrDmg} Dano (15% Vida + 25% Poder) · +${extraHp} Vida Extra`,
           toneClass: 'border-cyan-400/45 bg-cyan-950/40 text-cyan-200',
-          title: 'Vantagem Gelo: +50% Poder em Defesa e +25% do pico de Defesa em Dano.',
+          title: 'Vantagem Gelo: +15% Vida Máxima + 25% Poder em Dano · +20% Poder como Vida Extra.',
         });
       } else if (cls === 'Telúrico' || cls === 'Terra') {
-        const half = Math.floor(pwrEffective * 0.5);
+        const hpDmg = roundGameValue((displayCard.maxHp || 0) * 0.25);
+        const extraHp = roundGameValue(pwrEffective * 0.75);
         list.push({
           key: 'cls_tel',
           icon: '🌿',
-          label: `Telúrico: +${half} Vida / +${half} Defesa`,
+          label: `+${hpDmg} Dano (25% Vida) · +${extraHp} Vida Extra`,
           toneClass: 'border-emerald-500/45 bg-emerald-950/40 text-emerald-200',
-          title: 'Vantagem Telúrico: +50% Poder em Vida Máxima e +50% em Defesa.',
+          title: 'Vantagem Telúrico: +25% Vida Máxima em Dano · +75% Poder como Vida Extra.',
         });
       } else if (cls === 'Elétrico') {
         list.push({
           key: 'cls_eletrico',
           icon: '⚡',
-          label: `Elétrico: +${Math.floor(pwrEffective / 2)} Dano · Atordoa 1º Atq`,
+          label: `+${roundGameValue(pwrEffective / 2)} Dano · Atordoa 1º Atq`,
           toneClass: 'border-yellow-500/45 bg-yellow-950/40 text-yellow-200',
           title: 'Vantagem Elétrico: +50% Poder em Dano e atordoa no primeiro ataque.',
         });
@@ -734,7 +803,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
         list.push({
           key: 'cls_magico',
           icon: '✨',
-          label: `Mágico: ${pwrEffective} Poder${displayCard.atk > 0 ? ` + ${displayCard.atk} Atq` : ''} em Dano`,
+          label: `${pwrEffective} Poder${displayCard.atk > 0 ? ` + ${displayCard.atk} Atq` : ''} em Dano`,
           toneClass: 'border-purple-500/45 bg-purple-950/40 text-purple-200',
           title: 'Vantagem Mágico: utiliza 100% do Poder + Ataque adicional em Dano.',
         });
@@ -742,7 +811,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
         list.push({
           key: 'cls_cosmico',
           icon: '🧬',
-          label: isALuaLvl2 ? 'Cósmico: ∞ Sapiência & Poder' : 'Cósmico: Imune a Queimadura e Buffs Comuns',
+          label: isALuaLvl2 ? '∞ Sapiência & Poder' : 'Imune a Queimadura e Buffs Comuns',
           toneClass: 'border-indigo-400/50 bg-indigo-950/40 text-indigo-200',
           title: 'Vantagem Cósmico: usa Sapiência/Poder e ignora buffs externos não-cósmicos.',
         });
@@ -750,20 +819,37 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
         list.push({
           key: 'cls_sombrio',
           icon: '🌑',
-          label: `Sombrio: +${Math.floor(pwrEffective * 0.5)} Crítico direto na Vida`,
+          label: `+${roundGameValue(pwrEffective * 0.5)} Dano Verdadeiro/Direto na Vida`,
           toneClass: 'border-fuchsia-400/50 bg-purple-950/45 text-fuchsia-200',
-          title: 'Vantagem Sombrio: 50% do Poder como dano crítico direto na Vida.',
+          title: 'Vantagem Sombrio: 50% do Poder como dano verdadeiro/direto na Vida (ignora Escudo, Tenacidade e mitigadores, exceto Barreira).',
         });
       } else if (cls === 'Neutro' && pwrEffective > 0) {
-        const nb = Math.floor(pwrEffective);
+        const nb = roundGameValue(pwrEffective);
         list.push({
           key: 'cls_neutro',
           icon: '🧭',
-          label: `Neutro: +${nb} Vida / +${nb} Atq / +${nb} Def`,
+          label: `+${nb} Vida / +${nb} Atq`,
           toneClass: 'border-slate-400/50 bg-slate-900/60 text-slate-200',
-          title: 'Vantagem Neutro: soma 100% do Poder em Vida, Ataque e Defesa.',
+          title: 'Vantagem Neutro: soma 100% do Poder em Vida Máxima e Ataque.',
         });
       }
+    }
+
+    const activeShield = getActiveShieldAmount(displayCard);
+    if (activeShield > 0) {
+      const shieldSrc = displayCard.conditionSources?.escudo;
+      const isExternalShield =
+        shieldSrc &&
+        shieldSrc.kind !== 'passiva_propria' &&
+        shieldSrc.kind !== 'efeito_unico_proprio';
+      list.push({
+        key: 'active_escudo',
+        icon: '🛡️',
+        label: `Escudo: +${activeShield} absorção`,
+        origin: isExternalShield ? shieldSrc.sourceName : undefined,
+        toneClass: 'border-lime-500/50 bg-lime-950/40 text-lime-200',
+        title: 'Concede a unidade uma sobrevida permanente e acumulável que absorve todo tipo de dano antes de atingir a Vida da unidade. Dura até que seja quebrado ou removido.',
+      });
     }
 
     if (board && hasAliancaAngiris(displayCard, board) && displayCard.templateId !== 'n_zael') {
@@ -771,6 +857,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
         key: 'angiris',
         icon: '👼',
         label: 'Aliança Angiris: +50% Dano / -50% Sofrido',
+        origin: 'Aliança Angiris (2+ Arcanjos)',
         toneClass: 'border-amber-400/60 bg-amber-950/50 text-amber-200',
         title: 'Bônus ativo com 2+ Arcanjos em mesa.',
       });
@@ -779,7 +866,8 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
       list.push({
         key: 'rainha_liz',
         icon: '👑',
-        label: 'Decreto da Rainha Liz: +15 Poder',
+        label: 'Decreto Real: +15 Poder',
+        origin: 'Rainha Liz',
         toneClass: 'border-amber-300/65 bg-amber-950/45 text-amber-200',
         title: 'Coroa Real ativa: esta unidade recebeu o aumento de Poder concedido pela Rainha Liz.',
       });
@@ -789,7 +877,8 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
       list.push({
         key: 'corte_fadas',
         icon: '🧚',
-        label: 'Corte das Fadas: Milagre + 75% Poder',
+        label: 'Milagre + 75% Poder',
+        origin: 'Corte das Fadas (3+ Fadas)',
         toneClass: 'border-pink-400/60 bg-pink-950/50 text-pink-200',
         title: '3+ Fadas na mesa: salva o líder uma vez com +2 Vida rosa e +75% Poder.',
       });
@@ -809,7 +898,8 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
       list.push({
         key: 'milton',
         icon: '🪨',
-        label: 'Passiva de Milton: +30% Dano',
+        label: '+30% Dano Telúrico',
+        origin: 'Milton',
         toneClass: 'border-emerald-400/60 bg-emerald-950/50 text-emerald-200',
         title: 'Milton em mesa potencializa o dano de unidades Telúricas em +30%.',
       });
@@ -825,12 +915,13 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
           u.silencedRounds === 0
       )
     ) {
-      const craffBonus = Math.floor(displayCard.maxHp * 0.4);
+      const craffBonus = roundGameValue(displayCard.maxHp * 0.4);
       if (craffBonus > 0) {
         list.push({
           key: 'craff_aura',
           icon: '🗿',
-          label: `Craff: +${craffBonus} Dano (40% Vida Máx.)`,
+          label: `+${craffBonus} Dano (40% Vida Máx.)`,
+          origin: 'Craff, o Gigante Rúnico',
           toneClass: 'border-amber-400/65 bg-amber-950/45 text-amber-200',
           title: 'Enquanto Craff estiver na mesa, cada unidade aliada recebe 40% de sua própria Vida Máxima como dano bônus.',
         });
@@ -868,6 +959,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
         key: 'enfraquecido_debuff',
         icon: '🔻',
         label: `Enfraquecer: -40% Dano (${displayCard.enfraquecidoRoundsRemaining || 1}r)`,
+        origin: displayCard.conditionSources?.enfraquecido?.sourceName || 'Unidade / Habilidade',
         toneClass: 'border-rose-500/70 bg-rose-950/60 text-rose-200',
         title: 'Condição negativa ativa: reduz o dano causado por esta unidade em 40%.',
       });
@@ -877,7 +969,8 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
       list.push({
         key: 'mesmerino',
         icon: '🔮',
-        label: `Mesmerino: Poder 2x (${pwrEffective})`,
+        label: `Poder 2x (${pwrEffective})`,
+        origin: 'Mesmerino',
         toneClass: 'border-fuchsia-400/60 bg-fuchsia-950/50 text-fuchsia-200',
         title: 'Poder dobrado por Mesmerino.',
       });
@@ -895,8 +988,9 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
         key: 'pwr_always',
         icon: '⚡',
         label: `Poder Sempre Ativo: +${pwrEffective}`,
+        origin: 'Mara',
         toneClass: 'border-yellow-400/60 bg-yellow-950/50 text-yellow-200',
-        title: 'Poder somado ao Dano e à Resistência.',
+        title: 'Poder somado ao Dano.',
       });
     }
 
@@ -914,6 +1008,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
         key: 'temp_pwr',
         icon: '⏳',
         label: `Buff Temporário: +${tempPowerAmt} Poder (${displayCard.tempPowerBuffRoundsRemaining}r)`,
+        origin: displayCard.tempPowerBuffSource || 'Habilidade',
         toneClass: 'border-indigo-400/60 bg-indigo-950/50 text-indigo-200',
         title: 'Aumento temporário de Poder.',
       });
@@ -944,6 +1039,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
         key: 'praga',
         icon: '☠️',
         label: `Praga: -25% Atributos (${displayCard.pragaRoundsRemaining ?? 1}r)`,
+        origin: displayCard.conditionSources?.praga?.sourceName || 'Unidade / Habilidade',
         toneClass: 'border-red-500/60 bg-red-950/50 text-red-200',
         title: 'Reduz todos os atributos em 25%.',
       });
@@ -957,6 +1053,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
         key: 'corrosao',
         icon: '🧪',
         label: `Corrosão: -1 Vida/Turno & Corta Cura (${displayCard.corrosaoRoundsRemaining ?? 1}r)`,
+        origin: displayCard.conditionSources?.corrosao?.sourceName || 'Unidade / Habilidade',
         toneClass: 'border-red-500/60 bg-red-950/50 text-red-200',
         title: 'Sofre 1 de dano direto na Vida por turno e anula curas.',
       });
@@ -972,8 +1069,9 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
         key: 'sangramento',
         icon: '🩸',
         label: `Sangramento: -10% Vida Máx/r · Marcas ${bleedMarks}/4`,
+        origin: displayCard.conditionSources?.sangramento?.sourceName || 'Unidade / Habilidade',
         toneClass: 'border-rose-500/60 bg-rose-950/50 text-rose-200',
-        title: 'Causa 10% da Vida Máxima (arredondado para cima) direto na Vida por rodada, ignorando Defesa. Na 4ª marca, dispara Hemorragia (+30% da Vida Máxima direto na Vida).',
+        title: 'Causa 10% da Vida Máxima direto na Vida por rodada, ignorando Escudo. Na 4ª marca, dispara Hemorragia (+30% da Vida Máxima direto na Vida).',
       });
     }
 
@@ -987,48 +1085,21 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
       });
     } else if (baseTemplate) {
       const hasClassPowerBonus = !isVotoBlocked && !isSilenced;
-      const telHp =
-        hasClassPowerBonus && (hasCardClass(displayCard, 'Telúrico') || hasCardClass(displayCard, 'Terra'))
-          ? displayCard.teluricoPowerHpGranted ??
-            (baseTemplate.element === 'Telúrico' || baseTemplate.element === 'Terra'
-              ? Math.floor(baseTemplate.power * 0.5)
-              : 0)
-          : 0;
-      const telDef =
-        hasClassPowerBonus && (hasCardClass(displayCard, 'Telúrico') || hasCardClass(displayCard, 'Terra'))
-          ? displayCard.teluricoPowerDefGranted ??
-            (baseTemplate.element === 'Telúrico' || baseTemplate.element === 'Terra'
-              ? Math.floor(baseTemplate.power * 0.5)
-              : 0)
-          : 0;
-      const iceDef =
-        hasClassPowerBonus && hasCardClass(displayCard, 'Gelo')
-          ? displayCard.icePowerDefGranted ??
-            (baseTemplate.element === 'Gelo' ? Math.floor(baseTemplate.power * 0.5) : 0)
-          : 0;
-      const neutroHp =
-        hasClassPowerBonus && hasCardClass(displayCard, 'Neutro')
-          ? displayCard.neutroPowerHpGranted ??
-            (baseTemplate.element === 'Neutro' ? Math.floor(baseTemplate.power) : 0)
-          : 0;
+      const expectedClassExtraHp = hasClassPowerBonus
+        ? displayCard.unifiedExtraHpGranted ??
+          computeUnifiedExtraHpForPower(displayCard, baseTemplate.power)
+        : 0;
       const neutroAtk =
         hasClassPowerBonus && hasCardClass(displayCard, 'Neutro')
           ? displayCard.neutroPowerAtkGranted ??
-            (baseTemplate.element === 'Neutro' ? Math.floor(baseTemplate.power) : 0)
-          : 0;
-      const neutroDef =
-        hasClassPowerBonus && hasCardClass(displayCard, 'Neutro')
-          ? displayCard.neutroPowerDefGranted ??
-            (baseTemplate.element === 'Neutro' ? Math.floor(baseTemplate.power) : 0)
+            (baseTemplate.element === 'Neutro' ? roundGameValue(baseTemplate.power) : 0)
           : 0;
 
-      const expectedHp = baseTemplate.hp + telHp + neutroHp;
+      const expectedHp = baseTemplate.hp + expectedClassExtraHp;
       const expectedAtk = baseTemplate.atk + neutroAtk;
-      const expectedDef = baseTemplate.def + telDef + iceDef + neutroDef;
       const expectedPower = baseTemplate.power;
 
       const atkGain = Math.max(0, displayCard.atk - expectedAtk);
-      const defGain = Math.max(0, displayCard.def - expectedDef);
       const pwrGain = hasClassPowerBonus ? Math.max(0, displayCard.power - expectedPower - tempPowerAmt) : 0;
       const hpGain = Math.max(0, displayCard.maxHp - expectedHp);
 
@@ -1037,17 +1108,11 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
           key: 'gain_atk',
           icon: '⚔️',
           label: `+${atkGain} Ataque acima do base`,
+          origin: displayCard.statBuffSources?.atk?.length
+            ? displayCard.statBuffSources.atk.join(', ')
+            : undefined,
           toneClass: 'border-lime-400/55 bg-emerald-950/50 text-lime-200',
           title: `Base ${expectedAtk} → Atual ${displayCard.atk}`,
-        });
-      }
-      if (defGain > 0) {
-        list.push({
-          key: 'gain_def',
-          icon: '🛡️',
-          label: `+${defGain} Defesa acima do base`,
-          toneClass: 'border-lime-400/55 bg-emerald-950/50 text-lime-200',
-          title: `Base ${expectedDef} → Atual ${displayCard.def}`,
         });
       }
       if (pwrGain > 0) {
@@ -1055,6 +1120,9 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
           key: 'gain_pwr',
           icon: '⚡',
           label: `+${pwrGain} Poder acima do base`,
+          origin: displayCard.statBuffSources?.power?.length
+            ? displayCard.statBuffSources.power.join(', ')
+            : undefined,
           toneClass: 'border-lime-400/55 bg-emerald-950/50 text-lime-200',
           title: `Base ${expectedPower} → Atual ${displayCard.power}`,
         });
@@ -1064,6 +1132,9 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
           key: 'gain_hp',
           icon: '❤️',
           label: `+${hpGain} Vida Máx. acima do base`,
+          origin: displayCard.statBuffSources?.hp?.length
+            ? displayCard.statBuffSources.hp.join(', ')
+            : undefined,
           toneClass: 'border-lime-400/55 bg-emerald-950/50 text-lime-200',
           title: `Base ${expectedHp} → Atual ${displayCard.maxHp}`,
         });
@@ -1165,7 +1236,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                         {primaryClassDetail.damageRule}
                       </div>
                       <div>
-                        <span className="font-bold text-sky-300">Defesa: </span>
+                        <span className="font-bold text-emerald-300">Vida / Sobrevivência: </span>
                         {primaryClassDetail.defenseRule}
                       </div>
                       {primaryClassDetail.specialRule && (
@@ -1557,35 +1628,55 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                       })()}
 
                       {/* Compact Base Stats Scrim along the bottom edge of Gallery Art */}
-                      {displayCard.type === 'unit' && (
-                        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/92 via-black/70 to-transparent pt-5 pb-1.5 px-2">
-                          {displayCard.element === 'Cósmico' ? (
-                            <div className="grid grid-cols-2 text-center font-mono text-[11px] tabular-nums">
-                              <span className="text-indigo-200 font-bold">
-                                🔮 {isALuaLvl2 ? '∞' : displayCard.hp}
-                              </span>
-                              <span className="text-amber-200 font-bold">
-                                ⚡ {isALuaLvl2 ? '∞' : displayCard.power}
-                              </span>
-                            </div>
-                          ) : (
-                            <div className="grid grid-cols-4 text-center font-mono text-[11px] tabular-nums">
-                              <span className="text-emerald-300 font-bold">
-                                ❤️{isOSolLvl2 ? '∞' : displayCard.hp}
-                              </span>
-                              <span className="text-rose-300 font-bold">
-                                ⚔️{isOSolLvl2 ? '∞' : displayCard.atk}
-                              </span>
-                              <span className="text-sky-300 font-bold">
-                                🛡️{isOSolLvl2 ? '∞' : displayCard.def}
-                              </span>
-                              <span className="text-amber-300 font-bold">
-                                ⚡{isOSolLvl2 ? '∞' : displayCard.power}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      )}
+                      {displayCard.type === 'unit' && (() => {
+                        const isMiltonOnBoard = Boolean(
+                          board &&
+                            (hasCardClass(displayCard, 'Telúrico') || hasCardClass(displayCard, 'Terra')) &&
+                            displayCard.silencedRounds === 0 &&
+                            board.some(
+                              (u) =>
+                                (u.templateId === 'n_milton' || u.name.toLowerCase().includes('milton')) &&
+                                u.hp > 0 &&
+                                u.silencedRounds === 0
+                            )
+                        );
+                        const isValtraxOnBoard = isValtraxDragonBuffActive(displayCard, board);
+                        const isValtraxSelfActive =
+                          isValtraxCard(displayCard) && getValtraxShieldDamageBonus(displayCard).bonusPercent > 0;
+                        const isSynActive = isSynElectricBuffActive(displayCard, board);
+                        const statColors = getCardStatColors(displayCard, {
+                          isMiltonTelluricBuffed: isMiltonOnBoard,
+                          isValtraxDragonBuffed: isValtraxOnBoard,
+                          isValtraxSelfShieldBuffed: isValtraxSelfActive,
+                          isSynElectricBuffed: isSynActive,
+                        });
+                        return (
+                          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/92 via-black/70 to-transparent pt-5 pb-1.5 px-2">
+                            {displayCard.element === 'Cósmico' ? (
+                              <div className="grid grid-cols-2 text-center font-mono text-[11px] tabular-nums">
+                                <span className={`font-bold ${isALuaLvl2 ? 'text-pink-300' : statColors.hpClass}`}>
+                                  🔮 {isALuaLvl2 ? '∞' : displayCard.hp}
+                                </span>
+                                <span className={`font-bold ${isALuaLvl2 ? 'text-pink-300' : statColors.powerClass}`}>
+                                  ⚡ {isALuaLvl2 ? '∞' : displayCard.power}
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-3 text-center font-mono text-[11px] tabular-nums">
+                                <span className={`font-bold ${isOSolLvl2 ? 'text-amber-300' : statColors.hpClass}`}>
+                                  ❤️{isOSolLvl2 ? '∞' : displayCard.hp}
+                                </span>
+                                <span className={`font-bold ${isOSolLvl2 ? 'text-amber-300' : statColors.atkClass}`}>
+                                  ⚔️{isOSolLvl2 ? '∞' : displayCard.atk}
+                                </span>
+                                <span className={`font-bold ${isOSolLvl2 ? 'text-amber-300' : statColors.powerClass}`}>
+                                  ⚡{isOSolLvl2 ? '∞' : displayCard.power}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </>
                   ) : (
                     <div className="w-full h-full flex items-center justify-center bg-[#09080e] overflow-hidden">
@@ -1594,6 +1685,9 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                           card={displayCard}
                           size="md"
                           isPlayable={true}
+                          isValtraxDragonBuffed={isValtraxDragonBuffActive(displayCard, board)}
+                          isValtraxSelfShieldBuffed={isValtraxCard(displayCard) && getValtraxShieldDamageBonus(displayCard).bonusPercent > 0}
+                          isSynElectricBuffed={isSynElectricBuffActive(displayCard, board)}
                           hasOVazioActive={hasOVazioActive}
                           manaMode={manaMode}
                         />
@@ -1711,10 +1805,10 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                   className="w-full h-[46px] rounded-xl border border-stone-700/85 hover:border-sky-400/65 bg-black/55 hover:bg-sky-950/25 px-3 flex items-center justify-between gap-2 transition-colors cursor-pointer text-left"
                 >
                   <span className="flex items-center gap-1.5 text-[11px] font-bold text-stone-300 truncate">
-                    <Shield size={14} className="text-sky-400 shrink-0" />
-                    <span>{isSkill ? 'Aplicação' : 'Informação de Defesa'}</span>
+                    <Heart size={14} className="text-rose-400 shrink-0" />
+                    <span>{isSkill ? 'Aplicação' : 'Informação de Vida'}</span>
                   </span>
-                  <span className="flex items-center gap-1 font-mono font-black text-xs text-sky-200 shrink-0 tabular-nums">
+                  <span className="flex items-center gap-1 font-mono font-black text-xs text-emerald-200 shrink-0 tabular-nums">
                     <span>{combatSummary.defenseValueLabel}</span>
                     <Info size={12} className="text-stone-400" />
                   </span>
@@ -1722,11 +1816,11 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
 
                 {activeTooltip === 'defense' && (
                   <div
-                    className="absolute left-0 bottom-full mb-2 z-50 w-72 sm:w-80 rounded-xl border border-sky-400/55 bg-[#0e0c17]/98 p-3 shadow-[0_14px_40px_rgba(0,0,0,0.95)] text-left animate-in fade-in duration-150"
+                    className="absolute left-0 bottom-full mb-2 z-50 w-72 sm:w-80 rounded-xl border border-emerald-400/55 bg-[#0e0c17]/98 p-3 shadow-[0_14px_40px_rgba(0,0,0,0.95)] text-left animate-in fade-in duration-150"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <div className="text-xs font-serif font-black text-sky-300 border-b border-stone-800 pb-1.5 mb-1.5">
-                      {isSkill ? 'Aplicação da Habilidade' : 'Cálculo de Defesa e Resistência'}
+                    <div className="text-xs font-serif font-black text-emerald-300 border-b border-stone-800 pb-1.5 mb-1.5">
+                      {isSkill ? 'Aplicação da Habilidade' : 'Vida e Condição Escudo'}
                     </div>
                     <div className="space-y-1 text-xs text-stone-200 leading-snug">
                       {combatSummary.defenseFormulaLines.map((line, idx) => (
@@ -1937,7 +2031,14 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                               className={`flex items-start gap-1.5 px-2 py-1.5 rounded-lg border text-[11px] leading-snug ${bonus.toneClass}`}
                             >
                               <span className="shrink-0 leading-none mt-0.5">{bonus.icon}</span>
-                              <span className="font-medium">{bonus.label}</span>
+                              <div className="min-w-0 flex-1">
+                                <span className="font-medium block">{bonus.label}</span>
+                                {bonus.origin && (
+                                  <span className="block text-[9.5px] opacity-80 font-mono mt-0.5">
+                                    Origem: {bonus.origin}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           ))
                         ) : (
@@ -2229,7 +2330,15 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                 </div>
               ) : (
                 <div className="flex flex-col items-center">
-                  <CardView card={displayCard} size="lg" isPlayable={false} manaMode={manaMode} />
+                  <CardView
+                    card={displayCard}
+                    size="lg"
+                    isPlayable={false}
+                    isValtraxDragonBuffed={isValtraxDragonBuffActive(displayCard, board)}
+                    isValtraxSelfShieldBuffed={isValtraxCard(displayCard) && getValtraxShieldDamageBonus(displayCard).bonusPercent > 0}
+                    isSynElectricBuffed={isSynElectricBuffActive(displayCard, board)}
+                    manaMode={manaMode}
+                  />
                 </div>
               )}
             </div>

@@ -1131,25 +1131,92 @@
 
 @keyframes seraphWingsUnfurl {
   0% {
-    transform: scaleX(0.45) scaleY(0.7);
-    opacity: 0.35;
+    transform: scaleX(0.28) scaleY(0.62) translateY(14px);
+    opacity: 0;
+    filter: brightness(1.8);
   }
-  55% {
-    transform: scaleX(1.08) scaleY(1.05);
+  48% {
+    transform: scaleX(1.07) scaleY(1.04) translateY(-2px);
     opacity: 1;
+    filter: brightness(1.25);
   }
   100% {
-    transform: scaleX(1) scaleY(1);
-    opacity: 0.96;
+    transform: scaleX(1) scaleY(1) translateY(0);
+    opacity: 1;
+    filter: brightness(1);
+  }
+}
+
+@keyframes seraphWingPairFloat {
+  0%, 100% {
+    transform: scale(1) translateY(0px);
+  }
+  50% {
+    transform: scale(1.022) translateY(-3px);
+  }
+}
+
+@keyframes celestialImpactShake {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  12% {
+    transform: translate3d(-7px, 5px, 0) scale(1.012);
+  }
+  24% {
+    transform: translate3d(6px, -6px, 0) scale(1.008);
+  }
+  38% {
+    transform: translate3d(-5px, -3px, 0) scale(1.005);
+  }
+  54% {
+    transform: translate3d(4px, 3px, 0) scale(1.002);
+  }
+  74% {
+    transform: translate3d(-2px, 1px, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes celestialCardAscend {
+  0% {
+    opacity: 0;
+    transform: translateY(42px) scale(0.82);
+    filter: brightness(1.7);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.03);
+    filter: brightness(1.18);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: brightness(1);
+  }
+}
+
+@keyframes celestialTitleReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.95);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
   }
 }
 
 @keyframes celestialFlashPulse {
   0% {
-    opacity: 0.95;
+    opacity: 0.92;
   }
-  35% {
-    opacity: 0.45;
+  28% {
+    opacity: 0.42;
   }
   100% {
     opacity: 0;
@@ -1157,19 +1224,43 @@
 }
 
 .animate-angiris-mandala {
-  animation: angirisMandalaSpin 22s linear infinite;
+  animation: angirisMandalaSpin 26s linear infinite;
+}
+
+.animate-angiris-mandala-fast {
+  animation: angirisMandalaSpin 9s linear infinite;
 }
 
 .animate-angiris-mandala-reverse {
-  animation: angirisMandalaReverse 16s linear infinite;
+  animation: angirisMandalaReverse 18s linear infinite;
+}
+
+.animate-angiris-mandala-reverse-fast {
+  animation: angirisMandalaReverse 7s linear infinite;
 }
 
 .animate-seraph-wings-unfurl {
-  animation: seraphWingsUnfurl 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: seraphWingsUnfurl 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-seraph-wing-float {
+  animation: seraphWingPairFloat 4.2s ease-in-out infinite;
+}
+
+.animate-celestial-shake {
+  animation: celestialImpactShake 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-celestial-card-ascend {
+  animation: celestialCardAscend 0.72s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-celestial-title-reveal {
+  animation: celestialTitleReveal 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-celestial-flash {
-  animation: celestialFlashPulse 1.1s ease-out forwards;
+  animation: celestialFlashPulse 1.35s ease-out forwards;
 }
 
 /* ============================================================ */
@@ -1603,7 +1694,10 @@ html[data-ambient-anim="off"] .animate-levitate-left,
 html[data-ambient-anim="off"] .animate-levitate-right,
 html[data-ambient-anim="off"] .animate-pillar-orb,
 html[data-ambient-anim="off"] .animate-angiris-mandala,
+html[data-ambient-anim="off"] .animate-angiris-mandala-fast,
 html[data-ambient-anim="off"] .animate-angiris-mandala-reverse,
+html[data-ambient-anim="off"] .animate-angiris-mandala-reverse-fast,
+html[data-ambient-anim="off"] .animate-seraph-wing-float,
 html[data-ambient-anim="off"] .animate-float,
 html[data-ambient-anim="off"] .animate-particle-float,
 html[data-ambient-anim="off"] .condition-electric-aura,
@@ -1661,6 +1755,9 @@ html[data-combat-anim="off"] .animate-ressurreicao-revive,
 html[data-combat-anim="off"] .animate-bor-phoenix-revive,
 html[data-combat-anim="off"] .animate-cannon-flash,
 html[data-combat-anim="off"] .animate-seraph-wings-unfurl,
+html[data-combat-anim="off"] .animate-celestial-shake,
+html[data-combat-anim="off"] .animate-celestial-card-ascend,
+html[data-combat-anim="off"] .animate-celestial-title-reveal,
 html[data-combat-anim="off"] .animate-celestial-flash,
 html[data-combat-anim="off"] .round-coin-spin,
 html[data-combat-anim="off"] .tier-unlock-pop,
@@ -2991,3 +3088,189 @@ html[data-ambient-anim="off"] .arena-cardback-live .cb-dragon-heart {
   animation: lizPowerWellGlow 2.4s ease-in-out infinite;
 }
 
+/* ============================================================================
+   BERSERKER IMMORTALITY — Moldura Dourada-Carmesim Flamejante Intensa
+   ============================================================================ */
+@keyframes berserkerFrameBlaze {
+  0%, 100% {
+    box-shadow:
+      0 0 12px rgba(220, 38, 38, 0.85),
+      0 0 22px rgba(245, 158, 11, 0.72),
+      0 0 34px rgba(185, 28, 28, 0.45);
+    filter: brightness(1);
+  }
+  50% {
+    box-shadow:
+      0 0 18px rgba(251, 191, 36, 0.98),
+      0 0 32px rgba(239, 68, 68, 0.92),
+      0 0 46px rgba(245, 158, 11, 0.65);
+    filter: brightness(1.08);
+  }
+}
+
+@keyframes berserkerInnerPulse {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.berserker-immortal-frame {
+  animation: berserkerFrameBlaze 1.65s ease-in-out infinite;
+  will-change: filter;
+}
+
+.berserker-immortal-inner-blaze {
+  animation: berserkerInnerPulse 1.4s ease-in-out infinite;
+  will-change: opacity;
+}
+
+/* ============================================================================
+   VALTRAX AURA (+20% Dano Dracônico) — Brasas Dracônicas Orbitando o Ataque
+   ============================================================================ */
+@keyframes valtraxEmberOrbitA {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) scale(0.95);
+    opacity: 0.88;
+  }
+  50% {
+    transform: translate3d(3px, -5px, 0) scale(1.25);
+    opacity: 1;
+  }
+}
+
+@keyframes valtraxEmberOrbitB {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) scale(1.1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: translate3d(-4px, -4px, 0) scale(0.8);
+    opacity: 0.72;
+  }
+}
+
+@keyframes valtraxEmberOrbitC {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) scale(0.85);
+    opacity: 0.78;
+  }
+  50% {
+    transform: translate3d(4px, 3px, 0) scale(1.2);
+    opacity: 1;
+  }
+}
+
+@keyframes valtraxAtkWellGlow {
+  0%, 100% {
+    box-shadow: inset 0 0 8px rgba(249, 115, 22, 0.34), 0 0 8px rgba(234, 88, 12, 0.45);
+  }
+  50% {
+    box-shadow: inset 0 0 15px rgba(251, 191, 36, 0.62), 0 0 15px rgba(249, 115, 22, 0.85);
+  }
+}
+
+.valtrax-ember-a {
+  animation: valtraxEmberOrbitA 1.65s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.valtrax-ember-b {
+  animation: valtraxEmberOrbitB 1.95s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.valtrax-ember-c {
+  animation: valtraxEmberOrbitC 1.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.valtrax-atk-buff-well {
+  animation: valtraxAtkWellGlow 2.1s ease-in-out infinite;
+}
+
+@keyframes synAtkWellGlow {
+  0%, 100% {
+    box-shadow: inset 0 0 8px rgba(250, 204, 21, 0.35), 0 0 8px rgba(56, 189, 248, 0.45);
+  }
+  50% {
+    box-shadow: inset 0 0 13px rgba(253, 224, 71, 0.55), 0 0 14px rgba(250, 204, 21, 0.72);
+  }
+}
+
+.syn-atk-buff-well {
+  animation: synAtkWellGlow 1.9s ease-in-out infinite;
+}
+
+/* ============================================================================
+   PASSIVA SECRETA: XADREZ — "O REI" (CHECK MATE)
+   Coroa Real Flutuante + Alvo de Xeque-Mate Giratório + Aura Escarlate-Dourada
+   (Animações 100% GPU: apenas transform e opacity)
+   ============================================================================ */
+@keyframes checkmateAuraPulse {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.015);
+  }
+}
+
+@keyframes checkmateCrownFloat {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) scale(1.06);
+  }
+}
+
+@keyframes checkmateReticleSpin {
+  0% {
+    transform: rotate(0deg) scale(0.96);
+    opacity: 0.82;
+  }
+  50% {
+    transform: rotate(180deg) scale(1.04);
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(360deg) scale(0.96);
+    opacity: 0.82;
+  }
+}
+
+@keyframes checkmateBannerPulse {
+  0%, 100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+.checkmate-king-aura {
+  animation: checkmateAuraPulse 1.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.checkmate-crown-float {
+  animation: checkmateCrownFloat 1.85s ease-in-out infinite;
+  will-change: transform;
+}
+
+.checkmate-reticle-spin {
+  animation: checkmateReticleSpin 7.5s linear infinite;
+  will-change: transform, opacity;
+}
+
+.checkmate-banner-pulse {
+  animation: checkmateBannerPulse 1.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}

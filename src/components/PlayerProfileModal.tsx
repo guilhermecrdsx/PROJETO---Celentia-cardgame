@@ -247,8 +247,11 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
     playerBlockedTotal: playerState?.rankBlockedTotal,
     playerBlockedFromTier: playerState?.rankBlockFromTier,
   });
-  const totalCollectible = getCollectibleCards().length;
-  const unlockedCount = playerState?.unlockedCardIds?.length || 0;
+  const collectibleCardIdSet = new Set(getCollectibleCards().map((c) => c.id));
+  const totalCollectible = collectibleCardIdSet.size;
+  const unlockedCount = (playerState?.unlockedCardIds || []).filter((id) =>
+    collectibleCardIdSet.has(id)
+  ).length;
   const wins = playerState?.wins ?? matches.filter((m) => m.result === 'victory').length;
   const losses = playerState?.losses ?? matches.filter((m) => m.result === 'defeat').length;
   const currentLevel = Math.min(MAX_ACCOUNT_LEVEL, Math.max(1, profile.level));

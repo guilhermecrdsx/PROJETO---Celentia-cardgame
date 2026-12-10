@@ -75,6 +75,8 @@ export const UNIT_VFX_IMPACT_PROGRESS: Partial<Record<UnitVfxType, number>> = {
   karlo_death_shockwave: 0.45,
   kore_death_blast: 0.42,
   pcie_shield_block: 0.38,
+  oder_arcane_laser: 0.72,
+  xadrez_checkmate_mark: 0.46,
 };
 
 export function getUnitVfxImpactProgress(type: UnitVfxType, override?: number): number {

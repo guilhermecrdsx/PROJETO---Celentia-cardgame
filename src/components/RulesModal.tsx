@@ -190,27 +190,31 @@ export const RulesModal: React.FC<RulesModalProps> = ({
             <div className="p-2.5 rounded-lg bg-sky-950/40 border border-cyan-500/35 space-y-1.5 text-[11px] text-sky-100">
               <div className="font-bold text-cyan-300 flex items-center gap-1.5">
                 <span>💎</span>
-                <span>Fractais de Mana (Exclusivo para Cartas de Habilidade · 3 Principais + 2 Reserva)</span>
+                <span>Fractais de Mana (Exclusivo para Cartas de Habilidade · 4 Principais + 2 Reserva)</span>
               </div>
               <p className="text-sky-100/90 leading-relaxed">
                 Cartas de <strong>Habilidade</strong> consomem <strong>Fractais de Mana</strong> (igual ao Tier: <strong>T1=1</strong> até <strong>T5=5</strong>; habilidades geradas por unidades como <em>Rochedo</em>, <em>Labareda Solar</em>, <em>Letargia Lunar</em> e <em>Flecha Elétrica</em> custam <strong>1◆</strong> cada) e continuam obedecendo à liberação de Tier por rodada. Unidades não consomem Mana.
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 font-mono text-[10px] text-center pt-0.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 font-mono text-[10px] text-center pt-0.5">
                 <div className="p-1.5 rounded bg-slate-950/70 border border-sky-500/30">
                   <strong className="block text-sky-300">Rodadas 1 – 2</strong>
-                  <span>1 Principal · 0 Reserva (1)</span>
+                  <span>1 Principal · 0 Res. (1)</span>
                 </div>
                 <div className="p-1.5 rounded bg-slate-950/70 border border-sky-400/40">
                   <strong className="block text-cyan-300">Rodadas 3 – 4</strong>
-                  <span>2 Principais + 1 Reserva (3)</span>
+                  <span>2 Principais + 1 Res. (3)</span>
+                </div>
+                <div className="p-1.5 rounded bg-slate-950/70 border border-indigo-400/45">
+                  <strong className="block text-indigo-300">Rodadas 5 – 6</strong>
+                  <span>3 Principais + 2 Res. (5)</span>
                 </div>
                 <div className="p-1.5 rounded bg-slate-950/70 border border-violet-400/45">
-                  <strong className="block text-violet-300">Rodada 5+</strong>
-                  <span>3 Principais + 2 Reserva (5)</span>
+                  <strong className="block text-violet-300">Rodada 7+</strong>
+                  <span>4 Principais + 2 Res. (6)</span>
                 </div>
               </div>
               <p className="text-[10.5px] text-sky-200/85">
-                • Os Fractais Principais recarregam ao máximo a cada nova rodada; quaisquer Principais não gastos fluem automaticamente para os espaços de <strong>Reserva</strong> desbloqueados. Cartas futuras que concedem Fractais adicionais sempre expandem o limite Principal.
+                • Os Fractais Principais recarregam ao máximo a cada nova rodada; quaisquer Principais não gastos fluem automaticamente para os espaços de <strong>Reserva</strong> desbloqueados. Efeitos especiais podem expandir tanto o teto Principal quanto o teto de <strong>Reserva/Recarga</strong> (como o <em>Árbitro do Cósmos</em>, que expande e preenche +2 de Recarga e reduz em -1 o custo de habilidades, podendo zerar custos de 1 Mana como <em>Drenar Éter</em>).
               </p>
             </div>
             <p className="text-[11px] text-stone-400 pt-1">
@@ -227,36 +231,58 @@ export const RulesModal: React.FC<RulesModalProps> = ({
             </p>
           </section>
 
-          {/* 3. Classes e Mecânicas Exclusivas (Patch 1.3) */}
+          {/* 3. Classes e Mecânicas Exclusivas (Sistema de Vida Unificada) */}
           <section className="bg-stone-900/60 p-4 rounded-xl border border-white/5 space-y-3">
             <h3 className="font-bold text-amber-300 text-sm flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-cyan-400" />
-              3. Classes & Identidades Próprias (Sem Vantagem Cruzada)
+              3. Vida Unificada & Identidades das 10 Classes
             </h3>
             <p className="text-[11px] text-amber-200/90 bg-amber-950/30 p-2 rounded border border-amber-600/30">
-              ⚡ <strong>Regra Oficial Patch 1.3:</strong> O antigo sistema de vantagem de classe sobre outra foi <strong>totalmente removido</strong>. Cada classe agora possui suas próprias vantagens intrínsecas e fórmulas exclusivas de combate!
+              ❤️ <strong>Vida Unificada:</strong> Todas as unidades agora utilizam um único atributo de sobrevivência — <strong>Vida</strong> (barra inferior <code>[ ❤️ VIDA | ⚔️ ATAQUE | ⚡ PODER ]</code>). A antiga Defesa permanente foi removida dos atributos e substituída pelo <strong>efeito de condição ESCUDO</strong>, aplicado apenas quando habilidades ou passivas concedem essa condição.
             </p>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-[10.5px] font-mono text-center">
+              <div className="p-1.5 rounded bg-stone-950 border border-stone-700">
+                <strong className="block text-stone-200">Tier 1</strong>
+                <span className="text-emerald-300">22 ❤️</span> · <span className="text-indigo-300">24 🔮</span>
+              </div>
+              <div className="p-1.5 rounded bg-stone-950 border border-emerald-700/50">
+                <strong className="block text-emerald-300">Tier 2</strong>
+                <span className="text-emerald-300">30 ❤️</span> · <span className="text-indigo-300">32 🔮</span>
+              </div>
+              <div className="p-1.5 rounded bg-stone-950 border border-sky-700/50">
+                <strong className="block text-sky-300">Tier 3</strong>
+                <span className="text-emerald-300">40 ❤️</span> · <span className="text-indigo-300">44 🔮</span>
+              </div>
+              <div className="p-1.5 rounded bg-stone-950 border border-purple-700/50">
+                <strong className="block text-purple-300">Tier 4</strong>
+                <span className="text-emerald-300">52 ❤️</span> · <span className="text-indigo-300">56 🔮</span>
+              </div>
+              <div className="p-1.5 rounded bg-stone-950 border border-amber-600/60">
+                <strong className="block text-amber-300">Tier 5</strong>
+                <span className="text-emerald-300">66 ❤️</span> · <span className="text-indigo-300">70 🔮</span>
+              </div>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2 text-[11px] py-1 font-mono">
               <div className="p-2 rounded bg-orange-950/40 border border-orange-500/30 text-orange-300">
                 <span className="font-bold flex items-center gap-1 text-orange-200">
                   <Flame size={12} /> 🔥 Fogo
                 </span>
-                <span className="text-[10px] text-stone-300 block">Dano = Ataque + Poder</span>
+                <span className="text-[10px] text-stone-300 block">Dano = Ataque + 100% Poder</span>
                 <span className="text-[10px] text-orange-400">Poder de fogo devastador</span>
               </div>
               <div className="p-2 rounded bg-sky-950/40 border border-sky-500/30 text-sky-300">
                 <span className="font-bold flex items-center gap-1 text-sky-200">
                   <Droplets size={12} /> 💧 Água
                 </span>
-                <span className="text-[10px] text-stone-300 block">Dano = Atk + 50% Poder</span>
-                <span className="text-[10px] text-sky-400">Resistência = Vida + Def + 50% Poder</span>
+                <span className="text-[10px] text-stone-300 block">Dano = Atk + 75% Poder</span>
+                <span className="text-[10px] text-sky-400">Vida Máx. + 50% Poder Extra</span>
               </div>
               <div className="p-2 rounded bg-cyan-950/40 border border-cyan-500/30 text-cyan-300">
                 <span className="font-bold flex items-center gap-1 text-cyan-200">
                   ❄️ Gelo
                 </span>
-                <span className="text-[10px] text-stone-300 block">Defesa Extra = +50% Poder</span>
-                <span className="text-[10px] text-cyan-400">Dano Adicional = +25% Defesa</span>
+                <span className="text-[10px] text-stone-300 block">Dano = Atk + 15% Vida + 25% Poder</span>
+                <span className="text-[10px] text-cyan-400">Vida Máx. + 20% Poder Extra</span>
               </div>
               <div className="p-2 rounded bg-yellow-950/40 border border-yellow-500/30 text-yellow-300">
                 <span className="font-bold flex items-center gap-1 text-yellow-200">
@@ -269,8 +295,8 @@ export const RulesModal: React.FC<RulesModalProps> = ({
                 <span className="font-bold flex items-center gap-1 text-emerald-200">
                   <Mountain size={12} /> 🌿 Telúrico
                 </span>
-                <span className="text-[10px] text-stone-300 block">Dano = Ataque</span>
-                <span className="text-[10px] text-emerald-400">Vida +50% Poder · Defesa +50% Poder</span>
+                <span className="text-[10px] text-stone-300 block">Dano = Atk + 25% Vida Máx.</span>
+                <span className="text-[10px] text-emerald-400">Vida Máx. + 75% Poder Extra</span>
               </div>
               <div className="p-2 rounded bg-amber-950/45 border border-yellow-400/50 text-amber-200">
                 <span className="font-bold flex items-center gap-1 text-yellow-200">
@@ -283,70 +309,67 @@ export const RulesModal: React.FC<RulesModalProps> = ({
                 <span className="font-bold flex items-center gap-1 text-purple-200">
                   🔮 Mágico
                 </span>
-                <span className="text-[10px] text-stone-300 block">Dano = Poder + Ataque recebido</span>
+                <span className="text-[10px] text-stone-300 block">Dano = 100% Poder + Ataque</span>
                 <span className="text-[10px] text-purple-400">Inicia com 0 Atk · Bônus de Ataque somam ao Dano</span>
               </div>
               <div className="p-2 rounded bg-indigo-950/40 border border-indigo-500/30 text-indigo-300">
                 <span className="font-bold flex items-center gap-1 text-indigo-200">
                   🧬 Cósmico
                 </span>
-                <span className="text-[10px] text-stone-300 block">Dano = Poder | Resist. = Sapiência</span>
-                <span className="text-[10px] text-indigo-400">Imune a Queimadura</span>
+                <span className="text-[10px] text-stone-300 block">Dano = Poder | Vida = Sapiência</span>
+                <span className="text-[10px] text-indigo-400">Imune a Queimadura e buffs comuns</span>
               </div>
               <div className="p-2 rounded bg-purple-950/55 border border-fuchsia-500/45 text-fuchsia-300">
                 <span className="font-bold flex items-center gap-1 text-fuchsia-200">
                   🌑 Sombrio
                 </span>
-                <span className="text-[10px] text-stone-200 block">Dano = Atk + 50% Poder Crítico</span>
-                <span className="text-[10px] text-fuchsia-300">50% do Poder atinge direto a Vida</span>
+                <span className="text-[10px] text-stone-200 block">Dano = Atk + 50% Poder Verdadeiro</span>
+                <span className="text-[10px] text-fuchsia-300">Ignora Escudo, Tenacidade e mitigadores</span>
               </div>
               <div className="p-2 rounded bg-slate-900 border border-slate-600/40 text-slate-300">
                 <span className="font-bold flex items-center gap-1 text-slate-200">
                   🧭 Neutro
                 </span>
                 <span className="text-[10px] text-stone-300 block">Dano = Ataque</span>
-                <span className="text-[10px] text-slate-300">+100% Poder em Vida, Ataque e Defesa</span>
+                <span className="text-[10px] text-slate-300">+100% Poder em Vida Máx. e Ataque</span>
               </div>
             </div>
             <div className="p-2.5 rounded-lg bg-amber-950/25 border border-amber-500/30 text-[11px] text-amber-100/90">
-              🧬 <strong>Sistema Multiclasse (Patch 1.4):</strong> Cartas de habilidade que concedem classes (como <em>Apoteose</em>, <em>Toque Ígneo</em>, <em>Força da Natureza</em>, <em>Estático</em> e <em>Nevasca</em>) permitem acumular classes extras no mesmo combatente (incluindo unidades da classe <strong>Mágico</strong>)! Todos os bônus multiplicadores de dano e atributos das classes são somados de forma aditiva. <strong>Restrições:</strong> Unidades nativas <strong>Cósmico</strong> não podem receber multiclasses, e classes repetidas não concedem melhoria adicional.
+              🧬 <strong>Sistema Multiclasse:</strong> Cartas de habilidade que concedem classes (como <em>Apoteose</em>, <em>Toque Ígneo</em>, <em>Força da Natureza</em>, <em>Voltáico</em>, <em>Nevasca</em>, <em>Oceânico</em> e <em>Encantar</em>) permitem acumular classes extras no mesmo combatente. Todos os multiplicadores de dano e Vida Extra das classes são somados de forma aditiva. Unidades nativas <strong>Cósmico</strong> não podem receber multiclasses.
             </div>
           </section>
 
-          {/* 4. Cálculo do Dano & Tenacidade */}
+          {/* 4. Cálculo do Dano, Escudo & Mitigação */}
           <section className="bg-stone-900/60 p-4 rounded-xl border border-amber-500/30 space-y-2">
             <h3 className="font-bold text-amber-300 text-sm flex items-center gap-2">
               <Swords size={16} className="text-amber-400" />
-              4. Fórmulas de Combate, Escudos e Mitigação
+              4. Fórmulas de Combate, Dano Verdadeiro e Mitigação
             </h3>
             <div className="p-3 rounded-lg bg-black/60 border border-white/10 font-mono text-[11px] text-amber-200/90 space-y-2">
-              <div className="text-amber-400 font-bold">Fórmulas de Dano Real:</div>
+              <div className="text-amber-400 font-bold">Fórmulas de Dano em Combate:</div>
               <div className="pl-3 text-stone-300 space-y-1">
-                <div>• <strong>Fogo:</strong> Ataque + Poder</div>
-                <div>• <strong>Divino:</strong> Ataque + Math.floor(Poder * 0.8)</div>
-                <div>• <strong>Sombrio:</strong> Ataque normal + Math.floor(Poder * 0.5) como <strong>Dano Crítico</strong> (direto na Vida, ou Ataque direto na Vida + 50% do Poder atual quando com Crítico ativo)</div>
-                <div>• <strong>Água & Elétrico:</strong> Ataque + Math.floor(Poder / 2)</div>
-                <div>• <strong>Gelo:</strong> Ataque + Math.floor(Defesa * 0.25)</div>
-                <div>• <strong>Mágico:</strong> Poder + Ataque recebido (inicia com 0 de Ataque)</div>
-                <div>• <strong>Cósmico:</strong> Poder</div>
-                <div>• <strong>Telúrico & Neutro:</strong> Ataque</div>
-              </div>
-              <div className="text-cyan-300 font-bold pt-1">❄️ Passiva Gelo, 🌿 Telúrico & 🧭 Neutro:</div>
-              <div className="pl-3 text-stone-300 space-y-1">
-                <div>• <strong>Gelo:</strong> Recebe <strong>+50% do Poder como Defesa extra</strong> e causa <strong>+25% do maior pico de Defesa acumulado</strong> como dano adicional!</div>
-                <div>• <strong>Telúrico:</strong> Recebe <strong>+50% do Poder como Vida extra</strong> e <strong>+50% do Poder como Defesa extra</strong> de forma viva conforme seu Poder atual!</div>
-                <div>• <strong>Neutro:</strong> Recebe <strong>+100% do Poder atual em cada atributo</strong> (Vida, Ataque e Defesa)!</div>
+                <div>• <strong>Fogo:</strong> Ataque + 100% Poder</div>
+                <div>• <strong>Divino:</strong> Ataque + 80% Poder</div>
+                <div>• <strong>Água:</strong> Ataque + 75% Poder · <em>(+50% Poder como Vida Extra)</em></div>
+                <div>• <strong>Elétrico:</strong> Ataque + 50% Poder · <em>(1º ataque atordoa)</em></div>
+                <div>• <strong>Gelo:</strong> Ataque + 15% Vida Máx. + 25% Poder · <em>(+20% Poder como Vida Extra)</em></div>
+                <div>• <strong>Telúrico:</strong> Ataque + 25% Vida Máx. · <em>(+75% Poder como Vida Extra)</em></div>
+                <div>• <strong>Sombrio:</strong> Ataque normal + <strong>50% Poder como Dano Verdadeiro/Direto</strong> na Vida</div>
+                <div>• <strong>Mágico:</strong> 100% Poder + Ataque recebido</div>
+                <div>• <strong>Cósmico:</strong> 100% Poder · <em>(Sapiência como Vida)</em></div>
+                <div>• <strong>Neutro:</strong> Ataque · <em>(+100% Poder somado dinamicamente em Vida Máx. e Ataque)</em></div>
               </div>
               <div className="text-emerald-400 font-bold pt-1">Cálculo de Mitigação (Tenacidade & Aliança Angiris):</div>
               <div className="pl-3 text-stone-300">
-                • Com Aliança Angiris + Tenacidade: <strong>Mitiga 67,5% do dano recebido</strong> (50% + 35% do restante)<br />
-                • Com Aliança Angiris isolada: <strong>Mitiga 50% do dano recebido</strong><br />
-                • Com Tenacidade isolada: <strong>Mitiga 35% do dano recebido</strong>
+                • Com Aliança Angiris + Tenacidade: <strong>Mitiga 67,5% do dano normal</strong> (50% + 35% do restante)<br />
+                • Com Aliança Angiris isolada: <strong>Mitiga 50% do dano normal</strong><br />
+                • Com Tenacidade isolada: <strong>Mitiga 35% do dano normal</strong><br />
+                <span className="text-rose-300/90 italic">* Dano Verdadeiro/Direto (Crítico, Sombrio, Sangramento, Queimadura e Corrosão) ignora Escudo, Tenacidade, Angiris e Pele de Prata — bloqueado apenas por Barreira!</span>
               </div>
-              <div className="text-sky-300 pt-1 font-bold">Resistência Total & Escudo de Defesa:</div>
-              <div className="pl-3 text-stone-300">
-                <strong>Resistência = Vida + Defesa</strong> (ou Sapiência para Cósmicos)<br />
-                <span className="text-amber-300/90 italic">* O dano sempre consome primeiro o valor de DEFESA como escudo antes de subtrair a VIDA da unidade (exceto com CRÍTICO)!</span>
+              <div className="text-sky-300 pt-1 font-bold">Vida Bruta, ESCUDO & Arredondamento:</div>
+              <div className="pl-3 text-stone-300 space-y-1">
+                <div>Todo dano atinge integralmente a <strong>VIDA</strong> (ou Sapiência para Cósmicos). Se a unidade possuir o <strong>efeito de condição ESCUDO</strong> ativo, o escudo absorve o dano normal antes de atingir a Vida; se não possuir, 100% do dano atinge diretamente a Vida!</div>
+                <div className="text-amber-300/90">• <strong>Regra Universal de Arredondamento:</strong> Em todos os cálculos com frações, valores com decimal até <strong>5</strong> (ex.: 2,5) arredondam para baixo; a partir de <strong>6</strong> (ex.: 2,6) arredondam para cima.</div>
               </div>
             </div>
           </section>
@@ -365,7 +388,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({
               </div>
               <div className="flex flex-wrap gap-2 pt-1">
                 <span className="px-2 py-0.5 rounded-[2px] border-2 border-blue-900 bg-blue-950/70 text-blue-200 font-semibold">
-                  Azul Escuro: Idica Efeitos únicos da própria unidade
+                  Azul Escuro: Indica Efeitos únicos da própria unidade
                 </span>
                 <span className="px-2 py-0.5 rounded-[2px] border-2 border-amber-400 bg-amber-950/70 text-amber-200 font-semibold shadow-[0_0_8px_rgba(251,191,36,0.45)]">
                   Dourada: Indica Passivas únicas da própria unidade
@@ -374,7 +397,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({
                   Verde Escuro: Melhoria recebida por outra unidade ou habilidade
                 </span>
                 <span className="px-2 py-0.5 rounded-[2px] border-2 border-orange-500 bg-orange-950/70 text-orange-200 font-semibold">
-                  Laranja: Idica efeitos condições relacionadas ao combate
+                  Laranja: Indica efeitos de condição relacionados ao combate
                 </span>
                 <span className="px-2 py-0.5 rounded-[2px] border-2 border-red-600 bg-red-950/70 text-red-200 font-semibold">
                   Vermelho: Indica efeitos negativos
@@ -388,13 +411,19 @@ export const RulesModal: React.FC<RulesModalProps> = ({
                 🛡️ Proteção
               </div>
               <div className="p-2 rounded bg-black/40 border border-lime-500/40">
-                <strong className="text-lime-400">💚 CURA:</strong> Regenera <strong>9 de Vida</strong> a cada rodada em que o efeito estiver ativo.
+                <strong className="text-lime-400">🛡️ ESCUDO:</strong> Concede a unidade uma sobrevida permanente e acumulável que absorve todo tipo de dano antes de atingir a Vida da unidade. Dura até que seja quebrado ou removido.
               </div>
               <div className="p-2 rounded bg-black/40 border border-lime-500/40">
-                <strong className="text-lime-400">🛡️ TENACIDADE:</strong> Reduz todo o dano sofrido em <strong>35%</strong>.
+                <strong className="text-lime-400">❤️ CURA:</strong> Regenera <strong>60% da Vida Máxima</strong> instantaneamente no momento do efeito.
               </div>
               <div className="p-2 rounded bg-black/40 border border-lime-500/40">
-                <strong className="text-lime-400">🌐 BARREIRA:</strong> Bloqueia completamente qualquer forma de dano uma única vez (inclusive habilidades).
+                <strong className="text-lime-400">💚 REGENERAÇÃO:</strong> Regenera <strong>25% da Vida Máxima</strong> por rodada enquanto o efeito estiver ativo.
+              </div>
+              <div className="p-2 rounded bg-black/40 border border-lime-500/40">
+                <strong className="text-lime-400">🛡️ TENACIDADE:</strong> Reduz todo o dano normal sofrido em <strong>35%</strong> (não mitiga Dano Verdadeiro/Direto).
+              </div>
+              <div className="p-2 rounded bg-black/40 border border-lime-500/40">
+                <strong className="text-lime-400">🌐 BARREIRA:</strong> Bloqueia completamente qualquer forma de dano uma única vez (inclusive habilidades, Crítico e Dano Verdadeiro).
               </div>
               <div className="p-2 rounded bg-black/40 border border-lime-500/40">
                 <strong className="text-lime-400">🌟 IMUNIDADE:</strong> Torna a unidade <strong>IMUNE</strong> a todos os efeitos Negativos.
@@ -410,7 +439,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({
                 ☠️ Negativos
               </div>
               <div className="p-2 rounded bg-black/40 border border-red-500/40">
-                <strong className="text-red-400">🔥 QUEIMADURA:</strong> Causa <strong>4 de dano</strong> diretamente na Vida da unidade por rodada ativa.
+                <strong className="text-red-400">🔥 QUEIMADURA:</strong> Causa <strong>4 de dano verdadeiro</strong> diretamente na Vida da unidade por rodada ativa (ignora Escudo).
               </div>
               <div className="p-2 rounded bg-black/40 border border-red-500/40">
                 <strong className="text-red-400">😴 SONO:</strong> A unidade fica <strong>IMÓVEL</strong> (não pode atacar nem defender). Ao despertar, se tiver <strong>11 ou menos de Vida</strong> é eliminada! Dura conforme quem aplicou o efeito.
@@ -434,16 +463,19 @@ export const RulesModal: React.FC<RulesModalProps> = ({
                 <strong className="text-red-400">🕳️ OBLITERAR:</strong> Elimina uma unidade instantaneamente. Bloqueia/Silencia efeitos de condição e passivas.
               </div>
               <div className="p-2 rounded bg-black/40 border border-red-500/40">
-                <strong className="text-red-400">💀 EXECUTAR:</strong> Elimina a unidade ignorando Vida e Defesa (respeitando <strong>Imunidade</strong>). Diferente de <strong>OBLITERAR</strong>, efeitos de <strong>Ressurreição</strong> ou gatilhos de morte ocorrem normalmente.
+                <strong className="text-red-400">💀 EXECUTAR:</strong> Elimina a unidade ignorando Vida, Escudo e mitigadores (respeitando <strong>Imunidade</strong>). Diferente de <strong>OBLITERAR</strong>, efeitos de <strong>Ressurreição</strong> ou gatilhos de morte ocorrem normalmente.
               </div>
               <div className="p-2 rounded bg-black/40 border border-red-500/40">
-                <strong className="text-red-400">☠️ PRAGA:</strong> Unidades afetadas por Praga ficam com todos os seus atributos (Vida, Ataque, Defesa e Poder) reduzidos em <strong>25%</strong> enquanto o efeito durar (sempre respeitando o mínimo de <strong>1</strong>; nunca mata a unidade).
+                <strong className="text-red-400">☠️ PRAGA:</strong> Unidades afetadas por Praga ficam com todos os seus atributos (Vida, Ataque e Poder) reduzidos em <strong>25%</strong> enquanto o efeito durar (sempre respeitando o mínimo de <strong>1</strong>; nunca mata a unidade).
               </div>
               <div className="p-2 rounded bg-black/40 border border-red-500/40">
-                <strong className="text-red-400">🧪 CORROSÃO:</strong> Unidades afetadas por Corrosão recebem <strong>1 de dano diretamente na sua Vida a cada TURNO</strong> das rodadas em que permanecer ativo. Além disso, <strong>corta toda a cura</strong> recebida pela unidade.
+                <strong className="text-red-400">🧪 CORROSÃO:</strong> Unidades afetadas por Corrosão recebem <strong>1 de dano direto na Vida a cada TURNO</strong> das rodadas em que permanecer ativo (ignora Escudo). Além disso, <strong>corta toda a cura e regeneração</strong> recebida pela unidade.
               </div>
               <div className="p-2 rounded bg-black/40 border border-red-500/40">
-                <strong className="text-red-400">🩸 SANGRAMENTO & 💔 HEMORRAGIA:</strong> Causa <strong>10% da Vida Máxima</strong> (arredondado para cima, mín. 1) <strong>diretamente na Vida</strong> a cada rodada ativo, <strong>ignorando Defesa</strong>. A 1ª marca de Hemorragia só acumula ao receber dano de Sangramento (ou ao renovar Sangramento já ativo, +1 marca por golpe de renovação). Ao sangrar <strong>4 vezes</strong> (seguidas ou intercaladas), ativa <strong>Hemorragia</strong> causando <strong>+30% da Vida Máxima</strong> (40% no total na rodada do gatilho) diretamente na Vida, ignorando Defesa, e reseta as marcas.
+                <strong className="text-red-400">🩸 SANGRAMENTO & 💔 HEMORRAGIA:</strong> Causa <strong>10% da Vida Máxima</strong> (mín. 1) <strong>diretamente na Vida</strong> a cada rodada ativo, <strong>ignorando Escudo</strong>. Ao sangrar <strong>4 vezes</strong> (seguidas ou intercaladas), ativa <strong>Hemorragia</strong> causando <strong>+30% da Vida Máxima</strong> (40% no total na rodada do gatilho) diretamente na Vida, ignorando Escudo, e reseta as marcas.
+              </div>
+              <div className="p-2 rounded bg-black/40 border border-red-500/40">
+                <strong className="text-red-400">🔻 ENFRAQUECER:</strong> Reduz o dano geral causado pela unidade em -40% enquanto o efeito estiver ativo.
               </div>
             </div>
 
@@ -453,7 +485,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({
                 ⚔️ Combate
               </div>
               <div className="p-2 rounded bg-black/40 border border-orange-500/40">
-                <strong className="text-orange-400">🎺 BRAVURA:</strong> O dano excedente à Resistência da unidade atacada atinge a vida do jogador inimigo, causando <strong>1 de dano</strong> como ataque direto.
+                <strong className="text-orange-400">🎺 BRAVURA:</strong> O dano excedente à Vida da unidade atacada atinge a vida do jogador inimigo, causando <strong>1 de dano</strong> como ataque direto.
               </div>
               <div className="p-2 rounded bg-black/40 border border-orange-500/40">
                 <strong className="text-orange-400">🗡️ ENFRENTAR:</strong> Ao declarar ataque, a unidade pode escolher e forçar diretamente qual unidade inimiga irá defender seu ataque.
@@ -465,13 +497,16 @@ export const RulesModal: React.FC<RulesModalProps> = ({
                 <strong className="text-orange-400">👻 ETÉREO:</strong> Unidades etéreas só podem ser bloqueadas em um ataque por outras unidades etéreas, apenas.
               </div>
               <div className="p-2 rounded bg-black/40 border border-orange-500/40">
-                <strong className="text-orange-400">🎯 CRÍTICO:</strong> O dano é causado diretamente na <strong>VIDA</strong> da unidade atacada, ignorando completamente sua defesa.
+                <strong className="text-orange-400">🎯 CRÍTICO:</strong> Causa <strong>+50% do dano total</strong> como <strong>Dano Verdadeiro/Direto</strong> aplicado diretamente na <strong>VIDA</strong>, ignorando completamente <strong>ESCUDO</strong>, Tenacidade e passivas de redução de dano (bloqueado apenas por <strong>Barreira</strong>).
               </div>
               <div className="p-2 rounded bg-black/40 border border-orange-500/40">
                 <strong className="text-orange-400">🩸 ROUBO DE VIDA:</strong> Cura <strong>40% do dano causado</strong> ao atacar diretamente na Vida da unidade atacante, somando antes da aplicação do dano de rebote.
               </div>
               <div className="p-2 rounded bg-black/40 border border-orange-500/40">
                 <strong className="text-orange-400">⚔️ ATAQUE-DUPLO:</strong> Executa um segundo ataque na unidade causando <strong>60% do dano original</strong> (rebote defensivo é aplicado apenas uma vez).
+              </div>
+              <div className="p-2 rounded bg-black/40 border border-orange-500/40">
+                <strong className="text-orange-400">💢 BERSERKER:</strong> A unidade se torna <strong>imortal</strong> enquanto o efeito estiver ativo. Ela ainda pode sofrer dano e perder Vida, porém sua Vida fica limitada a no mínimo <strong>1</strong>. <strong>Apenas OBLITERAR</strong> supera diretamente a imortalidade de Berserker — todos os demais danos de unidades ou habilidades (incluindo Executar) não conseguem abater a unidade, sendo necessário <strong>silenciá-la</strong> primeiro para eliminá-la.
               </div>
             </div>
 
@@ -508,7 +543,13 @@ export const RulesModal: React.FC<RulesModalProps> = ({
               • <strong>👥 Irmãos (Inariel & Zael):</strong> Passiva independente de Aliança Angiris. Enquanto Inariel estiver na mesa, Zael não sairá da luta ao término da rodada.
             </p>
             <p>
+              • <strong>🐉 Fúria do Dragão (Targor, Wyr, Gohr, Juci, Zyk e Valtrax):</strong> Passiva sempre ativa em todos os Dragões. Ao eliminar uma unidade inimiga (atacando ou defendendo), o Dragão algoz recebe <strong>+5 de PODER permanente</strong> e ativa o efeito <strong>BERSERKER</strong> até o fim da rodada seguinte, podendo renová-lo a cada nova eliminação!
+            </p>
+            <p>
               • <strong>Nevasca de Bonetrus & A Lâmina do Inverno:</strong> Ao final da rodada em que Bonetrus e A Lâmina do Inverno estiverem na mesa, a espada é consumida e Bonetrus ascende para o Nível 2 (executa inimigos congelados com Vida ≤ 12 e desfere ataques em área ao atacar sozinho).
+            </p>
+            <p>
+              • <strong>♟️ Xadrez:</strong> Monte a corte do tabuleiro e vença se puder.
             </p>
           </section>
         </div>

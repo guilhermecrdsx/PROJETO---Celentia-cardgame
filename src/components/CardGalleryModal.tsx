@@ -1,8 +1,9 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { X, Search, Maximize2, Layers, Eye, LayoutGrid } from 'lucide-react';
-import { CARD_TEMPLATES, isCardDisabled } from '../data/cards';
+import { CARD_TEMPLATES, isCardDisabled, isTestingArenaOnlyCard } from '../data/cards';
 import { CardTemplate, ElementType, KingdomType } from '../types/game';
 import { createCardInstance } from '../logic/deckFactory';
+import { roundGameValue } from '../logic/combat';
 import { ELEMENT_CONFIG, KINGDOM_THEMES, TIER_CONFIG, CONDITION_PILL_CONFIG, getCardArtPrimaryId, getCardArtCandidates, advanceCardArtFallback, getThematicCardArt } from '../utils/cardVisuals';
 import { CardModal } from './CardModal';
 import { FormattedCardDescription } from './FormattedCardDescription';
@@ -32,7 +33,7 @@ const LEVEL_2_OVERRIDES: Record<
     name: 'Barão Well (Nível 2)',
     exclusiveName: 'Soberano da Tempestade',
     effectDescription:
-      'Lendária [Tier 5 - Nível 2]. Ganha CURA e ROUBO DE VIDA permanentes! Além disso, a cada início de rodada, 2 inimigos aleatórios na mesa inimiga são atingidos por um raio causando 15 de dano e aplicando ELETRIFICADO por 1 rodada (+20% de dano elétrico recebido).',
+      'Lendária [Tier 5 - Nível 2]. Ganha REGENERAÇÃO e ROUBO DE VIDA permanentes! Além disso, a cada início de rodada, 2 inimigos aleatórios na mesa inimiga são atingidos por um raio causando 15 de dano e aplicando ELETRIFICADO por 1 rodada (+20% de dano elétrico recebido).',
   },
   g_craff: {
     name: 'Craff, o Ferreiro (Nível 2)',
@@ -50,7 +51,7 @@ const LEVEL_2_OVERRIDES: Record<
     name: 'Titano (Nível 2)',
     exclusiveName: 'Carrasco dos Mares & Sangramento',
     effectDescription:
-      'Lendária [Tier 5 - Nível 2]. Possui Ataque-Duplo. Recebe +20 de poder e pode causar Sangramento permanentemente.\nPassiva: Causar dano em unidades afetadas por SANGRAMENTO concede CURA a Titano por 2 rodadas.',
+      'Lendária [Tier 5 - Nível 2]. Possui Ataque-Duplo. Recebe +20 de poder e pode causar Sangramento permanentemente.\nPassiva: Causar dano em unidades afetadas por SANGRAMENTO concede REGENERAÇÃO a Titano por 2 rodadas.',
   },
   n_saniel: {
     name: 'Saniel, o Arcanjo (Nível 2)',
@@ -62,13 +63,13 @@ const LEVEL_2_OVERRIDES: Record<
     name: 'Hélio, o Guerreiro do Sol (Nível 2)',
     exclusiveName: 'Arauto Solar Supremo',
     effectDescription:
-      'Lendária [Tier 5 - Nível 2]. Caso seja a única unidade designada em um ATAQUE, DOBRA seu valor de ATAQUE. Se eliminar uma unidade defensora, cura-se em 10 de Resistência (priorizando Vida e depois Defesa).',
+      'Lendária [Tier 5 - Nível 2]. Caso seja a única unidade designada em um ATAQUE, DOBRA seu valor de ATAQUE. Se eliminar uma unidade defensora, restaura 20 de Vida e cura +1 à Vida do Jogador.',
   },
   g_lunario: {
     name: 'Lunario, Emissário Cósmico Supremo',
     exclusiveName: 'Devorador de Sonhos',
     effectDescription:
-      'Lendária [Tier 5 - Nível 2]. No início de cada nova rodada, consome o efeito SONO de todas as unidades na mesa. Ganha +5/+5 de Sapiência e Poder por cada SONO consumido e causa 7 de dano à Resistência da unidade afetada.',
+      'Lendária [Tier 5 - Nível 2]. No início de cada nova rodada, consome o efeito SONO de todas as unidades na mesa. Ganha +5/+5 de Sapiência e Poder por cada SONO consumido e causa 7 de dano à Vida da unidade afetada.',
   },
   m_bonetrus: {
     name: 'Bonetrus, Soberano do Inverno',
@@ -103,137 +104,135 @@ function getCalculatedCombatStats(card: CardTemplate) {
     const sap = card.sapience ?? card.hp;
     return {
       hp: sap,
-      def: 0,
+      extraHp: 0,
       atk: 0,
       power: card.power,
       effectiveDmg: card.power,
-      effectiveRes: sap,
-      formulaHint: `Dano: ${card.power} (100% Poder) · Resistência: ${sap} Sapiência`,
+      effectiveLife: sap,
+      formulaHint: `Dano: ${card.power} (100% Poder) · Vida: ${sap} Sapiência`,
     };
   }
   if (elem === 'Gelo') {
-    const bonusDef = Math.floor(card.power * 0.5);
-    const totalDef = card.def + bonusDef;
-    const bonusDmg = Math.floor(totalDef * 0.25);
-    const effectiveDmg = card.atk + bonusDmg;
-    const effectiveRes = card.hp + totalDef;
+    const extraHp = roundGameValue(card.power * 0.2);
+    const totalHp = card.hp + extraHp;
+    const hpBonus = roundGameValue(totalHp * 0.15);
+    const pwrBonus = roundGameValue(card.power * 0.25);
+    const effectiveDmg = card.atk + hpBonus + pwrBonus;
     return {
-      hp: card.hp,
-      def: totalDef,
+      hp: totalHp,
+      extraHp,
       atk: card.atk,
       power: card.power,
       effectiveDmg,
-      effectiveRes,
-      formulaHint: `Def c/ Passiva: ${totalDef} (+${bonusDef}) · Dano Real: ${effectiveDmg} (+${bonusDmg})`,
+      effectiveLife: totalHp,
+      formulaHint: `Vida: ${totalHp} (+${extraHp}) · Dano: ${effectiveDmg} (Atq + 15% Vida + 25% Poder)`,
     };
   }
   if (elem === 'Telúrico' || elem === 'Terra') {
-    const bonusTel = Math.floor(card.power * 0.5);
-    const totalHp = card.hp + bonusTel;
-    const totalDef = card.def + bonusTel;
-    const effectiveDmg = card.atk;
-    const effectiveRes = totalHp + totalDef;
+    const extraHp = roundGameValue(card.power * 0.75);
+    const totalHp = card.hp + extraHp;
+    const hpBonus = roundGameValue(totalHp * 0.25);
+    const effectiveDmg = card.atk + hpBonus;
     return {
       hp: totalHp,
-      def: totalDef,
+      extraHp,
       atk: card.atk,
       power: card.power,
       effectiveDmg,
-      effectiveRes,
-      formulaHint: `Vida: ${totalHp} (+${bonusTel}) · Defesa: ${totalDef} (+${bonusTel}) · Resistência: ${effectiveRes}`,
+      effectiveLife: totalHp,
+      formulaHint: `Vida: ${totalHp} (+${extraHp}) · Dano: ${effectiveDmg} (Atq + 25% Vida Máx.)`,
+    };
+  }
+  if (elem === 'Água') {
+    const extraHp = roundGameValue(card.power * 0.5);
+    const totalHp = card.hp + extraHp;
+    const pwrBonus = roundGameValue(card.power * 0.75);
+    const effectiveDmg = card.atk + pwrBonus;
+    return {
+      hp: totalHp,
+      extraHp,
+      atk: card.atk,
+      power: card.power,
+      effectiveDmg,
+      effectiveLife: totalHp,
+      formulaHint: `Vida: ${totalHp} (+${extraHp}) · Dano: ${effectiveDmg} (Atq + 75% Poder)`,
     };
   }
   if (elem === 'Divino') {
-    const bonusDmg = Math.floor(card.power * 0.8);
+    const bonusDmg = roundGameValue(card.power * 0.8);
     const effectiveDmg = card.atk + bonusDmg;
-    const effectiveRes = card.hp + card.def;
     return {
       hp: card.hp,
-      def: card.def,
+      extraHp: 0,
       atk: card.atk,
       power: card.power,
       effectiveDmg,
-      effectiveRes,
-      formulaHint: `Dano Real: ${effectiveDmg} (Atq + ${bonusDmg} [80% Poder]) · Invocação Antecipada`,
+      effectiveLife: card.hp,
+      formulaHint: `Dano: ${effectiveDmg} (Atq + ${bonusDmg} [80% Poder]) · Invocação Antecipada`,
     };
   }
   if (elem === 'Sombrio') {
-    const critDmg = Math.floor(card.power * 0.5);
-    const effectiveDmg = card.atk + critDmg;
-    const effectiveRes = card.hp + card.def;
+    const trueDmg = roundGameValue(card.power * 0.5);
+    const effectiveDmg = card.atk + trueDmg;
     return {
       hp: card.hp,
-      def: card.def,
+      extraHp: 0,
       atk: card.atk,
       power: card.power,
       effectiveDmg,
-      effectiveRes,
-      formulaHint: `Dano Total: ${effectiveDmg} (${card.atk} Atq + ${critDmg} Crítico [50% Poder direto na Vida])`,
+      effectiveLife: card.hp,
+      formulaHint: `Dano Total: ${effectiveDmg} (${card.atk} Atq + ${trueDmg} Verdadeiro [50% Poder direto na Vida])`,
     };
   }
   if (elem === 'Fogo') {
     const effectiveDmg = card.atk + card.power;
-    const effectiveRes = card.hp + card.def;
     return {
       hp: card.hp,
-      def: card.def,
+      extraHp: 0,
       atk: card.atk,
       power: card.power,
       effectiveDmg,
-      effectiveRes,
-      formulaHint: `Dano Real: ${effectiveDmg} (Atq + 100% Poder) · Resistência: ${effectiveRes}`,
-    };
-  }
-  if (elem === 'Água') {
-    const halfPwr = Math.floor(card.power / 2);
-    const effectiveDmg = card.atk + halfPwr;
-    const effectiveRes = card.hp + card.def + halfPwr;
-    return {
-      hp: card.hp,
-      def: card.def,
-      atk: card.atk,
-      power: card.power,
-      effectiveDmg,
-      effectiveRes,
-      formulaHint: `Dano Real: ${effectiveDmg} (+${halfPwr}) · Resistência: ${effectiveRes} (+${halfPwr})`,
+      effectiveLife: card.hp,
+      formulaHint: `Dano: ${effectiveDmg} (Atq + 100% Poder) · Vida: ${card.hp}`,
     };
   }
   if (elem === 'Elétrico') {
-    const halfPwr = Math.floor(card.power / 2);
+    const halfPwr = roundGameValue(card.power / 2);
     const effectiveDmg = card.atk + halfPwr;
-    const effectiveRes = card.hp + card.def;
     return {
       hp: card.hp,
-      def: card.def,
+      extraHp: 0,
       atk: card.atk,
       power: card.power,
       effectiveDmg,
-      effectiveRes,
-      formulaHint: `Dano Real: ${effectiveDmg} (+${halfPwr}) · 1º Ataque Atordoa`,
+      effectiveLife: card.hp,
+      formulaHint: `Dano: ${effectiveDmg} (+${halfPwr}) · 1º Ataque Atordoa`,
     };
   }
   if (elem === 'Mágico') {
     const effectiveDmg = card.power + Math.max(0, card.atk);
-    const effectiveRes = card.hp + card.def;
     return {
       hp: card.hp,
-      def: card.def,
+      extraHp: 0,
       atk: card.atk,
       power: card.power,
       effectiveDmg,
-      effectiveRes,
-      formulaHint: `Dano Arcano: ${effectiveDmg} (100% Poder + Ataque) · Resistência: ${effectiveRes}`,
+      effectiveLife: card.hp,
+      formulaHint: `Dano Arcano: ${effectiveDmg} (100% Poder + Ataque) · Vida: ${card.hp}`,
     };
   }
-  // Neutro
+  // Neutro (+100% Poder em Vida e Ataque)
+  const extraNeutro = roundGameValue(card.power);
+  const totalHp = card.hp + extraNeutro;
+  const totalAtk = card.atk + extraNeutro;
   return {
-    hp: card.hp,
-    def: card.def,
-    atk: card.atk,
+    hp: totalHp,
+    extraHp: extraNeutro,
+    atk: totalAtk,
     power: card.power,
-    effectiveDmg: card.atk,
-    effectiveRes: card.hp + card.def,
-    formulaHint: `Dano Puro: ${card.atk} · Resistência: ${card.hp + card.def}`,
+    effectiveDmg: totalAtk,
+    effectiveLife: totalHp,
+    formulaHint: `Vida: ${totalHp} (+${extraNeutro}) · Ataque: ${totalAtk} (+${extraNeutro})`,
   };
 }
 
@@ -243,6 +242,7 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
   initialElement = 'all',
 }) => {
   const { playerState } = useCloudPlayerState();
+  const [catalogScope, setCatalogScope] = useState<'main' | 'testing_t1'>('main');
   const [selectedKingdom, setSelectedKingdom] = useState<'all' | KingdomType>('all');
   const [selectedElement, setSelectedElement] = useState<'all' | ElementType>(initialElement);
   const [selectedTier, setSelectedTier] = useState<number | 'all'>('all');
@@ -256,6 +256,7 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setFailedArtIds({});
+      setCatalogScope('main');
       setSelectedElement(initialElement);
       setSelectedKingdom('all');
       setSelectedTier('all');
@@ -276,6 +277,10 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
   const filteredCards = useMemo(() => {
     return CARD_TEMPLATES.filter((card) => {
       if (card.id === 'dummy_target' || card.isSecret || isCardDisabled(card)) return false;
+      const isReviewCard = isTestingArenaOnlyCard(card);
+      if (catalogScope === 'main' && isReviewCard) return false;
+      if (catalogScope === 'testing_t1' && !isReviewCard) return false;
+
       if (selectedKingdom !== 'all' && card.kingdom !== selectedKingdom) return false;
       if (selectedElement !== 'all') {
         if (selectedElement === 'Telúrico') {
@@ -305,7 +310,7 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
       }
       return true;
     });
-  }, [selectedKingdom, selectedElement, selectedTier, selectedCategory, searchQuery]);
+  }, [catalogScope, selectedKingdom, selectedElement, selectedTier, selectedCategory, searchQuery]);
 
   const inspectedInstance = useMemo(() => {
     if (!inspectedTemplate) return null;
@@ -318,7 +323,13 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
 
   if (!isOpen) return null;
 
-  const totalCatalogCount = CARD_TEMPLATES.filter((c) => c.id !== 'dummy_target' && !c.isSecret && !isCardDisabled(c)).length;
+  const mainCatalogCount = CARD_TEMPLATES.filter(
+    (c) => c.id !== 'dummy_target' && !c.isSecret && !isCardDisabled(c) && !isTestingArenaOnlyCard(c)
+  ).length;
+  const testingT1Count = CARD_TEMPLATES.filter(
+    (c) => c.id !== 'dummy_target' && !c.isSecret && !isCardDisabled(c) && isTestingArenaOnlyCard(c)
+  ).length;
+  const activeScopeTotalCount = catalogScope === 'testing_t1' ? testingT1Count : mainCatalogCount;
 
   return (
     <>
@@ -341,8 +352,14 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
                   <h2 className="text-lg sm:text-2xl font-serif font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-b from-amber-100 via-amber-300 to-amber-500">
                     GALERIA DE CARTAS
                   </h2>
-                  <span className="text-xs font-mono font-bold text-amber-300 bg-stone-900/90 px-2.5 py-0.5 rounded-md border border-amber-500/30">
-                    {filteredCards.length} / {totalCatalogCount} cartas
+                  <span
+                    className={`text-xs font-mono font-bold px-2.5 py-0.5 rounded-md border ${
+                      catalogScope === 'testing_t1'
+                        ? 'text-fuchsia-200 bg-fuchsia-950/70 border-fuchsia-500/45'
+                        : 'text-amber-300 bg-stone-900/90 border-amber-500/30'
+                    }`}
+                  >
+                    {filteredCards.length} / {activeScopeTotalCount} cartas
                   </span>
                 </div>
                 <p className="text-[11px] text-stone-400 hidden sm:block">
@@ -403,6 +420,51 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
 
           {/* Filters Bar */}
           <div className="px-4 sm:px-6 py-3 border-b border-stone-800/80 bg-[#121018] flex flex-col gap-2.5 text-xs">
+            {/* Dedicated Catalog Separation Switcher: Main Catalog vs New Tier 1 (Testing Arena Review) */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-stone-950 border border-stone-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playTick();
+                    setCatalogScope('main');
+                  }}
+                  className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                    catalogScope === 'main'
+                      ? 'bg-amber-500 text-stone-950 shadow-md'
+                      : 'text-stone-400 hover:text-stone-200'
+                  }`}
+                >
+                  <span>📜 Catálogo Principal</span>
+                  <span className="text-[10px] font-mono opacity-80">({mainCatalogCount})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playTick();
+                    setCatalogScope('testing_t1');
+                    setSelectedTier('all');
+                    setSelectedCategory('all');
+                  }}
+                  className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                    catalogScope === 'testing_t1'
+                      ? 'bg-fuchsia-600 text-white shadow-[0_0_16px_rgba(192,38,211,0.45)]'
+                      : 'text-fuchsia-300/85 hover:text-fuchsia-200 hover:bg-fuchsia-950/40'
+                  }`}
+                  title="Filtro exclusivo das novas cartas Tier 1 em revisão — testáveis apenas na Arena de Testes"
+                >
+                  <span>🧪 Novas Tier 1 (Em Revisão)</span>
+                  <span className="text-[10px] font-mono opacity-90">({testingT1Count})</span>
+                </button>
+              </div>
+
+              {catalogScope === 'testing_t1' && (
+                <div className="text-[11px] text-fuchsia-200/90 bg-fuchsia-950/45 border border-fuchsia-500/35 px-3 py-1 rounded-xl">
+                  🧪 Separadas das cartas principais para pente fino · Testáveis exclusivamente na <strong>Arena de Testes</strong>
+                </div>
+              )}
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               {/* Search Input */}
               <div className="relative flex-1 min-w-[220px] max-w-sm">
@@ -711,10 +773,9 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
                                   <span className="text-amber-300">⚡ {combatStats.power} Poder</span>
                                 </div>
                               ) : (
-                                <div className="flex items-center justify-between text-[10px] font-mono pb-1 border-b border-stone-800/80">
+                                <div className="flex items-center justify-between text-[10px] font-mono tabular-nums pb-1 border-b border-stone-800/80">
                                   <span className="text-emerald-400 font-bold">❤️ {isOSolLvl2 ? '∞' : combatStats.hp}</span>
                                   <span className="text-rose-400 font-bold">⚔️ {isOSolLvl2 ? '∞' : combatStats.atk}</span>
-                                  <span className="text-sky-400 font-bold">🛡️ {isOSolLvl2 ? '∞' : combatStats.def}</span>
                                   <span className="text-amber-300 font-bold">⚡ {isOSolLvl2 ? '∞' : combatStats.power}</span>
                                 </div>
                               )
@@ -866,6 +927,11 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
                               🔹 TOKEN
                             </span>
                           )}
+                          {isTestingArenaOnlyCard(card) && (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-fuchsia-700/95 text-white border border-fuchsia-300/70 shadow-lg">
+                              🧪 ARENA DE TESTES
+                            </span>
+                          )}
                         </div>
 
                         {/* Top-Right Zoom Hint Icon */}
@@ -916,13 +982,16 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
                               </div>
                             </div>
                           ) : (
-                            <div className="grid grid-cols-4 gap-1.5 text-center">
+                            <div className="grid grid-cols-3 gap-1.5 text-center">
                               <div className="bg-emerald-950/40 border border-emerald-500/25 rounded-lg py-1 px-1.5 flex flex-col items-center">
                                 <span className="text-[9px] text-emerald-400 font-bold uppercase leading-none">❤️ Vida</span>
-                                <span className="font-mono font-black text-xs text-emerald-200 mt-0.5">
+                                <span className="font-mono font-black tabular-nums text-xs text-emerald-200 mt-0.5">
                                   {isOSolLvl2 ? '∞' : combatStats.hp}
-                                  {card.element === 'Telúrico' || card.element === 'Terra' ? (
-                                    <span className="text-[9px] text-emerald-400 ml-0.5" title={`Base ${card.hp} + ${Math.floor(card.power * 0.5)} (50% Poder)`}>
+                                  {combatStats.extraHp > 0 ? (
+                                    <span
+                                      className="text-[9px] text-emerald-400 ml-0.5"
+                                      title={`Base ${card.hp} + ${combatStats.extraHp} Vida Extra de classe`}
+                                    >
                                       *
                                     </span>
                                   ) : null}
@@ -930,35 +999,27 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
                               </div>
                               <div className="bg-rose-950/40 border border-rose-500/25 rounded-lg py-1 px-1.5 flex flex-col items-center">
                                 <span className="text-[9px] text-rose-400 font-bold uppercase leading-none">⚔️ Ataque</span>
-                                <span className="font-mono font-black text-xs text-rose-200 mt-0.5">
+                                <span className="font-mono font-black tabular-nums text-xs text-rose-200 mt-0.5">
                                   {isOSolLvl2 ? '∞' : combatStats.atk}
-                                </span>
-                              </div>
-                              <div className="bg-sky-950/40 border border-sky-500/25 rounded-lg py-1 px-1.5 flex flex-col items-center">
-                                <span className="text-[9px] text-sky-400 font-bold uppercase leading-none">🛡️ Defesa</span>
-                                <span className="font-mono font-black text-xs text-sky-200 mt-0.5">
-                                  {isOSolLvl2 ? '∞' : combatStats.def}
-                                  {card.element === 'Gelo' || card.element === 'Telúrico' || card.element === 'Terra' ? (
-                                    <span className="text-[9px] text-cyan-300 ml-0.5" title={`Base ${card.def} + ${Math.floor(card.power * 0.5)} (50% Poder)`}>
-                                      *
-                                    </span>
-                                  ) : null}
                                 </span>
                               </div>
                               <div className="bg-amber-950/40 border border-amber-500/25 rounded-lg py-1 px-1.5 flex flex-col items-center">
                                 <span className="text-[9px] text-amber-400 font-bold uppercase leading-none">⚡ Poder</span>
-                                <span className="font-mono font-black text-xs text-amber-200 mt-0.5">{isOSolLvl2 ? '∞' : combatStats.power}</span>
+                                <span className="font-mono font-black tabular-nums text-xs text-amber-200 mt-0.5">{isOSolLvl2 ? '∞' : combatStats.power}</span>
                               </div>
                             </div>
                           )}
 
                           {/* Effective Combat Summary Line */}
-                          <div className="mt-1.5 pt-1.5 border-t border-stone-800/80 flex items-center justify-between text-[10px] font-mono text-stone-300">
+                          <div className="mt-1.5 pt-1.5 border-t border-stone-800/80 flex items-center justify-between text-[10px] font-mono tabular-nums text-stone-300">
                             <span>
                               💥 Dano Efetivo: <strong className="text-amber-300">{isOSolLvl2 ? '∞' : combatStats.effectiveDmg}</strong>
                             </span>
                             <span>
-                              🛡️ Resistência: <strong className="text-sky-300">{isOSolLvl2 ? '∞ (IMORTAL)' : combatStats.effectiveRes}</strong>
+                              {isCosmic ? '🔮 Sapiência:' : '❤️ Vida Total:'}{' '}
+                              <strong className={isCosmic ? 'text-indigo-300' : 'text-emerald-300'}>
+                                {isOSolLvl2 ? '∞ (IMORTAL)' : combatStats.effectiveLife}
+                              </strong>
                             </span>
                           </div>
                         </div>

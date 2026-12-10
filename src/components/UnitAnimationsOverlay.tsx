@@ -109,7 +109,11 @@ export type UnitVfxType =
   | 'lunario_letargia_conjure'
   | 'lunario_sleep_siphon'
   | 'lunario_silver_skin_ward'
-  | 'titano_abyssal_weaken';
+  | 'titano_abyssal_weaken'
+  | 'dragon_fury_roar'
+  | 'arbitro_ether_drain'
+  | 'oder_arcane_laser'
+  | 'xadrez_checkmate_mark';
 
 export interface UnitVfxEvent {
   id: string;
@@ -127,10 +131,13 @@ export interface UnitVfxEvent {
   metadata?: {
     stance?: 'attack' | 'defense';
     undefended?: boolean;
+    dragonElement?: string;
+    dragonName?: string;
+    drainedFractals?: number;
+    courtPieceIds?: string[];
     sanielStats?: {
       hp: number;
       atk: number;
-      def: number;
       power: number;
       victimName: string;
       conditions: string[];
@@ -245,6 +252,10 @@ export const UNIT_VFX_DURATIONS: Record<UnitVfxType, number> = {
   lunario_sleep_siphon: 1650,
   lunario_silver_skin_ward: 1380,
   titano_abyssal_weaken: 1850,
+  dragon_fury_roar: 1650,
+  arbitro_ether_drain: 1350,
+  oder_arcane_laser: 1480,
+  xadrez_checkmate_mark: 1750,
 };
 
 export function getUnitVfxDuration(vfx: UnitVfxEvent): number {
@@ -500,7 +511,7 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
     const safetyTimer = window.setTimeout(finish, isOff ? 40 : isStatic ? 650 : durationMs + 250);
 
     try {
-      sound.playUnitVfx(vfx.type, vfx.powerValue);
+      sound.playUnitVfx(vfx.type, vfx.powerValue, vfx.metadata?.dragonElement);
     } catch {
       // Ignore audio block before user gesture
     }
@@ -606,7 +617,8 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
           vfx.type === 'craff_runic_presence' ||
           vfx.type === 'helio_first_attack_rally' ||
           vfx.type === 'lunario_lvl2_consume' ||
-          vfx.type === 'lunario_sleep_siphon'
+          vfx.type === 'lunario_sleep_siphon' ||
+          vfx.type === 'oder_arcane_laser'
         ) {
           const isAlliedBand =
             vfx.type === 'zael_bencao_ressurreicao' ||
@@ -1765,7 +1777,7 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
             drawBadge(
               cx,
               cy - cardH * 0.72 - 26,
-              vfx.label || '🔥🦅 O MESOFÊNIX RENASCEU! +50% ATRIBUTOS · CURA',
+              vfx.label || '🔥🦅 O MESOFÊNIX RENASCEU! +50% ATRIBUTOS · REGENERAÇÃO',
               '#f97316',
               '#fef3c7',
               masterAlpha
@@ -2190,7 +2202,7 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
           drawBadge(
             cx,
             cy - cardH * 0.72 - 30,
-            vfx.label || '🔥🦅 O MESOFÊNIX RENASCEU! +50% ATRIBUTOS · CURA & BRAVURA',
+            vfx.label || '🔥🦅 O MESOFÊNIX RENASCEU! +50% ATRIBUTOS · REGENERAÇÃO & BRAVURA',
             '#f97316',
             '#fef3c7',
             masterAlpha
@@ -2410,12 +2422,11 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
             ctx.restore();
           }
 
-          // Phase 2 (0.14..0.78): 4 Braided Attribute Essence Streams (HP Emerald, ATK Crimson, DEF Sapphire, PWR Gold) arcing into Saniel
+          // Phase 2 (0.14..0.78): 3 Braided Attribute Essence Streams (HP Emerald, ATK Crimson, PWR Gold) arcing into Saniel
           const streams = [
-            { color: '#34d399', glow: '#10b981', curve: -95, delay: 0.10, tag: stats ? `+${stats.hp} VIDA` : 'VIDA' },
-            { color: '#fb7185', glow: '#e11d48', curve: -36, delay: 0.16, tag: stats ? `+${stats.atk} ATK` : 'ATAQUE' },
-            { color: '#38bdf8', glow: '#0284c7', curve: 36, delay: 0.22, tag: stats ? `+${stats.def} DEF` : 'DEFESA' },
-            { color: '#fde047', glow: '#f59e0b', curve: 95, delay: 0.28, tag: stats ? `+${stats.power} PWR` : 'PODER' },
+            { color: '#34d399', glow: '#10b981', curve: -85, delay: 0.10, tag: stats ? `+${stats.hp} VIDA` : 'VIDA' },
+            { color: '#fb7185', glow: '#e11d48', curve: 0, delay: 0.18, tag: stats ? `+${stats.atk} ATK` : 'ATAQUE' },
+            { color: '#fde047', glow: '#f59e0b', curve: 85, delay: 0.26, tag: stats ? `+${stats.power} PWR` : 'PODER' },
           ];
 
           const dx = sanielPt.x - victimPt.x;
@@ -2540,10 +2551,9 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
             // Floating absorbed stat badges around Saniel
             if (stats) {
               const statPills = [
-                { txt: `+${stats.hp} HP`, c: '#34d399', dx: -82, dy: -26 },
-                { txt: `+${stats.atk} ATK`, c: '#fb7185', dx: 82, dy: -26 },
-                { txt: `+${stats.def} DEF`, c: '#38bdf8', dx: -82, dy: 24 },
-                { txt: `+${stats.power} PWR`, c: '#fde047', dx: 82, dy: 24 },
+                { txt: `+${stats.hp} HP`, c: '#34d399', dx: -82, dy: -22 },
+                { txt: `+${stats.atk} ATK`, c: '#fb7185', dx: 82, dy: -22 },
+                { txt: `+${stats.power} PWR`, c: '#fde047', dx: 0, dy: 28 },
               ];
               ctx.font = '900 13px "Cinzel", system-ui, sans-serif';
               ctx.textAlign = 'center';
@@ -2921,7 +2931,7 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
           drawBadge(
             tx,
             ty - 94,
-            vfx.label || '💧💚 BANHO MÁGICO DE CRISTALYS · CURA (2R)!',
+            vfx.label || '💧💚 BANHO MÁGICO DE CRISTALYS · REGENERAÇÃO (2R)!',
             '#34d399',
             '#e0f2fe',
             masterAlpha
@@ -3329,7 +3339,7 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
           drawBadge(
             primaryTarget.x,
             primaryTarget.y - 90,
-            vfx.label || (isJuci ? '❄️🐉 BAFORADA GLACIAL DE JUCI (-9 + CONGELAR)' : '❄️🌫️ NÉVOA CONGELANTE DE BONETRUS'),
+            vfx.label || (isJuci ? '❄️🐉 BAFORADA GLACIAL DE JUCI (75% DANO + CONGELAR)' : '❄️🌫️ NÉVOA CONGELANTE DE BONETRUS'),
             '#22d3ee',
             '#ecfeff',
             masterAlpha
@@ -5546,7 +5556,7 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
             outerColor: '#34d399',
             glowColor: '#f59e0b',
             elementKind: 'divine',
-            badgeText: '✨ ORBE DIVINA DE NULIO · +4 PODER & CURA (2R)',
+            badgeText: '✨ ORBE DIVINA DE NULIO · +4 PODER & REGENERAÇÃO (2R)',
             badgeBorder: '#fbbf24',
             badgeTextCol: '#fef9c3',
           });
@@ -8101,7 +8111,7 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
           break;
         }
 
-        // 68. A LÂMINA DO INVERNO (T4 GELO - NOVO): Crio-gênese Completa em Todos os Inimigos (-3 Vida + Congelar 2r)
+        // 68. A LÂMINA DO INVERNO (T4 GELO): Crio-gênese Completa em Todos os Inimigos (-6 Vida + Congelar 2r)
         case 'lamina_criogenese': {
           const waveP = Math.max(0, Math.min(1, (p - 0.14) / 0.66));
           const waveEase = 1 - Math.pow(1 - waveP, 2.5);
@@ -8109,7 +8119,7 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
           ctx.globalAlpha = masterAlpha;
 
           // Vinheta glacial ártica
-          const vigA = Math.sin(p * Math.PI) * 0.38;
+          const vigA = Math.sin(p * Math.PI) * 0.36;
           const vg = ctx.createRadialGradient(src.x, src.y, 20, src.x, src.y, Math.max(vw, vh) * 0.72);
           vg.addColorStop(0, `rgba(224, 242, 254, ${vigA})`);
           vg.addColorStop(0.5, `rgba(14, 165, 233, ${vigA * 0.55})`);
@@ -8118,67 +8128,89 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
           ctx.fillRect(0, 0, vw, vh);
 
           // Mandala de gelo rúnica na Lâmina do Inverno
-          drawDivineMandala(src.x, src.y, 72 + Math.sin(p * Math.PI) * 20, sec * 3.8, '#bae6fd', '#06b6d4', masterAlpha);
+          drawDivineMandala(src.x, src.y, 74 + Math.sin(p * Math.PI) * 20, sec * 3.8, '#e0f2fe', '#06b6d4', masterAlpha);
 
-          // Onda de choque criogênica expandindo da lâmina
+          // Onda de choque criogênica dupla + anel hexagonal expandindo da lâmina
           if (waveP > 0) {
             for (let r = 0; r < 2; r++) {
-              const rp = Math.max(0, Math.min(1, waveP - r * 0.12));
-              ctx.strokeStyle = r === 0 ? '#e0f2fe' : '#22d3ee';
-              ctx.lineWidth = Math.max(1.8, (7 - r * 2) * (1 - rp * 0.6));
+              const rp = Math.max(0, Math.min(1, waveP - r * 0.11));
+              const rad = 24 + rp * Math.hypot(vw, vh) * 0.56;
+              ctx.strokeStyle = r === 0 ? '#f0f9ff' : '#22d3ee';
+              ctx.lineWidth = Math.max(1.8, (6.5 - r * 2) * (1 - rp * 0.6));
               ctx.shadowColor = '#06b6d4';
-              ctx.shadowBlur = 24;
+              ctx.shadowBlur = 22;
               ctx.beginPath();
-              ctx.arc(src.x, src.y, 24 + rp * Math.hypot(vw, vh) * 0.56, 0, Math.PI * 2);
+              ctx.arc(src.x, src.y, rad, 0, Math.PI * 2);
               ctx.stroke();
             }
           }
 
-          // Estalagmites de gelo + prisões cristalinas congelando cada inimigo
+          // Prismas de gelo multifacetados + fraturas congelando cada inimigo
           targets.forEach((tg, idx) => {
-            const imp = Math.max(0, Math.min(1, (p - 0.24 - idx * 0.04) / 0.62));
+            const imp = Math.max(0, Math.min(1, (p - 0.22 - idx * 0.04) / 0.62));
             if (imp <= 0) return;
 
-            const cg = ctx.createRadialGradient(tg.x, tg.y, 4, tg.x, tg.y, 68);
-            cg.addColorStop(0, 'rgba(240, 249, 255, 0.92)');
-            cg.addColorStop(0.45, 'rgba(56, 189, 248, 0.58)');
+            const cg = ctx.createRadialGradient(tg.x, tg.y, 4, tg.x, tg.y, 72);
+            cg.addColorStop(0, 'rgba(240, 249, 255, 0.94)');
+            cg.addColorStop(0.45, 'rgba(56, 189, 248, 0.6)');
             cg.addColorStop(1, 'transparent');
             ctx.fillStyle = cg;
             ctx.beginPath();
-            ctx.arc(tg.x, tg.y, 68, 0, Math.PI * 2);
+            ctx.arc(tg.x, tg.y, 72, 0, Math.PI * 2);
             ctx.fill();
 
-            // Espinhos de gelo emergindo em volta do inimigo
-            ctx.strokeStyle = '#e0f2fe';
-            ctx.fillStyle = 'rgba(125, 211, 252, 0.55)';
-            ctx.lineWidth = 2.4;
+            // Prismas glaciais facetados emergindo em volta do inimigo
             ctx.shadowColor = '#22d3ee';
-            ctx.shadowBlur = 18;
+            ctx.shadowBlur = 16;
             for (let sp = 0; sp < 6; sp++) {
               const sa = (sp / 6) * Math.PI * 2 + 0.25;
-              const len = 30 + imp * 28;
+              const len = 30 + imp * 32;
+              const tipX = tg.x + Math.cos(sa) * len;
+              const tipY = tg.y + Math.sin(sa) * len;
+              const baseX = tg.x + Math.cos(sa) * 14;
+              const baseY = tg.y + Math.sin(sa) * 14;
+              const leftX = tg.x + Math.cos(sa - 0.17) * 18;
+              const leftY = tg.y + Math.sin(sa - 0.17) * 18;
+              const rightX = tg.x + Math.cos(sa + 0.17) * 18;
+              const rightY = tg.y + Math.sin(sa + 0.17) * 18;
+
+              ctx.fillStyle = 'rgba(224, 242, 254, 0.85)';
               ctx.beginPath();
-              ctx.moveTo(tg.x + Math.cos(sa - 0.16) * 14, tg.y + Math.sin(sa - 0.16) * 14);
-              ctx.lineTo(tg.x + Math.cos(sa) * len, tg.y + Math.sin(sa) * len);
-              ctx.lineTo(tg.x + Math.cos(sa + 0.16) * 14, tg.y + Math.sin(sa + 0.16) * 14);
+              ctx.moveTo(baseX, baseY);
+              ctx.lineTo(leftX, leftY);
+              ctx.lineTo(tipX, tipY);
               ctx.closePath();
               ctx.fill();
+
+              ctx.fillStyle = 'rgba(14, 165, 233, 0.72)';
+              ctx.beginPath();
+              ctx.moveTo(baseX, baseY);
+              ctx.lineTo(tipX, tipY);
+              ctx.lineTo(rightX, rightY);
+              ctx.closePath();
+              ctx.fill();
+
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 1.4;
+              ctx.beginPath();
+              ctx.moveTo(baseX, baseY);
+              ctx.lineTo(tipX, tipY);
               ctx.stroke();
             }
           });
 
           // Nevasca de cristais atravessando a tela
-          for (let fl = 0; fl < 22; fl++) {
+          for (let fl = 0; fl < 24; fl++) {
             const fx = (src.x + Math.cos(fl * 2.4 + sec * 1.4) * (40 + waveEase * 340) + vw) % vw;
             const fy = (src.y + Math.sin(fl * 1.9 + sec * 1.1) * (30 + waveEase * 240) + vh) % vh;
             ctx.fillStyle = fl % 2 === 0 ? '#ffffff' : '#67e8f9';
             ctx.beginPath();
-            ctx.arc(fx, fy, 2.8 + (fl % 3), 0, Math.PI * 2);
+            ctx.arc(fx, fy, 2.6 + (fl % 3), 0, Math.PI * 2);
             ctx.fill();
           }
 
           ctx.restore();
-          drawBadge(src.x, src.y - 102, vfx.label || '❄️🗡️ CRIO-GÊNESE DA LÂMINA DO INVERNO (-3 VIDA + CONGELAR 2R)!', '#38bdf8', '#e0f2fe', masterAlpha);
+          drawBadge(src.x, src.y - 102, vfx.label || '❄️🗡️ CRIO-GÊNESE DA LÂMINA DO INVERNO (-6 VIDA + CONGELAR 2R)!', '#38bdf8', '#e0f2fe', masterAlpha);
           break;
         }
 
@@ -8496,7 +8528,7 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
           break;
         }
 
-        // 74. SACERDOTE DANIEL (T4 DIVINO - NOVO): Selo Sagrado de Bloqueio de Invocação (-1 Invocação Inimiga / +3 Mão)
+        // 74. PONTÍFICE DANIEL (T4 MÁGICO): Selo Sagrado de Bloqueio de Invocação (-1 Invocação Inimiga / +3 Mão)
         case 'daniel_summon_block': {
           const enemySideY = vfx.ownerSide === 'opponent' ? vh * 0.66 : vh * 0.34;
           const sealX = vw * 0.5;
@@ -8507,7 +8539,7 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
           ctx.save();
           ctx.globalAlpha = masterAlpha;
 
-          // Halo sagrado em Sacerdote Daniel
+          // Halo sagrado em Pontífice Daniel
           drawDivineMandala(src.x, src.y, 68, sec * 3, '#fde047', '#38bdf8', masterAlpha * 0.9);
 
           // Feixe dourado-celeste projetado até o campo de invocação inimigo
@@ -8559,7 +8591,7 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
           drawBadge(
             sealX,
             sealY - 82,
-            vfx.label || '✝️🚫 DECRETO DO SACERDOTE DANIEL · -1 INVOCAÇÃO INIMIGA · +3 MÃO!',
+            vfx.label || '✝️🚫 DECRETO DO PONTÍFICE DANIEL · -1 INVOCAÇÃO INIMIGA · +3 MÃO!',
             '#fde047',
             '#fef9c3',
             masterAlpha
@@ -9581,6 +9613,753 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
             vfx.label || '🌊🔻 PRESSÃO ABISSAL DE TITANO · ENFRAQUECIDO (-40% DANO · 2R)!',
             '#fb7185',
             '#e0f2fe',
+            masterAlpha
+          );
+          break;
+        }
+
+        // 89. PASSIVA DRAGÃO — FÚRIA DO DRAGÃO: Rugido elemental adaptativo + +5 Poder + BERSERKER
+        case 'dragon_fury_roar': {
+          const cx = src.x;
+          const cy = src.y;
+          const rawEl = (vfx.metadata?.dragonElement || 'Fogo').toLowerCase();
+
+          // Elemental palette selector (Fogo, Gelo, Sombrio, Água, Cósmico, Neutro)
+          const palette = rawEl.includes('gelo')
+            ? { primary: '#22d3ee', secondary: '#0284c7', core: '#e0f2fe', glow: '#06b6d4', eye: '#ffffff', bg: 'rgba(8, 47, 73, 0.45)' }
+            : rawEl.includes('sombrio')
+            ? { primary: '#c084fc', secondary: '#10b981', core: '#f5d0fe', glow: '#9333ea', eye: '#34d399', bg: 'rgba(46, 16, 101, 0.48)' }
+            : rawEl.includes('cósmico') || rawEl.includes('cosmico')
+            ? { primary: '#a78bfa', secondary: '#38bdf8', core: '#ede9fe', glow: '#6366f1', eye: '#e0f2fe', bg: 'rgba(30, 27, 75, 0.48)' }
+            : rawEl.includes('água') || rawEl.includes('agua')
+            ? { primary: '#38bdf8', secondary: '#2563eb', core: '#bae6fd', glow: '#0ea5e9', eye: '#fef08a', bg: 'rgba(12, 74, 110, 0.45)' }
+            : { primary: '#f97316', secondary: '#dc2626', core: '#fef08a', glow: '#ea580c', eye: '#fef08a', bg: 'rgba(69, 10, 10, 0.46)' };
+
+          // 1. Focused elemental battlefield flash vignette
+          const vig = Math.sin(p * Math.PI) * 0.55;
+          const vigGrad = ctx.createRadialGradient(cx, cy, 24, cx, cy, Math.max(vw, vh) * 0.58);
+          vigGrad.addColorStop(0, 'transparent');
+          vigGrad.addColorStop(0.45, palette.bg);
+          vigGrad.addColorStop(1, `rgba(4, 5, 12, ${vig * 0.72})`);
+          ctx.save();
+          ctx.globalAlpha = masterAlpha * vig;
+          ctx.fillStyle = vigGrad;
+          ctx.fillRect(0, 0, vw, vh);
+          ctx.restore();
+
+          ctx.save();
+          ctx.globalAlpha = masterAlpha;
+
+          // 2. Molten Berserker + Elemental radiant core aura around the Dragon card
+          const surge = Math.sin(Math.min(1, p / 0.85) * Math.PI);
+          const auraR = 74 + surge * 58;
+          const auraGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, auraR);
+          auraGrad.addColorStop(0, palette.core);
+          auraGrad.addColorStop(0.32, palette.primary);
+          auraGrad.addColorStop(0.68, palette.secondary);
+          auraGrad.addColorStop(1, 'transparent');
+          ctx.fillStyle = auraGrad;
+          ctx.globalAlpha = masterAlpha * (0.65 * surge + 0.15);
+          ctx.beginPath();
+          ctx.arc(cx, cy, auraR, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 3. Three staggered elemental roar shockwave rings
+          for (let rIdx = 0; rIdx < 3; rIdx++) {
+            const rp = Math.max(0, Math.min(1, (p - rIdx * 0.11) / 0.68));
+            if (rp <= 0) continue;
+            const ringEase = 1 - Math.pow(1 - rp, 2.5);
+            ctx.save();
+            ctx.globalAlpha = masterAlpha * (1 - rp) * 0.9;
+            ctx.strokeStyle = rIdx === 0 ? palette.core : rIdx === 1 ? palette.primary : '#f97316';
+            ctx.lineWidth = Math.max(1.8, (7 - rIdx * 1.6) * (1 - rp * 0.65));
+            ctx.shadowColor = palette.glow;
+            ctx.shadowBlur = 24;
+            ctx.beginPath();
+            ctx.arc(cx, cy, 26 + ringEase * (140 + rIdx * 36), 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // 4. Fierce stylized roaring Dragon Head crest emerging above the unit
+          const crestScale = 0.65 + Math.sin(Math.min(1, p / 0.72) * Math.PI) * 0.52;
+          const crestAlpha = p < 0.14 ? p / 0.14 : p > 0.78 ? Math.max(0, (1 - p) / 0.22) : 1;
+          ctx.save();
+          ctx.translate(cx, cy - 18 - p * 18);
+          ctx.scale(crestScale, crestScale);
+          ctx.globalAlpha = masterAlpha * crestAlpha * 0.95;
+          ctx.shadowColor = palette.glow;
+          ctx.shadowBlur = 28;
+
+          // Swept twin dragon horns & cranial ridge
+          ctx.fillStyle = 'rgba(10, 8, 16, 0.82)';
+          ctx.strokeStyle = palette.primary;
+          ctx.lineWidth = 3.2;
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          ctx.moveTo(0, -34);
+          ctx.lineTo(-16, -24);
+          ctx.lineTo(-46, -50); // Left outer horn tip
+          ctx.lineTo(-28, -14);
+          ctx.lineTo(-42, 4);   // Left cheek fin
+          ctx.lineTo(-20, 14);
+          ctx.lineTo(-12, 34);  // Left fang jaw
+          ctx.lineTo(0, 22);
+          ctx.lineTo(12, 34);   // Right fang jaw
+          ctx.lineTo(20, 14);
+          ctx.lineTo(42, 4);    // Right cheek fin
+          ctx.lineTo(28, -14);
+          ctx.lineTo(46, -50);  // Right outer horn tip
+          ctx.lineTo(16, -24);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Glowing draconic roaring mouth energy
+          const roarBreath = 10 + Math.sin(p * Math.PI * 3) * 5;
+          const mouthGrad = ctx.createRadialGradient(0, 10, 2, 0, 10, 26 + roarBreath);
+          mouthGrad.addColorStop(0, '#ffffff');
+          mouthGrad.addColorStop(0.45, palette.core);
+          mouthGrad.addColorStop(0.85, palette.primary);
+          mouthGrad.addColorStop(1, 'transparent');
+          ctx.fillStyle = mouthGrad;
+          ctx.beginPath();
+          ctx.arc(0, 10, 24 + roarBreath, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Piercing glowing dragon eyes
+          ctx.fillStyle = palette.eye;
+          ctx.shadowColor = '#ffffff';
+          ctx.shadowBlur = 16;
+          ctx.beginPath();
+          ctx.moveTo(-20, -10);
+          ctx.lineTo(-7, -4);
+          ctx.lineTo(-15, -1);
+          ctx.closePath();
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(20, -10);
+          ctx.lineTo(7, -4);
+          ctx.lineTo(15, -1);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+
+          // 5. Crossed Berserker draconic claw-slash arcs
+          if (p >= 0.14 && p <= 0.82) {
+            const slashP = (p - 0.14) / 0.68;
+            const slashAlpha = Math.sin(slashP * Math.PI);
+            ctx.save();
+            ctx.globalAlpha = masterAlpha * slashAlpha * 0.92;
+            ctx.lineCap = 'round';
+            ctx.shadowColor = '#f97316';
+            ctx.shadowBlur = 18;
+            for (let claw = -1; claw <= 1; claw++) {
+              const offset = claw * 13;
+              ctx.strokeStyle = claw === 0 ? palette.core : palette.primary;
+              ctx.lineWidth = claw === 0 ? 4.2 : 2.8;
+              ctx.beginPath();
+              ctx.moveTo(cx - 58 + offset, cy - 48 - offset * 0.4);
+              ctx.quadraticCurveTo(cx + offset * 0.5, cy - 8, cx + 58 + offset, cy + 44 - offset * 0.4);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
+          // 6. Outward-erupting elemental embers / shards
+          for (let e = 0; e < 24; e++) {
+            const angle = (e / 24) * Math.PI * 2 + sec * 1.1;
+            const speed = 55 + (e % 5) * 28;
+            const dist = 22 + p * speed * 1.6;
+            const ex = cx + Math.cos(angle) * dist;
+            const ey = cy + Math.sin(angle) * dist - p * 26;
+            const sz = Math.max(1.5, (5.2 - (e % 3)) * (1 - p * 0.65));
+            ctx.save();
+            ctx.globalAlpha = masterAlpha * Math.max(0, 1 - p * 0.95);
+            ctx.fillStyle = e % 3 === 0 ? palette.core : e % 3 === 1 ? palette.primary : '#fb923c';
+            ctx.shadowColor = palette.glow;
+            ctx.shadowBlur = 12;
+            ctx.beginPath();
+            ctx.moveTo(ex, ey - sz * 1.4);
+            ctx.lineTo(ex + sz, ey);
+            ctx.lineTo(ex, ey + sz * 1.4);
+            ctx.lineTo(ex - sz, ey);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
+
+          ctx.restore();
+          drawBadge(
+            cx,
+            cy - 106,
+            vfx.label || '🐉💢 FÚRIA DO DRAGÃO · +5 PODER · BERSERKER!',
+            palette.primary,
+            '#fffbeb',
+            masterAlpha
+          );
+          break;
+        }
+
+        // 90. ÁRBITRO DO CÓSMOS — DRENAR ÉTER: Sifão cósmico de 2 Fractais de Mana do inimigo
+        case 'arbitro_ether_drain': {
+          const fromPt = primaryTarget;
+          const toPt = src;
+          const dx = toPt.x - fromPt.x;
+          const dy = toPt.y - fromPt.y;
+          const dist = Math.max(1, Math.hypot(dx, dy));
+          const nx = -dy / dist;
+          const ny = dx / dist;
+
+          ctx.save();
+          ctx.globalAlpha = masterAlpha;
+
+          // Cosmic extraction vortex at enemy side
+          const extFade = p < 0.65 ? Math.sin(Math.min(1, p / 0.65) * Math.PI) : 0;
+          if (extFade > 0.01) {
+            drawDivineMandala(fromPt.x, fromPt.y, 44 + p * 28, -sec * 4.5, '#38bdf8', '#a855f7', masterAlpha * extFade);
+          }
+
+          // Twin Mana Fractal Siphon Streams curving into caster
+          [-46, 46].forEach((curve, idx) => {
+            const lp = Math.max(0, Math.min(1, (p - idx * 0.1) / 0.7));
+            if (lp <= 0) return;
+            const cpx = (fromPt.x + toPt.x) * 0.5 + nx * curve;
+            const cpy = (fromPt.y + toPt.y) * 0.5 + ny * curve;
+
+            ctx.strokeStyle = idx === 0 ? '#38bdf8' : '#c084fc';
+            ctx.lineWidth = 4;
+            ctx.shadowColor = '#818cf8';
+            ctx.shadowBlur = 20;
+            ctx.beginPath();
+            for (let s = 0; s <= 22; s++) {
+              const u = (s / 22) * lp;
+              const mu = 1 - u;
+              const px = mu * mu * fromPt.x + 2 * mu * u * cpx + u * u * toPt.x;
+              const py = mu * mu * fromPt.y + 2 * mu * u * cpy + u * u * toPt.y;
+              if (s === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.stroke();
+
+            // Luminous triangular Mana Fractal crystal gliding along the stream
+            const mu = 1 - lp;
+            const fx = mu * mu * fromPt.x + 2 * mu * lp * cpx + lp * lp * toPt.x;
+            const fy = mu * mu * fromPt.y + 2 * mu * lp * cpy + lp * lp * toPt.y;
+            ctx.fillStyle = '#e0f2fe';
+            ctx.strokeStyle = idx === 0 ? '#38bdf8' : '#c084fc';
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.moveTo(fx, fy - 12);
+            ctx.lineTo(fx + 11, fy + 9);
+            ctx.lineTo(fx - 11, fy + 9);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          });
+
+          // Astral absorption burst on caster
+          if (p >= 0.45) {
+            const bp = (p - 0.45) / 0.55;
+            drawDivineMandala(toPt.x, toPt.y, 48 + bp * 42, sec * 3.8, '#67e8f9', '#a78bfa', masterAlpha * (1 - bp * 0.45));
+          }
+
+          ctx.restore();
+          drawBadge(
+            (fromPt.x + toPt.x) * 0.5,
+            Math.min(fromPt.y, toPt.y) - 62,
+            vfx.label || '🧬✨ DRENAR ÉTER · +2 FRACTAIS DE MANA!',
+            '#67e8f9',
+            '#f5f3ff',
+            masterAlpha
+          );
+          break;
+        }
+
+        // 91. TORRE DE ÓDER — RAIO LASER ARCANO CORTANTE (corta unidade por unidade em violeta/magenta mágico)
+        case 'oder_arcane_laser': {
+          const orderedTargets = [...targets].sort((a, b) => a.x - b.x);
+          const count = Math.max(1, orderedTargets.length);
+          const chargeEnd = 0.18;
+          const sweepEnd = 0.84;
+
+          ctx.save();
+          ctx.globalAlpha = masterAlpha;
+
+          // 1. Lente rúnica mágica giratória + núcleo incandescente sobre a Torre de Óder
+          const lensScale =
+            p < chargeEnd
+              ? 0.45 + (p / chargeEnd) * 0.72
+              : p < sweepEnd
+              ? 1.15 + Math.sin(sec * 24) * 0.08
+              : Math.max(0.25, 1.15 * (1 - (p - sweepEnd) / (1 - sweepEnd)));
+          drawDivineMandala(
+            src.x,
+            src.y,
+            54 * lensScale,
+            sec * 6.4,
+            '#a855f7',
+            '#e879f9',
+            masterAlpha * (p < sweepEnd ? 0.95 : Math.max(0, 1 - (p - sweepEnd) / (1 - sweepEnd)))
+          );
+
+          // Filamentos de carga convergindo na Torre de Óder durante a preparação (0..18%)
+          if (p < chargeEnd + 0.06) {
+            const cp = Math.min(1, p / chargeEnd);
+            const cFade = p < chargeEnd ? 1 : Math.max(0, 1 - (p - chargeEnd) / 0.06);
+            for (let k = 0; k < 10; k++) {
+              const a = (k / 10) * Math.PI * 2 + sec * 5.2;
+              const distR = 92 * (1 - cp * 0.82);
+              const px = src.x + Math.cos(a) * distR;
+              const py = src.y + Math.sin(a) * distR;
+              ctx.save();
+              ctx.globalAlpha = masterAlpha * cFade * 0.85;
+              ctx.strokeStyle = k % 2 === 0 ? '#e879f9' : '#c084fc';
+              ctx.lineWidth = 2.4;
+              ctx.shadowColor = '#a855f7';
+              ctx.shadowBlur = 14;
+              ctx.beginPath();
+              ctx.moveTo(px, py);
+              ctx.lineTo(src.x + Math.cos(a) * Math.max(8, distR - 22), src.y + Math.sin(a) * Math.max(8, distR - 22));
+              ctx.stroke();
+              ctx.restore();
+            }
+          }
+
+          // Núcleo prismático da Torre
+          const coreR = (p < sweepEnd ? 20 + Math.sin(sec * 28) * 3.5 : 18 * Math.max(0, 1 - (p - sweepEnd) / (1 - sweepEnd)));
+          if (coreR > 1) {
+            const coreGrad = ctx.createRadialGradient(src.x, src.y, 2, src.x, src.y, coreR * 2.4);
+            coreGrad.addColorStop(0, 'rgba(250, 245, 255, 0.98)');
+            coreGrad.addColorStop(0.35, 'rgba(232, 121, 249, 0.82)');
+            coreGrad.addColorStop(0.7, 'rgba(109, 40, 217, 0.45)');
+            coreGrad.addColorStop(1, 'transparent');
+            ctx.fillStyle = coreGrad;
+            ctx.beginPath();
+            ctx.arc(src.x, src.y, coreR * 2.4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // 2. Feixe Laser Mágico contínuo varrendo e fatiando cada unidade inimiga uma a uma (18%..84%)
+          const hitTimes: number[] = orderedTargets.map((_, idx) => {
+            if (count === 1) return chargeEnd + (sweepEnd - chargeEnd) * 0.35;
+            return chargeEnd + (idx / Math.max(1, count - 1)) * (sweepEnd - chargeEnd - 0.1) + 0.05;
+          });
+
+          if (p >= chargeEnd && p <= sweepEnd + 0.1) {
+            const beamProgress = Math.max(0, Math.min(1, (p - chargeEnd) / (sweepEnd - chargeEnd)));
+            const beamFade = p <= sweepEnd ? 1 : Math.max(0, 1 - (p - sweepEnd) / 0.1);
+
+            let tipX = orderedTargets[0].x;
+            let tipY = orderedTargets[0].y;
+
+            if (count === 1) {
+              // Fatiamento diagonal limpo através da única unidade inimiga
+              const tg = orderedTargets[0];
+              const sliceOffset = (beamProgress - 0.5) * 116;
+              tipX = tg.x + sliceOffset;
+              tipY = tg.y + sliceOffset * 0.48;
+            } else {
+              // Varre suavemente de unidade em unidade da esquerda para a direita
+              const scaled = beamProgress * (count - 1);
+              const segIdx = Math.min(count - 2, Math.floor(scaled));
+              const localT = scaled - segIdx;
+              // Curva de velocidade que demora um instante cortando cada carta e salta velozmente para a próxima
+              const easedT = localT < 0.5
+                ? 2 * localT * localT
+                : 1 - Math.pow(-2 * localT + 2, 2) / 2;
+              const a = orderedTargets[segIdx];
+              const b = orderedTargets[segIdx + 1];
+              tipX = a.x + (b.x - a.x) * easedT;
+              tipY = a.y + (b.y - a.y) * easedT + Math.sin(easedT * Math.PI) * -10;
+            }
+
+            // Rastro luminoso de corte conectando as unidades já atravessadas
+            const cutTrailPoints: Point[] = [];
+            orderedTargets.forEach((tg, idx) => {
+              if (p >= hitTimes[idx]) cutTrailPoints.push(tg);
+            });
+            if (cutTrailPoints.length >= 2) {
+              ctx.save();
+              ctx.globalAlpha = masterAlpha * beamFade * 0.58;
+              ctx.strokeStyle = '#e879f9';
+              ctx.lineWidth = 4.5;
+              ctx.shadowColor = '#a855f7';
+              ctx.shadowBlur = 18;
+              ctx.beginPath();
+              cutTrailPoints.forEach((pt, idx) => {
+                if (idx === 0) ctx.moveTo(pt.x, pt.y);
+                else ctx.lineTo(pt.x, pt.y);
+              });
+              ctx.lineTo(tipX, tipY);
+              ctx.stroke();
+              ctx.restore();
+            }
+
+            // Camadas do Feixe Laser Arcano (violeta real -> ametista -> magenta -> núcleo lilás-branco)
+            const drawLaserLayer = (color: string, width: number, blur: number, alphaMult: number) => {
+              ctx.save();
+              ctx.globalAlpha = masterAlpha * beamFade * alphaMult;
+              ctx.strokeStyle = color;
+              ctx.lineWidth = width;
+              ctx.lineCap = 'round';
+              ctx.shadowColor = color;
+              ctx.shadowBlur = blur;
+              ctx.beginPath();
+              ctx.moveTo(src.x, src.y);
+              ctx.lineTo(tipX, tipY);
+              ctx.stroke();
+              ctx.restore();
+            };
+
+            const pulseW = 1 + Math.sin(sec * 42) * 0.14;
+            drawLaserLayer('#6d28d9', 26 * pulseW, 30, 0.42);
+            drawLaserLayer('#a855f7', 14 * pulseW, 22, 0.78);
+            drawLaserLayer('#e879f9', 7.2 * pulseW, 14, 0.94);
+            drawLaserLayer('#faf5ff', 3.2 * pulseW, 8, 1);
+
+            // Hélice rúnica senoidal percorrendo o feixe
+            const bdx = tipX - src.x;
+            const bdy = tipY - src.y;
+            const bLen = Math.max(1, Math.hypot(bdx, bdy));
+            const bnx = -bdy / bLen;
+            const bny = bdx / bLen;
+            ctx.save();
+            ctx.globalAlpha = masterAlpha * beamFade * 0.72;
+            ctx.strokeStyle = '#f0abfc';
+            ctx.lineWidth = 2;
+            ctx.shadowColor = '#d946ef';
+            ctx.shadowBlur = 12;
+            ctx.beginPath();
+            const segs = 26;
+            for (let s = 0; s <= segs; s++) {
+              const u = s / segs;
+              const wave = Math.sin(u * Math.PI * 5 - sec * 26) * 11 * Math.sin(u * Math.PI);
+              const wx = src.x + bdx * u + bnx * wave;
+              const wy = src.y + bdy * u + bny * wave;
+              if (s === 0) ctx.moveTo(wx, wy);
+              else ctx.lineTo(wx, wy);
+            }
+            ctx.stroke();
+            ctx.restore();
+
+            // Ponto focal incandescente na ponta cortante do laser
+            const tipG = ctx.createRadialGradient(tipX, tipY, 2, tipX, tipY, 44);
+            tipG.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+            tipG.addColorStop(0.32, 'rgba(232, 121, 249, 0.85)');
+            tipG.addColorStop(0.7, 'rgba(124, 58, 237, 0.42)');
+            tipG.addColorStop(1, 'transparent');
+            ctx.save();
+            ctx.globalAlpha = masterAlpha * beamFade;
+            ctx.fillStyle = tipG;
+            ctx.beginPath();
+            ctx.arc(tipX, tipY, 44, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+
+          // 3. Fissuras de corte plasma + ondas de choque + estilhaços prismáticos em cada alvo cortado
+          orderedTargets.forEach((tg, idx) => {
+            const hitT = hitTimes[idx];
+            if (p < hitT) return;
+            const lp = Math.min(1, (p - hitT) / Math.max(0.28, 1 - hitT));
+            const easeOut = 1 - Math.pow(1 - lp, 3);
+            const slashAlpha = masterAlpha * (lp < 0.72 ? 1 : Math.max(0, 1 - (lp - 0.72) / 0.28));
+
+            // Halo residual violeta na carta fatiada
+            const burnG = ctx.createRadialGradient(tg.x, tg.y, 4, tg.x, tg.y, 46 + easeOut * 28);
+            burnG.addColorStop(0, 'rgba(250, 245, 255, 0.75)');
+            burnG.addColorStop(0.38, 'rgba(217, 70, 239, 0.55)');
+            burnG.addColorStop(0.75, 'rgba(109, 40, 217, 0.24)');
+            burnG.addColorStop(1, 'transparent');
+            ctx.save();
+            ctx.globalAlpha = slashAlpha * 0.85;
+            ctx.fillStyle = burnG;
+            ctx.beginPath();
+            ctx.arc(tg.x, tg.y, 46 + easeOut * 28, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+
+            // Onda de choque mágica expandindo
+            ctx.save();
+            ctx.globalAlpha = masterAlpha * Math.max(0, 1 - easeOut * 0.92);
+            ctx.strokeStyle = '#e879f9';
+            ctx.lineWidth = Math.max(1.5, 4.8 * (1 - easeOut * 0.75));
+            ctx.shadowColor = '#a855f7';
+            ctx.shadowBlur = 18;
+            ctx.beginPath();
+            ctx.arc(tg.x, tg.y, 18 + easeOut * 62, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+
+            // Corte diagonal afiado de plasma através da unidade
+            const slashGrow = Math.min(1, lp / 0.18);
+            const halfLen = 54 * slashGrow;
+            const angle = idx % 2 === 0 ? -0.68 : -0.52;
+            const sx1 = tg.x - Math.cos(angle) * halfLen;
+            const sy1 = tg.y - Math.sin(angle) * halfLen;
+            const sx2 = tg.x + Math.cos(angle) * halfLen;
+            const sy2 = tg.y + Math.sin(angle) * halfLen;
+
+            ctx.save();
+            ctx.globalAlpha = slashAlpha;
+            ctx.lineCap = 'round';
+            ctx.strokeStyle = '#7c3aed';
+            ctx.lineWidth = 14 * (1 - lp * 0.45);
+            ctx.shadowColor = '#a855f7';
+            ctx.shadowBlur = 22;
+            ctx.beginPath();
+            ctx.moveTo(sx1, sy1);
+            ctx.lineTo(sx2, sy2);
+            ctx.stroke();
+
+            ctx.strokeStyle = '#e879f9';
+            ctx.lineWidth = 6.5 * (1 - lp * 0.4);
+            ctx.beginPath();
+            ctx.moveTo(sx1, sy1);
+            ctx.lineTo(sx2, sy2);
+            ctx.stroke();
+
+            ctx.strokeStyle = '#faf5ff';
+            ctx.lineWidth = 2.6 * (1 - lp * 0.35);
+            ctx.beginPath();
+            ctx.moveTo(sx1, sy1);
+            ctx.lineTo(sx2, sy2);
+            ctx.stroke();
+            ctx.restore();
+
+            // Estilhaços prismáticos saltando do corte
+            for (let sh = 0; sh < 8; sh++) {
+              const sa = angle + (sh % 2 === 0 ? Math.PI / 2 : -Math.PI / 2) + ((sh - 3.5) * 0.26);
+              const sd = 14 + easeOut * (46 + (sh % 3) * 18);
+              const px = tg.x + Math.cos(sa) * sd;
+              const py = tg.y + Math.sin(sa) * sd;
+              const sz = Math.max(1.6, 5.2 * (1 - lp * 0.72));
+              ctx.save();
+              ctx.globalAlpha = masterAlpha * Math.max(0, 1 - lp * 0.95);
+              ctx.fillStyle = sh % 3 === 0 ? '#faf5ff' : sh % 3 === 1 ? '#e879f9' : '#a855f7';
+              ctx.shadowColor = '#c084fc';
+              ctx.shadowBlur = 10;
+              ctx.beginPath();
+              ctx.moveTo(px, py - sz * 1.4);
+              ctx.lineTo(px + sz, py);
+              ctx.lineTo(px, py + sz * 1.4);
+              ctx.lineTo(px - sz, py);
+              ctx.closePath();
+              ctx.fill();
+              ctx.restore();
+            }
+          });
+
+          ctx.restore();
+          const midTarget = orderedTargets[Math.floor(orderedTargets.length / 2)] || primaryTarget;
+          drawBadge(
+            midTarget.x,
+            Math.max(76, midTarget.y - 98),
+            vfx.label || '🔮 RAIO LASER DA TORRE DE ÓDER!',
+            '#c084fc',
+            '#faf5ff',
+            masterAlpha
+          );
+          break;
+        }
+
+        // 92. PASSIVA SECRETA: XADREZ — COROAÇÃO DE "O REI" (CHECK MATE)
+        case 'xadrez_checkmate_mark': {
+          const kingPt = primaryTarget;
+          const courtPoints: Point[] = [];
+          const courtIds = vfx.metadata?.courtPieceIds || [];
+          for (const cid of courtIds) {
+            const pt = getElementCenter(`[data-unit-instance-id="${cid}"]`);
+            if (pt) courtPoints.push(pt);
+          }
+          if (courtPoints.length === 0) {
+            courtPoints.push(src);
+          }
+
+          ctx.save();
+          ctx.globalAlpha = masterAlpha;
+
+          // Vinheta imperial escarlate-dourada sutil
+          const veilAlpha = Math.sin(p * Math.PI) * 0.28;
+          const veil = ctx.createRadialGradient(kingPt.x, kingPt.y, 40, kingPt.x, kingPt.y, Math.max(vw, vh) * 0.65);
+          veil.addColorStop(0, `rgba(251, 191, 36, ${veilAlpha * 0.45})`);
+          veil.addColorStop(0.45, `rgba(153, 27, 27, ${veilAlpha * 0.65})`);
+          veil.addColorStop(1, `rgba(9, 6, 12, ${veilAlpha * 0.9})`);
+          ctx.fillStyle = veil;
+          ctx.fillRect(0, 0, vw, vh);
+
+          // 1. Feixes reais dourado-escarlate convergindo das 5 peças da Corte de Xadrez até O REI (0..58%)
+          const convP = Math.min(1, p / 0.45);
+          const beamAlpha = p < 0.52 ? 1 : Math.max(0, 1 - (p - 0.52) / 0.26);
+          if (beamAlpha > 0.01) {
+            courtPoints.forEach((cp, idx) => {
+              const ex = cp.x + (kingPt.x - cp.x) * convP;
+              const ey = cp.y + (kingPt.y - cp.y) * convP;
+              const midX = (cp.x + kingPt.x) * 0.5 + (idx - (courtPoints.length - 1) / 2) * 28;
+              const midY = (cp.y + kingPt.y) * 0.5 - 32;
+
+              // Selo dourado sobre cada peça da corte
+              ctx.save();
+              ctx.globalAlpha = masterAlpha * beamAlpha * 0.85;
+              ctx.strokeStyle = '#fbbf24';
+              ctx.lineWidth = 2.4;
+              ctx.shadowColor = '#f59e0b';
+              ctx.shadowBlur = 14;
+              ctx.beginPath();
+              ctx.arc(cp.x, cp.y, 34 + Math.sin(sec * 8 + idx) * 4, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.restore();
+
+              // Arco de convergência real
+              ctx.save();
+              ctx.globalAlpha = masterAlpha * beamAlpha * 0.88;
+              ctx.strokeStyle = idx % 2 === 0 ? '#fbbf24' : '#ef4444';
+              ctx.lineWidth = 4.2;
+              ctx.shadowColor = '#f59e0b';
+              ctx.shadowBlur = 16;
+              ctx.beginPath();
+              for (let s = 0; s <= 20; s++) {
+                const u = (s / 20) * convP;
+                const mu = 1 - u;
+                const px = mu * mu * cp.x + 2 * mu * u * midX + u * u * kingPt.x;
+                const py = mu * mu * cp.y + 2 * mu * u * midY + u * u * kingPt.y;
+                if (s === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+              }
+              ctx.stroke();
+
+              // Núcleo claro
+              ctx.strokeStyle = '#fef3c7';
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.moveTo(cp.x, cp.y);
+              ctx.lineTo(ex, ey);
+              ctx.stroke();
+              ctx.restore();
+            });
+          }
+
+          // 2. Grade sutil de tabuleiro de xadrez sob O REI (28%..95%)
+          if (p >= 0.25) {
+            const gridP = Math.min(1, (p - 0.25) / 0.25);
+            const gridFade = p < 0.78 ? gridP : Math.max(0, 1 - (p - 0.78) / 0.22);
+            const tile = 22;
+            ctx.save();
+            ctx.translate(kingPt.x, kingPt.y);
+            for (let gx = -3; gx <= 2; gx++) {
+              for (let gy = -3; gy <= 2; gy++) {
+                const distFromCenter = Math.hypot(gx + 0.5, gy + 0.5);
+                if (distFromCenter > 3.1) continue;
+                const falloff = Math.max(0, 1 - distFromCenter / 3.2);
+                const isLight = (gx + gy) % 2 === 0;
+                ctx.fillStyle = isLight
+                  ? `rgba(251, 191, 36, ${0.22 * falloff * gridFade * masterAlpha})`
+                  : `rgba(185, 28, 28, ${0.26 * falloff * gridFade * masterAlpha})`;
+                ctx.fillRect(gx * tile, gy * tile, tile - 1, tile - 1);
+              }
+            }
+            ctx.restore();
+          }
+
+          // 3. Mira giratória de Xeque-Mate + Impacto Escarlate-Dourado sobre O REI (36%..100%)
+          if (p >= 0.36) {
+            const lockP = Math.min(1, (p - 0.36) / 0.22);
+            const easeLock = 1 - Math.pow(1 - lockP, 3);
+            const impP = Math.max(0, (p - 0.44) / 0.56);
+
+            // Explosão de marcação escarlate-dourada
+            const haloG = ctx.createRadialGradient(kingPt.x, kingPt.y, 6, kingPt.x, kingPt.y, 78 + impP * 44);
+            haloG.addColorStop(0, 'rgba(254, 243, 199, 0.92)');
+            haloG.addColorStop(0.32, 'rgba(251, 191, 36, 0.65)');
+            haloG.addColorStop(0.65, 'rgba(220, 38, 38, 0.38)');
+            haloG.addColorStop(1, 'transparent');
+            ctx.save();
+            ctx.globalAlpha = masterAlpha * (1 - impP * 0.55);
+            ctx.fillStyle = haloG;
+            ctx.beginPath();
+            ctx.arc(kingPt.x, kingPt.y, 78 + impP * 44, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+
+            // Retículo de Xeque-Mate giratório travando no alvo
+            const retR = 96 - easeLock * 34;
+            ctx.save();
+            ctx.translate(kingPt.x, kingPt.y);
+            ctx.rotate(sec * 2.4);
+            ctx.strokeStyle = '#ef4444';
+            ctx.lineWidth = 3.4;
+            ctx.shadowColor = '#f59e0b';
+            ctx.shadowBlur = 18;
+            ctx.beginPath();
+            ctx.arc(0, 0, retR, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 2.2;
+            ctx.setLineDash([12, 8]);
+            ctx.beginPath();
+            ctx.arc(0, 0, retR - 12, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            for (let t = 0; t < 4; t++) {
+              const ta = (t / 4) * Math.PI * 2;
+              ctx.strokeStyle = '#fef3c7';
+              ctx.lineWidth = 3.2;
+              ctx.beginPath();
+              ctx.moveTo(Math.cos(ta) * (retR - 18), Math.sin(ta) * (retR - 18));
+              ctx.lineTo(Math.cos(ta) * (retR + 14), Math.sin(ta) * (retR + 14));
+              ctx.stroke();
+            }
+            ctx.restore();
+
+            // Coroa Real Dourada descendo sobre a unidade marcada como O REI
+            const crownDrop = (1 - easeLock) * 64;
+            const crownY = kingPt.y - 78 - crownDrop + Math.sin(sec * 6) * 3;
+            ctx.save();
+            ctx.translate(kingPt.x, crownY);
+            ctx.fillStyle = '#fbbf24';
+            ctx.strokeStyle = '#991b1b';
+            ctx.lineWidth = 2.8;
+            ctx.shadowColor = '#f59e0b';
+            ctx.shadowBlur = 22;
+            ctx.beginPath();
+            ctx.moveTo(-26, 14);
+            ctx.lineTo(-30, -10);
+            ctx.lineTo(-12, 2);
+            ctx.lineTo(0, -18);
+            ctx.lineTo(12, 2);
+            ctx.lineTo(30, -10);
+            ctx.lineTo(26, 14);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // Cruz real no topo da coroa + joia escarlate central
+            ctx.strokeStyle = '#fef3c7';
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.moveTo(0, -18);
+            ctx.lineTo(0, -30);
+            ctx.moveTo(-6, -24);
+            ctx.lineTo(6, -24);
+            ctx.stroke();
+
+            ctx.fillStyle = '#dc2626';
+            ctx.beginPath();
+            ctx.arc(0, 5, 4.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+
+          ctx.restore();
+          drawBadge(
+            kingPt.x,
+            Math.max(82, kingPt.y - 128),
+            vfx.label || '♟️👑 XEQUE-MATE · O REI FOI MARCADO!',
+            '#fbbf24',
+            '#fef2f2',
             masterAlpha
           );
           break;

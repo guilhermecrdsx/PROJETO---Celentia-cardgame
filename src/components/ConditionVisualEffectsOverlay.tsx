@@ -32,6 +32,7 @@ export interface CaptureVfxData {
 
 export type ConditionVfxType =
   | 'cura'
+  | 'escudo'
   | 'tenacidade'
   | 'barreira'
   | 'imunidade'
@@ -89,6 +90,7 @@ const CONDITION_DURATIONS: Partial<Record<ConditionVfxType, number>> = {
   ataque_duplo: 1750,
   queimadura: 1450,
   cura: 1600,
+  escudo: 1500,
   tenacidade: 1550,
   congelado: 1650,
   eletrificado: 1450,
@@ -102,7 +104,8 @@ const CONDITION_DURATIONS: Partial<Record<ConditionVfxType, number>> = {
 };
 
 const STATIC_CONDITION_LABELS: Record<ConditionVfxType, { icon: string; label: string; colorClass: string }> = {
-  cura: { icon: '💚', label: 'Cura', colorClass: 'border-emerald-400 text-emerald-200' },
+  cura: { icon: '💚', label: 'Regeneração', colorClass: 'border-emerald-400 text-emerald-200' },
+  escudo: { icon: '🛡️', label: 'Escudo', colorClass: 'border-sky-400 text-sky-100' },
   tenacidade: { icon: '🛡️', label: 'Tenacidade', colorClass: 'border-emerald-300 text-emerald-100' },
   barreira: { icon: '🔷', label: 'Barreira', colorClass: 'border-sky-400 text-sky-200' },
   imunidade: { icon: '🌟', label: 'Imunidade', colorClass: 'border-amber-300 text-amber-100' },
@@ -188,6 +191,7 @@ export const ConditionVisualEffectsOverlay: React.FC<ConditionVisualEffectsOverl
         case 'cura':
           sound.playSpell();
           break;
+        case 'escudo':
         case 'tenacidade':
         case 'barreira':
           sound.playShieldBlock();
@@ -652,10 +656,10 @@ export const ConditionVisualEffectsOverlay: React.FC<ConditionVisualEffectsOverl
       const { evt, targetX, targetY, destX, destY, cardW, cardH } = item;
       const cond = evt.condition;
 
-      // 1. CURA: Faixas de luz verde chegam à carta e "molham" ela
+      // 1. CURA / REGENERAÇÃO: Faixas de luz (rubi-dourada para ❤️ CURA instantânea; verde esmeralda para 💚 REGENERAÇÃO)
       if (cond === 'cura') {
+        const isInstantCura = Boolean(evt.labelOverride && evt.labelOverride.includes('❤️'));
         ctx.save();
-        // Faixas sinuosas de luz verde esmeralda descendo do topo até a carta
         for (let r = 0; r < 5; r++) {
           const offset = (r - 2) * (cardW * 0.24);
           const ribbonDrop = Math.min(1, progress / 0.45);
@@ -669,45 +673,44 @@ export const ConditionVisualEffectsOverlay: React.FC<ConditionVisualEffectsOverl
           }
           const grad = ctx.createLinearGradient(0, targetY - cardH, 0, targetY + cardH * 0.6);
           grad.addColorStop(0, 'transparent');
-          grad.addColorStop(0.5, 'rgba(74, 222, 128, 0.85)');
-          grad.addColorStop(1, 'rgba(167, 243, 208, 0.2)');
+          grad.addColorStop(0.5, isInstantCura ? 'rgba(251, 113, 133, 0.9)' : 'rgba(74, 222, 128, 0.85)');
+          grad.addColorStop(1, isInstantCura ? 'rgba(253, 224, 71, 0.3)' : 'rgba(167, 243, 208, 0.2)');
           ctx.strokeStyle = grad;
           ctx.lineWidth = 7;
           ctx.lineCap = 'round';
-          ctx.shadowColor = '#22c55e';
+          ctx.shadowColor = isInstantCura ? '#f43f5e' : '#22c55e';
           ctx.shadowBlur = 18;
           ctx.globalAlpha = masterAlpha * 0.85;
           ctx.stroke();
         }
 
-        // Efeito "molhado": ondas de luz líquida e gotas brilhantes escorrendo sobre a carta
         if (progress >= 0.22) {
           const wetP = (progress - 0.22) / 0.78;
           ctx.save();
           ctx.globalAlpha = (1 - wetP * 0.35) * masterAlpha;
-          ctx.strokeStyle = '#86efac';
+          ctx.strokeStyle = isInstantCura ? '#fda4af' : '#86efac';
           ctx.lineWidth = 2.5;
           ctx.beginPath();
           ctx.roundRect(targetX - cardW / 2, targetY - cardH / 2, cardW, cardH, 10);
           ctx.stroke();
 
-          // Ondículas líquidas concêntricas sobre a face da carta
           for (let w = 0; w < 3; w++) {
             const rp = (wetP * 1.5 + w * 0.33) % 1;
             ctx.globalAlpha = (1 - rp) * masterAlpha * 0.7;
-            ctx.strokeStyle = '#bbf7d0';
+            ctx.strokeStyle = isInstantCura ? '#fecdd3' : '#bbf7d0';
             ctx.lineWidth = 2;
             ctx.beginPath();
             ctx.ellipse(targetX, targetY, cardW * (0.2 + rp * 0.42), cardH * (0.14 + rp * 0.32), 0, 0, Math.PI * 2);
             ctx.stroke();
           }
 
-          // Gotas verdes escorrendo pela carta
           for (let d = 0; d < 12; d++) {
             const dp = (timeSec * 0.9 + d * 0.17) % 1;
             const dx = targetX + ((d % 4) - 1.5) * (cardW * 0.25);
             const dy = targetY - cardH * 0.42 + dp * cardH * 0.84;
-            ctx.fillStyle = d % 2 === 0 ? '#86efac' : '#4ade80';
+            ctx.fillStyle = isInstantCura
+              ? d % 2 === 0 ? '#fda4af' : '#fb7185'
+              : d % 2 === 0 ? '#86efac' : '#4ade80';
             ctx.globalAlpha = Math.sin(dp * Math.PI) * masterAlpha * 0.9;
             ctx.beginPath();
             ctx.ellipse(dx, dy, 3, 5.5, 0, 0, Math.PI * 2);
@@ -716,7 +719,14 @@ export const ConditionVisualEffectsOverlay: React.FC<ConditionVisualEffectsOverl
           ctx.restore();
         }
 
-        drawBadge(targetX, targetY - cardH / 2 - 22, evt.labelOverride || '💚 CURA (+9 VIDA)', '#4ade80', '#dcfce7', masterAlpha);
+        drawBadge(
+          targetX,
+          targetY - cardH / 2 - 22,
+          evt.labelOverride || '💚 REGENERAÇÃO (+9 VIDA)',
+          isInstantCura ? '#fb7185' : '#4ade80',
+          isInstantCura ? '#ffe4e6' : '#dcfce7',
+          masterAlpha
+        );
         ctx.restore();
       }
 
@@ -1318,16 +1328,55 @@ export const ConditionVisualEffectsOverlay: React.FC<ConditionVisualEffectsOverl
         );
       }
 
-      // 11. SUBJUGAR / CAPTURAR: Correntes mágicas envolvem a unidade, reduzem seu tamanho e a movem para a mão
+      // 10B. ESCUDO (Condição de absorção de dano antes da Vida)
+      else if (cond === 'escudo') {
+        ctx.save();
+        ctx.translate(targetX, targetY);
+        ctx.globalAlpha = masterAlpha;
+        const r = Math.max(82, Math.hypot(cardW, cardH) * 0.54);
+        const pulse = 1 + Math.sin(timeSec * 8) * 0.04;
+        ctx.scale(pulse, pulse);
+        const sGrad = ctx.createRadialGradient(0, -r * 0.2, 8, 0, 0, r);
+        sGrad.addColorStop(0, 'rgba(224, 242, 254, 0.35)');
+        sGrad.addColorStop(0.65, 'rgba(56, 189, 248, 0.24)');
+        sGrad.addColorStop(1, 'rgba(2, 132, 199, 0.85)');
+        ctx.fillStyle = sGrad;
+        ctx.strokeStyle = '#7dd3fc';
+        ctx.lineWidth = 3.2;
+        ctx.shadowColor = '#38bdf8';
+        ctx.shadowBlur = 24;
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const ang = (Math.PI / 3) * i - Math.PI / 2;
+          const hx = Math.cos(ang) * r;
+          const hy = Math.sin(ang) * r;
+          if (i === 0) ctx.moveTo(hx, hy);
+          else ctx.lineTo(hx, hy);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+        drawBadge(
+          targetX,
+          targetY - r - 18,
+          evt.labelOverride || '🛡️ ESCUDO ATIVADO',
+          '#38bdf8',
+          '#e0f2fe',
+          masterAlpha
+        );
+      }
+
+      // 11. SUBJUGAR (Tier 3 Modernizado) / CAPTURAR: Correntes de Domínio Real & Prisão Astral
       else if (cond === 'capturar') {
         const isDeckCapture = evt.captureData?.sourceKind === 'deck';
         const isHandFull = Boolean(evt.captureData?.isHandFull);
         const isSubjugar = evt.captureData?.isSubjugar ?? !isDeckCapture;
 
         // Marcos da coreografia (0..1 em 2150ms)
-        const pWrapEnd = 0.44; // Envolvida por correntes mágicas
-        const pShrinkEnd = 0.66; // Reduzida pelo selo arcano
-        // 0.66..1.00 => Movida em arco para a mão do jogador
+        const pWrapEnd = 0.44; // Correntes imperiais envolvem e selam a unidade
+        const pShrinkEnd = 0.66; // Vórtice prismático comprime a unidade em prisma selado
+        // 0.66..1.00 => Voo em arco com rastro de cometa safira-dourado até a mão
 
         const easeOutCubic = (v: number) => 1 - Math.pow(1 - v, 3);
         const easeInOutCubic = (v: number) =>
@@ -1343,40 +1392,39 @@ export const ConditionVisualEffectsOverlay: React.FC<ConditionVisualEffectsOverl
         if (progress < pWrapEnd) {
           const wrapT = progress / pWrapEnd;
           if (isDeckCapture) {
-            // Para Bia (do baralho), a carta emerge crescendo rapidamente do topo do grimório
             const emergeT = easeOutCubic(Math.min(1, wrapT / 0.35));
             curScale = 0.38 + 0.62 * emergeT;
             curY = targetY + (1 - emergeT) * 18;
           } else {
             curScale = 1;
           }
-          // Tremor sutil quando as correntes batem e apertam a unidade (respeitando reduced-motion)
-          if (!prefersReducedMotion && wrapT > 0.32 && wrapT < 0.72) {
-            const amp = (1 - (wrapT - 0.32) / 0.4) * 3.5;
-            curX += Math.sin(timeSec * 58) * amp;
-            curY += Math.cos(timeSec * 52) * amp * 0.6;
+          // Impacto tátil quando as 4 correntes forjadas prendem e o selo imperial trava
+          if (!prefersReducedMotion && wrapT > 0.28 && wrapT < 0.74) {
+            const amp = (1 - (wrapT - 0.28) / 0.46) * (isSubjugar ? 4.8 : 3.5);
+            curX += Math.sin(timeSec * 64) * amp;
+            curY += Math.cos(timeSec * 58) * amp * 0.62;
           }
         } else if (progress < pShrinkEnd) {
-          // FASE 2: Redução mágica de 1.0 -> 0.42
+          // FASE 2: Compressão astral em prisma selado (1.0 -> 0.40)
           const shrinkT = easeInOutCubic((progress - pWrapEnd) / (pShrinkEnd - pWrapEnd));
-          curScale = 1 - shrinkT * 0.58; // 1.0 -> 0.42
-          curRot = prefersReducedMotion ? 0 : -shrinkT * 0.12;
+          curScale = 1 - shrinkT * 0.60;
+          curRot = prefersReducedMotion ? 0 : -shrinkT * 0.14;
         } else {
-          // FASE 3: Voo curvo até a mão do jogador (ou Cripta se mão cheia)
+          // FASE 3: Voo curvo com rastro de cometa até a mão do jogador (ou Cripta)
           const flyT = easeInOutCubic((progress - pShrinkEnd) / (1 - pShrinkEnd));
-          const midX = (targetX + destX) * 0.5 + (destX >= targetX ? -85 : 85);
-          const midY = Math.min(targetY, destY) - Math.max(70, Math.abs(destY - targetY) * 0.25);
+          const midX = (targetX + destX) * 0.5 + (destX >= targetX ? -92 : 92);
+          const midY = Math.min(targetY, destY) - Math.max(76, Math.abs(destY - targetY) * 0.28);
           const omt = 1 - flyT;
           curX = omt * omt * targetX + 2 * omt * flyT * midX + flyT * flyT * destX;
           curY = omt * omt * targetY + 2 * omt * flyT * midY + flyT * flyT * destY;
-          curScale = 0.42 - flyT * 0.16; // 0.42 -> 0.26 na chegada
-          curRot = prefersReducedMotion ? 0 : -0.12 + flyT * 0.22;
+          curScale = 0.40 - flyT * 0.15;
+          curRot = prefersReducedMotion ? 0 : -0.14 + flyT * 0.26;
           if (flyT > 0.8) {
-            cardAlpha = Math.max(0, (1 - (flyT - 0.8) / 0.2)) * masterAlpha;
+            cardAlpha = Math.max(0, 1 - (flyT - 0.8) / 0.2) * masterAlpha;
           }
         }
 
-        // A) Círculo Mágico de Captura atrás da unidade na origem (Fases 1 e 2)
+        // A) Selo Imperial Safira-Dourado contra-rotativo atrás da unidade (Fases 1 e 2)
         if (progress < pShrinkEnd + 0.08) {
           const sigilFade =
             progress < pShrinkEnd
@@ -1384,84 +1432,147 @@ export const ConditionVisualEffectsOverlay: React.FC<ConditionVisualEffectsOverl
               : Math.max(0, 1 - (progress - pShrinkEnd) / 0.08);
           const sigilScale =
             progress < pWrapEnd
-              ? easeOutCubic(Math.min(1, progress / 0.22))
-              : Math.max(0.32, 1 - ((progress - pWrapEnd) / (pShrinkEnd - pWrapEnd)) * 0.65);
-          const sigilRad = Math.max(cardW, cardH) * 0.62 * sigilScale;
+              ? easeOutCubic(Math.min(1, progress / 0.20))
+              : Math.max(0.28, 1 - ((progress - pWrapEnd) / (pShrinkEnd - pWrapEnd)) * 0.70);
+          const sigilRad = Math.max(cardW, cardH) * (isSubjugar ? 0.72 : 0.62) * sigilScale;
 
           ctx.save();
           ctx.translate(targetX, targetY);
-          ctx.globalAlpha = sigilFade * masterAlpha * 0.85;
+          ctx.globalAlpha = sigilFade * masterAlpha * 0.92;
 
-          const bgGlow = ctx.createRadialGradient(0, 0, 4, 0, 0, sigilRad * 1.25);
-          bgGlow.addColorStop(0, 'rgba(56, 189, 248, 0.45)');
-          bgGlow.addColorStop(0.55, 'rgba(251, 191, 36, 0.22)');
+          // Brilho radial safira-soberano
+          const bgGlow = ctx.createRadialGradient(0, 0, 6, 0, 0, sigilRad * 1.38);
+          bgGlow.addColorStop(0, 'rgba(56, 189, 248, 0.56)');
+          bgGlow.addColorStop(0.48, 'rgba(251, 191, 36, 0.30)');
+          bgGlow.addColorStop(0.82, 'rgba(14, 116, 144, 0.18)');
           bgGlow.addColorStop(1, 'transparent');
           ctx.fillStyle = bgGlow;
           ctx.beginPath();
-          ctx.arc(0, 0, sigilRad * 1.25, 0, Math.PI * 2);
+          ctx.arc(0, 0, sigilRad * 1.38, 0, Math.PI * 2);
           ctx.fill();
 
-          ctx.rotate(timeSec * 1.6);
+          // Anel externo safira + marcações de bússola imperial
+          ctx.save();
+          ctx.rotate(timeSec * 1.35);
           ctx.strokeStyle = '#38bdf8';
-          ctx.lineWidth = 2.2;
+          ctx.lineWidth = 2.8;
           ctx.shadowColor = '#38bdf8';
-          ctx.shadowBlur = 16;
+          ctx.shadowBlur = 20;
           ctx.beginPath();
           ctx.arc(0, 0, sigilRad, 0, Math.PI * 2);
           ctx.stroke();
 
-          ctx.setLineDash([7, 6]);
+          ctx.lineWidth = 1.6;
+          for (let tk = 0; tk < 24; tk++) {
+            const ta = (tk * Math.PI * 2) / 24;
+            const r0 = tk % 3 === 0 ? sigilRad * 0.90 : sigilRad * 0.96;
+            const r1 = tk % 3 === 0 ? sigilRad * 1.09 : sigilRad * 1.04;
+            ctx.strokeStyle = tk % 3 === 0 ? '#fde047' : '#7dd3fc';
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(ta) * r0, Math.sin(ta) * r0);
+            ctx.lineTo(Math.cos(ta) * r1, Math.sin(ta) * r1);
+            ctx.stroke();
+          }
+          ctx.restore();
+
+          // Anel interno dourado contra-rotativo + estrela octogonal inscrita (Subjugar)
+          ctx.save();
+          ctx.rotate(-timeSec * 1.55);
+          ctx.setLineDash([8, 6]);
           ctx.strokeStyle = '#fbbf24';
-          ctx.lineWidth = 1.8;
+          ctx.lineWidth = 2.2;
+          ctx.shadowColor = '#f59e0b';
+          ctx.shadowBlur = 16;
           ctx.beginPath();
-          ctx.arc(0, 0, sigilRad * 0.82, 0, Math.PI * 2);
+          ctx.arc(0, 0, sigilRad * 0.80, 0, Math.PI * 2);
           ctx.stroke();
           ctx.setLineDash([]);
+
+          if (isSubjugar) {
+            ctx.strokeStyle = 'rgba(254, 240, 138, 0.75)';
+            ctx.lineWidth = 1.6;
+            const side = sigilRad * 1.06;
+            ctx.strokeRect(-side / 2, -side / 2, side, side);
+            ctx.rotate(Math.PI / 4);
+            ctx.strokeStyle = 'rgba(125, 211, 252, 0.72)';
+            ctx.strokeRect(-side / 2, -side / 2, side, side);
+          }
+          ctx.restore();
+
           ctx.restore();
         }
 
-        // B) Rastro luminoso de correntes e faíscas durante a ida à mão (Fase 3)
+        // B) Rastro de Cometa Safira-Dourado afilado durante a ida à mão (Fase 3)
         if (progress >= pShrinkEnd) {
           const flyT = (progress - pShrinkEnd) / (1 - pShrinkEnd);
-          const midX = (targetX + destX) * 0.5 + (destX >= targetX ? -85 : 85);
-          const midY = Math.min(targetY, destY) - Math.max(70, Math.abs(destY - targetY) * 0.25);
-          for (let tr = 0; tr < 12; tr++) {
-            const sampleT = Math.max(0, flyT - tr * 0.032);
+          const midX = (targetX + destX) * 0.5 + (destX >= targetX ? -92 : 92);
+          const midY = Math.min(targetY, destY) - Math.max(76, Math.abs(destY - targetY) * 0.28);
+          const fadeOut = 1 - Math.max(0, (flyT - 0.84) / 0.16);
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+
+          // Fita luminosa contínua do cometa
+          ctx.beginPath();
+          for (let tr = 0; tr <= 16; tr++) {
+            const sampleT = Math.max(0, flyT - tr * 0.022);
             const omt = 1 - sampleT;
             const tx = omt * omt * targetX + 2 * omt * sampleT * midX + sampleT * sampleT * destX;
             const ty = omt * omt * targetY + 2 * omt * sampleT * midY + sampleT * sampleT * destY;
-            const trailAlpha = (1 - tr / 12) * (1 - Math.max(0, (flyT - 0.85) / 0.15)) * masterAlpha;
-            ctx.save();
-            ctx.globalAlpha = trailAlpha;
-            ctx.fillStyle = tr % 2 === 0 ? '#7dd3fc' : '#fde047';
-            ctx.shadowColor = '#38bdf8';
-            ctx.shadowBlur = 10;
-            ctx.beginPath();
-            ctx.arc(tx, ty, Math.max(1.5, (1 - tr / 12) * 5.5), 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
+            if (tr === 0) ctx.moveTo(tx, ty);
+            else ctx.lineTo(tx, ty);
           }
+          const cometGrad = ctx.createLinearGradient(curX, curY, targetX, targetY);
+          cometGrad.addColorStop(0, `rgba(254, 249, 195, ${0.95 * fadeOut * masterAlpha})`);
+          cometGrad.addColorStop(0.45, `rgba(56, 189, 248, ${0.65 * fadeOut * masterAlpha})`);
+          cometGrad.addColorStop(1, 'transparent');
+          ctx.strokeStyle = cometGrad;
+          ctx.lineWidth = isSubjugar ? 11 : 8;
+          ctx.lineCap = 'round';
+          ctx.shadowColor = '#38bdf8';
+          ctx.shadowBlur = 18;
+          ctx.stroke();
+
+          // Partículas estelares orbitando a cauda do cometa
+          for (let tr = 0; tr < 14; tr++) {
+            const sampleT = Math.max(0, flyT - tr * 0.03);
+            const omt = 1 - sampleT;
+            const tx = omt * omt * targetX + 2 * omt * sampleT * midX + sampleT * sampleT * destX;
+            const ty = omt * omt * targetY + 2 * omt * sampleT * midY + sampleT * sampleT * destY;
+            const wobble = Math.sin(timeSec * 14 + tr) * (tr * 0.9);
+            const trailAlpha = (1 - tr / 14) * fadeOut * masterAlpha;
+            ctx.globalAlpha = trailAlpha;
+            if (tr % 3 === 0) {
+              drawFourPointStar(tx + wobble, ty - wobble * 0.5, Math.max(3, (1 - tr / 14) * 9), '#fef08a', timeSec * 6 + tr);
+            } else {
+              ctx.fillStyle = tr % 2 === 0 ? '#7dd3fc' : '#fde047';
+              ctx.beginPath();
+              ctx.arc(tx + wobble, ty - wobble * 0.5, Math.max(1.8, (1 - tr / 14) * 5.2), 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+          ctx.restore();
         }
 
         // C) Desenha a Carta Capturada na posição, escala e rotação atuais
-        const chainGlow = Math.min(1, progress / 0.24);
+        const chainGlow = Math.min(1, progress / 0.22);
         drawCapturedCardVisual(curX, curY, cardW, cardH, curScale, curRot, cardAlpha, evt, chainGlow);
 
-        // D) Correntes Mágicas externas disparando dos cantos e prendendo a unidade (Fase 1)
+        // D) 4 Correntes Forjadas Safira-Douradas disparando dos cantos com brilho aditivo (Fase 1)
         const halfW = (cardW * curScale) / 2;
         const halfH = (cardH * curScale) / 2;
         if (progress < pShrinkEnd) {
-          const tetherGrow = Math.min(1, progress / 0.16);
+          const tetherGrow = Math.min(1, progress / 0.15);
           const tetherAlpha =
             progress < pWrapEnd
               ? masterAlpha
               : Math.max(0, 1 - (progress - pWrapEnd) / (pShrinkEnd - pWrapEnd)) * masterAlpha;
-          const anchorReach = Math.max(cardW, cardH) * 0.95;
+          const anchorReach = Math.max(cardW, cardH) * (isSubjugar ? 1.12 : 0.95);
           const corners: Array<[number, number, number, number]> = [
-            [targetX - anchorReach, targetY - anchorReach * 0.72, curX - halfW * 0.85, curY - halfH * 0.72],
-            [targetX + anchorReach, targetY - anchorReach * 0.72, curX + halfW * 0.85, curY - halfH * 0.72],
-            [targetX - anchorReach, targetY + anchorReach * 0.72, curX - halfW * 0.85, curY + halfH * 0.72],
-            [targetX + anchorReach, targetY + anchorReach * 0.72, curX + halfW * 0.85, curY + halfH * 0.72],
+            [targetX - anchorReach, targetY - anchorReach * 0.74, curX - halfW * 0.85, curY - halfH * 0.72],
+            [targetX + anchorReach, targetY - anchorReach * 0.74, curX + halfW * 0.85, curY - halfH * 0.72],
+            [targetX - anchorReach, targetY + anchorReach * 0.74, curX - halfW * 0.85, curY + halfH * 0.72],
+            [targetX + anchorReach, targetY + anchorReach * 0.74, curX + halfW * 0.85, curY + halfH * 0.72],
           ];
           corners.forEach(([ax, ay, bx, by], idx) => {
             drawMagicChain(
@@ -1469,63 +1580,81 @@ export const ConditionVisualEffectsOverlay: React.FC<ConditionVisualEffectsOverl
               ay,
               bx,
               by,
-              15,
+              isSubjugar ? 16 : 15,
               tetherGrow,
               idx % 2 === 0 ? '#38bdf8' : '#fbbf24',
-              idx % 2 === 0 ? '#7dd3fc' : '#fde047',
-              tetherAlpha * 0.9,
+              idx % 2 === 0 ? '#bae6fd' : '#fef08a',
+              tetherAlpha * 0.95,
               timeSec
             );
+
+            // Faísca de ancoragem no instante em que a corrente trava no canto da carta
+            if (isSubjugar && tetherGrow > 0.88 && progress < 0.34) {
+              const latchAlpha = Math.max(0, 1 - (progress - 0.14) / 0.20) * tetherAlpha;
+              drawFourPointStar(bx, by, 14 * latchAlpha, '#fef9c3', timeSec * 8 + idx);
+            }
           });
         }
 
-        // E) Correntes Mágicas enroladas em "X" + cinta horizontal SOBRE a carta (encolhem junto com ela!)
-        const wrapGrow = Math.min(1, Math.max(0, (progress - 0.10) / 0.18));
+        // E) Correntes Mágicas enroladas em "X" + cinta imperial SOBRE a carta (encolhem junto!)
+        const wrapGrow = Math.min(1, Math.max(0, (progress - 0.09) / 0.17));
         if (wrapGrow > 0.02 && cardAlpha > 0.02) {
           ctx.save();
           ctx.translate(curX, curY);
           ctx.rotate(curRot);
-          const bw = halfW * 1.04;
+          const bw = halfW * 1.05;
           const bh = halfH * 0.96;
-          const linkSize = Math.max(7, 14 * curScale);
+          const linkSize = Math.max(7, 14.5 * curScale);
 
-          // X diagonal envolvente
-          drawMagicChain(-bw, -bh * 0.82, bw, bh * 0.82, linkSize, wrapGrow, '#38bdf8', '#bae6fd', cardAlpha, timeSec);
-          drawMagicChain(bw, -bh * 0.82, -bw, bh * 0.82, linkSize, wrapGrow, '#38bdf8', '#fde047', cardAlpha, timeSec);
-          // Cinta horizontal central apertando a carta
-          drawMagicChain(-bw * 1.05, 0, bw * 1.05, 0, linkSize * 0.95, wrapGrow, '#fbbf24', '#fef08a', cardAlpha, timeSec);
+          drawMagicChain(-bw, -bh * 0.84, bw, bh * 0.84, linkSize, wrapGrow, '#38bdf8', '#bae6fd', cardAlpha, timeSec);
+          drawMagicChain(bw, -bh * 0.84, -bw, bh * 0.84, linkSize, wrapGrow, '#38bdf8', '#fde047', cardAlpha, timeSec);
+          drawMagicChain(-bw * 1.06, 0, bw * 1.06, 0, linkSize * 0.96, wrapGrow, '#fbbf24', '#fef08a', cardAlpha, timeSec);
 
-          // Selo / Cadeado Rúnico no cruzamento central das correntes
-          if (progress >= 0.24) {
-            const lockAppear = Math.min(1, (progress - 0.24) / 0.08);
-            const lockSize = Math.max(9, 20 * curScale) * (1.28 - 0.28 * lockAppear);
+          // Cadeado / Selo Imperial Losangular no cruzamento central das correntes
+          if (progress >= 0.22) {
+            const lockAppear = Math.min(1, (progress - 0.22) / 0.08);
+            const lockSize = Math.max(10, 22 * curScale) * (1.32 - 0.32 * lockAppear);
             ctx.save();
             ctx.globalAlpha = cardAlpha * lockAppear;
+
+            // Mini halo giratório dourado atrás do cadeado imperial
+            if (isSubjugar) {
+              ctx.save();
+              ctx.rotate(timeSec * 3.2);
+              ctx.strokeStyle = 'rgba(254, 240, 138, 0.85)';
+              ctx.lineWidth = Math.max(1.2, 1.8 * curScale);
+              ctx.setLineDash([4, 4]);
+              ctx.beginPath();
+              ctx.arc(0, 0, lockSize * 1.28, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              ctx.restore();
+            }
+
             ctx.fillStyle = '#082f49';
             ctx.strokeStyle = '#fde047';
-            ctx.lineWidth = Math.max(1.5, 2.6 * curScale);
+            ctx.lineWidth = Math.max(1.6, 2.8 * curScale);
             ctx.shadowColor = '#38bdf8';
-            ctx.shadowBlur = 18;
+            ctx.shadowBlur = 22;
             ctx.beginPath();
-            // Losango/Escudo do selo
             ctx.moveTo(0, -lockSize);
-            ctx.lineTo(lockSize * 0.85, 0);
+            ctx.lineTo(lockSize * 0.88, 0);
             ctx.lineTo(0, lockSize);
-            ctx.lineTo(-lockSize * 0.85, 0);
+            ctx.lineTo(-lockSize * 0.88, 0);
             ctx.closePath();
             ctx.fill();
             ctx.stroke();
 
             // Fechadura brilhante interna
-            ctx.fillStyle = '#fef08a';
+            ctx.fillStyle = '#fef9c3';
             ctx.beginPath();
-            ctx.arc(0, -lockSize * 0.12, lockSize * 0.22, 0, Math.PI * 2);
+            ctx.arc(0, -lockSize * 0.12, lockSize * 0.23, 0, Math.PI * 2);
             ctx.fill();
             ctx.beginPath();
-            ctx.moveTo(-lockSize * 0.14, -lockSize * 0.05);
-            ctx.lineTo(lockSize * 0.14, -lockSize * 0.05);
-            ctx.lineTo(lockSize * 0.2, lockSize * 0.36);
-            ctx.lineTo(-lockSize * 0.2, lockSize * 0.36);
+            ctx.moveTo(-lockSize * 0.14, -lockSize * 0.04);
+            ctx.lineTo(lockSize * 0.14, -lockSize * 0.04);
+            ctx.lineTo(lockSize * 0.21, lockSize * 0.38);
+            ctx.lineTo(-lockSize * 0.21, lockSize * 0.38);
             ctx.closePath();
             ctx.fill();
             ctx.restore();
@@ -1533,62 +1662,110 @@ export const ConditionVisualEffectsOverlay: React.FC<ConditionVisualEffectsOverl
           ctx.restore();
         }
 
-        // F) Onda de Choque e Faíscas no instante do travamento (0.24..0.46)
-        if (progress >= 0.24 && progress <= 0.50) {
-          const lockImpT = (progress - 0.24) / 0.26;
+        // F) Onda de Choque Dupla (Safira + Ouro) e Faíscas Metálicas no travamento (0.22..0.52)
+        if (progress >= 0.22 && progress <= 0.52) {
+          const lockImpT = (progress - 0.22) / 0.30;
           ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
           ctx.globalAlpha = (1 - lockImpT) * masterAlpha;
           ctx.strokeStyle = '#7dd3fc';
-          ctx.lineWidth = 4 * (1 - lockImpT);
+          ctx.lineWidth = 5 * (1 - lockImpT * 0.7);
           ctx.shadowColor = '#38bdf8';
-          ctx.shadowBlur = 20;
+          ctx.shadowBlur = 24;
           ctx.beginPath();
-          ctx.arc(targetX, targetY, 18 + lockImpT * (cardW * 0.9), 0, Math.PI * 2);
+          ctx.arc(targetX, targetY, 18 + lockImpT * (cardW * 1.15), 0, Math.PI * 2);
           ctx.stroke();
 
+          if (isSubjugar) {
+            ctx.strokeStyle = '#fde047';
+            ctx.lineWidth = 3 * (1 - lockImpT * 0.7);
+            ctx.shadowColor = '#f59e0b';
+            ctx.shadowBlur = 18;
+            ctx.beginPath();
+            ctx.arc(targetX, targetY, 10 + lockImpT * (cardW * 0.82), 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
           if (!prefersReducedMotion) {
-            for (let sp = 0; sp < 14; sp++) {
+            const sparkCount = isSubjugar ? 20 : 14;
+            for (let sp = 0; sp < sparkCount; sp++) {
               const p = particles[sp];
-              const d = 14 + lockImpT * (55 + p.dist);
+              const d = 14 + lockImpT * (65 + p.dist * 0.9);
               const sx = targetX + Math.cos(p.angle) * d;
               const sy = targetY + Math.sin(p.angle) * d;
               ctx.fillStyle = sp % 2 === 0 ? '#fde047' : '#bae6fd';
-              ctx.beginPath();
-              ctx.arc(sx, sy, 2.4 * (1 - lockImpT), 0, Math.PI * 2);
-              ctx.fill();
+              if (isSubjugar && sp % 4 === 0) {
+                drawFourPointStar(sx, sy, 5.5 * (1 - lockImpT * 0.6), '#fef9c3', timeSec * 6 + sp);
+              } else {
+                ctx.beginPath();
+                ctx.arc(sx, sy, 2.8 * (1 - lockImpT * 0.7), 0, Math.PI * 2);
+                ctx.fill();
+              }
             }
           }
           ctx.restore();
         }
 
-        // G) Anéis de compressão na redução (0.44..0.68)
+        // G) Vórtice de Implosão Prismática comprimindo a carta em prisma selado (0.44..0.68)
         if (progress >= pWrapEnd && progress <= pShrinkEnd + 0.04) {
           const compT = Math.min(1, (progress - pWrapEnd) / (pShrinkEnd - pWrapEnd));
           ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
           ctx.globalAlpha = Math.sin(compT * Math.PI) * masterAlpha;
+
+          // Dois anéis contra-contraindo
           ctx.strokeStyle = '#fbbf24';
-          ctx.lineWidth = 3;
+          ctx.lineWidth = 3.5;
           ctx.shadowColor = '#38bdf8';
-          ctx.shadowBlur = 18;
+          ctx.shadowBlur = 22;
           ctx.beginPath();
-          ctx.arc(curX, curY, Math.max(14, (1 - compT) * cardW * 0.72), 0, Math.PI * 2);
+          ctx.arc(curX, curY, Math.max(14, (1 - compT) * cardW * 0.88), 0, Math.PI * 2);
           ctx.stroke();
+
+          ctx.strokeStyle = '#7dd3fc';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(curX, curY, Math.max(10, (1 - compT) * cardW * 0.58), 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Feixes de implosão convergindo para o prisma
+          if (isSubjugar) {
+            for (let k = 0; k < 8; k++) {
+              const a = (k * Math.PI * 2) / 8 + compT * 1.4;
+              const rOut = (1 - compT) * cardW * 0.95 + 16;
+              const rIn = Math.max(8, rOut - 26);
+              ctx.strokeStyle = k % 2 === 0 ? '#fef08a' : '#7dd3fc';
+              ctx.lineWidth = 2.2;
+              ctx.beginPath();
+              ctx.moveTo(curX + Math.cos(a) * rOut, curY + Math.sin(a) * rOut);
+              ctx.lineTo(curX + Math.cos(a) * rIn, curY + Math.sin(a) * rIn);
+              ctx.stroke();
+            }
+          }
           ctx.restore();
         }
 
-        // H) Pulso de chegada na Mão (0.88..1.00)
-        if (progress >= 0.88) {
-          const arrT = (progress - 0.88) / 0.12;
+        // H) Explosão Estelar Triunfal de chegada na Mão (0.86..1.00)
+        if (progress >= 0.86) {
+          const arrT = (progress - 0.86) / 0.14;
           ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
           ctx.globalAlpha = (1 - arrT) * masterAlpha;
           ctx.strokeStyle = isHandFull ? '#fb7185' : '#38bdf8';
-          ctx.lineWidth = 4 * (1 - arrT * 0.5);
+          ctx.lineWidth = 4.8 * (1 - arrT * 0.5);
           ctx.shadowColor = isHandFull ? '#f43f5e' : '#fbbf24';
-          ctx.shadowBlur = 22;
+          ctx.shadowBlur = 26;
           ctx.beginPath();
-          ctx.arc(destX, destY, 16 + arrT * 72, 0, Math.PI * 2);
+          ctx.arc(destX, destY, 16 + arrT * 84, 0, Math.PI * 2);
           ctx.stroke();
-          drawFourPointStar(destX, destY, 26 * (1 - arrT * 0.4), '#fde047', timeSec * 8);
+
+          ctx.strokeStyle = isHandFull ? '#fda4af' : '#fde047';
+          ctx.lineWidth = 2.6 * (1 - arrT * 0.5);
+          ctx.beginPath();
+          ctx.arc(destX, destY, 10 + arrT * 54, 0, Math.PI * 2);
+          ctx.stroke();
+
+          drawFourPointStar(destX, destY, 32 * (1 - arrT * 0.4), '#fef08a', timeSec * 8);
           ctx.restore();
         }
 
@@ -1597,15 +1774,15 @@ export const ConditionVisualEffectsOverlay: React.FC<ConditionVisualEffectsOverl
           evt.labelOverride ||
           (progress < pWrapEnd
             ? isSubjugar
-              ? '⛓️ SUBJUGAR · CORRENTES MÁGICAS!'
+              ? '⛓️ SUBJUGAR · CORRENTES DE DOMÍNIO REAL!'
               : '⛓️ CAPTURAR · SELANDO CARTA!'
             : progress < pShrinkEnd
-            ? '✨ REDUZINDO UNIDADE CAPTURADA...'
+            ? '✨ PRISÃO ASTRAL · COMPRIMINDO UNIDADE...'
             : isHandFull
             ? '🪦 MÃO CHEIA (8/8) · ENVIANDO À CRIPTA'
             : '🫱 MOVENDO PARA A MÃO!');
         const badgeAnchorX = progress < pShrinkEnd ? targetX : curX;
-        const badgeAnchorY = progress < pShrinkEnd ? targetY - cardH / 2 - 24 : curY - cardH * curScale * 0.5 - 24;
+        const badgeAnchorY = progress < pShrinkEnd ? targetY - cardH / 2 - 26 : curY - cardH * curScale * 0.5 - 26;
         drawBadge(badgeAnchorX, badgeAnchorY, phaseLabel, '#38bdf8', '#e0f2fe', masterAlpha);
       }
 

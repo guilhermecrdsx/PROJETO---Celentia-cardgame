@@ -27,7 +27,13 @@ import {
   isArchangelCard,
   isOSolLevel2Immortal,
   isALuaLevel2Supreme,
-  addDefensePoints,
+  addMaxHpPoints,
+  applyShieldCondition,
+  applyUnifiedDamage,
+  computeInstantCuraAmount,
+  computeRoundRegeneracaoAmount,
+  roundGameValue,
+  recordStatBuffSource,
   getBonusPowerValue,
   addPowerPoints,
   withAddedPowerPoints,
@@ -43,9 +49,42 @@ import {
   applyPragaToUnit,
   removePragaFromUnit,
   getEffectivePower,
-  getEffectiveDefense,
   isZaelImmuneToMagicOrCosmic,
   applyLunarioSilverSkinReduction,
+  isCardImmuneToVotoSilencio,
+  isCardConditionsSilencedByVoto,
+  suspendCardConditionsForVotoSilencio,
+  applyVotoSilencioToCard,
+  restoreCardConditionsFromVotoSilencio,
+  enforceVotoSilencioConditionBlock,
+  isValtraxCard,
+  isValtraxDragonBuffActive,
+  getValtraxShieldDamageBonus,
+  hasActiveBerserker,
+  applyDragonFuryOnKill,
+  applyTemporaryCarmenShield,
+  isOlgaCard,
+  isHylzCard,
+  isNelarCard,
+  isWolemCard,
+  isCalimarCard,
+  isFloreliaCard,
+  isPlantaCarnivoraCard,
+  isLeyaCard,
+  isWattaxCard,
+  isSynCard,
+  isOderCard,
+  isKadegronCard,
+  isCarmenCard,
+  isUnitImmobile,
+  isUnitBlockedFromDefending,
+  isKadegronMagicImmune,
+  isSynElectricBuffActive,
+  syncDynamicBoardAuras,
+  isDanielCard,
+  isDivineDanielCard,
+  getXadrezCourtPieces,
+  selectXadrezKingTarget,
 } from '../logic/combat';
 import { decideAiDefense, decideAiTurnAction } from '../logic/aiPlayer';
 import {
@@ -55,7 +94,13 @@ import {
   getSkillManaCost,
   getMaxReserveManaForRound,
   getSkillManaCapsForRound,
+  getManaCostReductionFromBoard,
+  isArbitroCosmosCard,
+  isNakarCard,
+  getEffectiveBonusMaxReserve,
   grantBonusMainMana,
+  grantBonusReserveMana,
+  drainEnemyManaFractals,
   canAffordManaCost,
   computeManaSpendBreakdown,
   computeNextRoundManaState,
@@ -210,16 +255,16 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       tier: 1 as const,
       type: 'unit' as const,
       element: 'Neutro' as const,
-      hp: 10,
+      hp: 100,
       atk: 5,
-      def: 5,
       power: 0,
-      effectDescription: 'Boneco de testes com 10 de Vida, 5 de Ataque e 5 de Defesa.',
+      effectDescription: 'Boneco de testes com 100 de Vida e 5 de Ataque.',
     };
+    const buildDummy = (label: string) => ({ ...createCardInstance(dummyTemplate), name: label });
     return [
-      { ...createCardInstance(dummyTemplate), name: 'Boneco Alvo 1' },
-      { ...createCardInstance(dummyTemplate), name: 'Boneco Alvo 2' },
-      { ...createCardInstance(dummyTemplate), name: 'Boneco Alvo 3' },
+      buildDummy('Boneco Alvo 1'),
+      buildDummy('Boneco Alvo 2'),
+      buildDummy('Boneco Alvo 3'),
     ];
   };
 
@@ -675,6 +720,47 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     opponentRef.current = opponent;
   }, [opponent]);
 
+  // Guarda reativa de Voto do Silêncio: impede qualquer novo efeito de condição de se fixar em unidades silenciadas (passivas permanecem 100% ativas)
+  useEffect(() => {
+    if (!votoSilencioActive && votoSilencioRoundsRemaining <= 0) return;
+    const checkNeedsBlock = (board: CardInstance[]) =>
+      board.some(
+        (u) =>
+          isCardConditionsSilencedByVoto(u) &&
+          (u.conditions.size > 0 || Boolean(u.hasLifeSteal || u.hasDoubleAttack || u.asleepState || u.forcedDefenderId))
+      );
+    const sanitizeBoard = (board: CardInstance[]) => {
+      const blockedLogs: string[] = [];
+      const nextBoard = board.map((u) => {
+        if (!isCardConditionsSilencedByVoto(u)) return u;
+        const hasAny =
+          u.conditions.size > 0 || Boolean(u.hasLifeSteal || u.hasDoubleAttack || u.asleepState || u.forcedDefenderId);
+        if (!hasAny) return u;
+        const clone: CardInstance = {
+          ...u,
+          conditions: new Set(u.conditions),
+          conditionSources: u.conditionSources ? { ...u.conditionSources } : undefined,
+        };
+        const blocked = enforceVotoSilencioConditionBlock(clone);
+        if (blocked.length > 0) {
+          blockedLogs.push(`🔇 [Voto do Silêncio] Condição (${blocked.join(', ')}) bloqueada em ${clone.name} (passivas continuam ativas)!`);
+        }
+        return clone;
+      });
+      return { nextBoard, blockedLogs };
+    };
+    if (checkNeedsBlock(player.board)) {
+      const { nextBoard, blockedLogs } = sanitizeBoard(player.board);
+      setPlayer((prev) => ({ ...prev, board: nextBoard }));
+      blockedLogs.forEach((msg) => addLog(msg, 'spell'));
+    }
+    if (checkNeedsBlock(opponent.board)) {
+      const { nextBoard, blockedLogs } = sanitizeBoard(opponent.board);
+      setOpponent((prev) => ({ ...prev, board: nextBoard }));
+      blockedLogs.forEach((msg) => addLog(msg, 'spell'));
+    }
+  }, [votoSilencioActive, votoSilencioRoundsRemaining, player.board, opponent.board]);
+
   // Combat selection states
   const [selectedAttackerIds, setSelectedAttackerIds] = useState<string[]>([]);
   const [declaredAttackers, setDeclaredAttackers] = useState<CardInstance[]>([]);
@@ -1047,7 +1133,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           type: 'bor_phoenix_rebirth',
           sourceId: unitId,
           ownerSide: side,
-          label: '🔥🦅 O MESOFÊNIX RENASCEU! +50% ATRIBUTOS · CURA',
+          label: '🔥🦅 O MESOFÊNIX RENASCEU! +50% ATRIBUTOS · REGENERAÇÃO',
         });
         window.setTimeout(() => {
           setBorPhoenixRevivingUnitIds((prev) => {
@@ -1100,6 +1186,19 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   // Exclusive Divine Victory Animation for Aliança Angiris — Conselho Celestial
   const [celestialVictoryAnim, setCelestialVictoryAnim] = useState<CelestialCouncilVictoryState | null>(null);
   const celestialVictoryTriggeredRef = useRef<boolean>(false);
+  const celestialVictoryTimersRef = useRef<number[]>([]);
+
+  const clearCelestialVictoryTimers = useCallback(() => {
+    celestialVictoryTimersRef.current.forEach((id) => window.clearTimeout(id));
+    celestialVictoryTimersRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearCelestialVictoryTimers();
+      sound.stopCelestialCouncilVictory();
+    };
+  }, [clearCelestialVictoryTimers]);
 
   const isBusyByAnimation = Boolean(
     isSequencerBusy ||
@@ -1715,7 +1814,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     if (currOpp.deck.length === 0) return;
     // IA revela as 5 primeiras cartas do topo do baralho e escolhe a mais forte
     const sample = currOpp.deck.slice(0, Math.min(5, currOpp.deck.length));
-    const best = [...sample].sort((a, b) => (b.tier * 100 + b.atk + b.def) - (a.tier * 100 + a.atk + a.def))[0];
+    const best = [...sample].sort((a, b) => (b.tier * 100 + b.atk + b.hp) - (a.tier * 100 + a.atk + a.hp))[0];
     if (best) {
       sound.playSpell();
       queueConditionVfx([{ condition: 'revelar', targetSide: 'opponent' }]);
@@ -1932,6 +2031,23 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
   const isAttackTransitioningRef = useRef<boolean>(false);
   const [isAttackTransitioning, setIsAttackTransitioning] = useState<boolean>(false);
+  const isResolvingCombatRef = useRef<boolean>(false);
+  const xadrezUsedInMatchRef = useRef<boolean>(false);
+  const [activeXadrezState, setActiveXadrezState] = useState<{
+    ownerSide: 'player' | 'opponent';
+    targetSide: 'player' | 'opponent';
+    kingInstanceId: string;
+    kingName: string;
+    activatedRound: number;
+  } | null>(null);
+  const activeXadrezStateRef = useRef<{
+    ownerSide: 'player' | 'opponent';
+    targetSide: 'player' | 'opponent';
+    kingInstanceId: string;
+    kingName: string;
+    activatedRound: number;
+  } | null>(null);
+  activeXadrezStateRef.current = activeXadrezState;
   const isPostAttackFinalTurnRef = useRef<boolean>(
     Boolean(isOnlinePvp && onlineMatchBootstrap?.initialSnapshot.isPostAttackFinalTurn)
   );
@@ -1971,7 +2087,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       gameOverWinner: 'player' | 'opponent' | 'draw' | null;
     }) => {
       const cardSig = (c: CardInstance) =>
-        `${c.instanceId}:${c.hp}:${c.maxHp}:${c.atk}:${c.def}:${c.power}:${c.level ?? 1}:${c.silencedRounds}:${Array.from(c.conditions).sort().join(',')}:${c.imprisonedUnit?.instanceId ?? ''}`;
+        `${c.instanceId}:${c.hp}:${c.maxHp}:${c.atk}:${c.shieldAmount ?? 0}:${c.power}:${c.level ?? 1}:${c.silencedRounds}:${Array.from(c.conditions).sort().join(',')}:${c.imprisonedUnit?.instanceId ?? ''}`;
       return JSON.stringify({
         r: snap.round,
         rtn: snap.roundTurnNumber,
@@ -2113,14 +2229,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   // Helper unificado para renascimento do General Bor (Mesofênix):
   // +50% em todos os atributos, Cura e Bravura permanentes até o fim do combate, preservando Ressurreição intacta.
   const applyBorPhoenixRevival = useCallback((u: CardInstance): void => {
-    u.hp = Math.max(1, Math.round(u.maxHp * 1.5));
+    u.hp = Math.max(1, roundGameValue(u.maxHp * 1.5));
     u.maxHp = u.hp;
-    u.atk = Math.round(u.atk * 1.5);
+    u.atk = roundGameValue(u.atk * 1.5);
     u.baseAtk = Math.max(u.baseAtk, u.atk);
-    u.def = Math.round(u.def * 1.5);
-    u.baseDef = Math.max(u.baseDef, u.def);
-    u.icePeakDefense = Math.max(u.icePeakDefense ?? 0, u.def);
-    const borPowerGain = Math.max(0, Math.round(u.power * 1.5) - u.power);
+    const borPowerGain = Math.max(0, roundGameValue(u.power * 1.5) - u.power);
     addPowerPoints(u, borPowerGain, false);
     u.borPhoenixRevived = true;
     u.conditions.add('cura');
@@ -2133,17 +2246,20 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     u.conditions.delete('sangramento');
     u.conditions.delete('queimadura');
     u.conditions.delete('enfraquecido');
+    u.conditions.delete('berserker');
     removeCardConditionSource(u, 'atordoado');
     removeCardConditionSource(u, 'dormindo');
     removeCardConditionSource(u, 'corrosao');
     removeCardConditionSource(u, 'sangramento');
     removeCardConditionSource(u, 'queimadura');
     removeCardConditionSource(u, 'enfraquecido');
+    removeCardConditionSource(u, 'berserker');
     u.corrosaoRoundsRemaining = 0;
     u.sangramentoRoundsRemaining = 0;
     u.sangramentoMarks = 0;
     u.burnTurnsRemaining = 0;
     u.enfraquecidoRoundsRemaining = 0;
+    u.berserkerRoundsRemaining = 0;
     if (u.sapience != null) u.sapience = u.maxHp;
   }, []);
 
@@ -2266,6 +2382,15 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         'spell'
       );
     }
+    if (activeXadrezStateRef.current && nextRound > activeXadrezStateRef.current.activatedRound) {
+      const expiredKing = activeXadrezStateRef.current.kingName;
+      activeXadrezStateRef.current = null;
+      setActiveXadrezState(null);
+      addLog(
+        `♟️ [XADREZ] O REI (${expiredKing}) sobreviveu à rodada do Xeque-Mate! A marca CHECK MATE expirou e a passiva não se repete nesta partida.`,
+        'info'
+      );
+    }
     setTurnTimeLeft(30);
     setSelectedAttackerIds([]);
     setDeclaredAttackers([]);
@@ -2337,6 +2462,29 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               ...c,
               conditionSources: c.conditionSources ? { ...c.conditionSources } : undefined,
             };
+            const wasVotoSilencedAtStart = isCardConditionsSilencedByVoto(next);
+            const pausedVotoCounters = wasVotoSilencedAtStart
+              ? {
+                  stunRoundsRemaining: next.stunRoundsRemaining,
+                  criticoRoundsRemaining: next.criticoRoundsRemaining,
+                  tenacidadeRoundsRemaining: next.tenacidadeRoundsRemaining,
+                  lifeStealRoundsRemaining: next.lifeStealRoundsRemaining,
+                  doubleAttackRoundsRemaining: next.doubleAttackRoundsRemaining,
+                  enfraquecidoRoundsRemaining: next.enfraquecidoRoundsRemaining,
+                  berserkerRoundsRemaining: next.berserkerRoundsRemaining,
+                  freezeRoundsRemaining: next.freezeRoundsRemaining,
+                  entorpecerRoundsRemaining: next.entorpecerRoundsRemaining,
+                  barreiraRoundsRemaining: next.barreiraRoundsRemaining,
+                  eletrificadoRoundsRemaining: next.eletrificadoRoundsRemaining,
+                  burnTurnsRemaining: next.burnTurnsRemaining,
+                  curaTurnsRemaining: next.curaTurnsRemaining,
+                  pragaRoundsRemaining: next.pragaRoundsRemaining,
+                  corrosaoRoundsRemaining: next.corrosaoRoundsRemaining,
+                  sangramentoRoundsRemaining: next.sangramentoRoundsRemaining,
+                  sleepRoundsRemaining: next.sleepRoundsRemaining,
+                }
+              : null;
+            let votoJustExpired = false;
             // Clear temporary conditions (bravura, furtividade if temporary, ressurreicao)
             const conds = new Set(c.conditions);
             if (isOSolLevel2Immortal(next)) {
@@ -2350,8 +2498,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 maxHp: 999999,
                 atk: 999999,
                 baseAtk: 999999,
-                def: 999999,
-                baseDef: 999999,
                 power: 999999,
                 basePower: 999999,
                 peakPower: 999999,
@@ -2376,8 +2522,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 baseSapience: 999999,
                 atk: 0,
                 baseAtk: 0,
-                def: 0,
-                baseDef: 0,
                 power: 999999,
                 basePower: 999999,
                 peakPower: 999999,
@@ -2401,6 +2545,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               removeCardConditionSource(next, 'ressurreicao');
             } else {
               conds.add('ressurreicao'); // Concessão Divina mantém Ressurreição ativa até ser consumida
+            }
+            if (conds.has('check_mate')) {
+              conds.delete('check_mate'); // CHECK MATE (Xadrez) dura apenas na rodada em que foi ativado
+              removeCardConditionSource(next, 'check_mate');
             }
 
             // Crítico temporário concedido por Grão-mestre (dura 1 rodada)
@@ -2430,6 +2578,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 }
                 next.basePower = Math.max(0, next.basePower - buffAmt);
                 next.tempPowerBuffAmount = 0;
+                next.tempPowerBuffSource = undefined;
                 syncClassPowerBonuses(next);
               }
             }
@@ -2452,7 +2601,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             }
 
             const isLegendarySaniel = c.templateId === 'n_seniel' || c.name.toLowerCase().includes('seniel') || c.name.toLowerCase().includes('saniel');
-            if (c.templateId !== 'g_corcel' && !isLegendarySaniel) {
+            if (!isLegendarySaniel) {
               conds.delete('furtividade');
               removeCardConditionSource(next, 'furtividade');
             }
@@ -2502,6 +2651,16 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               }
             }
 
+            // Berserker (Imortalidade de Combate — Fúria do Dragão): ativo até o fim da rodada seguinte (2 rodadas)
+            if (next.berserkerRoundsRemaining && next.berserkerRoundsRemaining > 0) {
+              next.berserkerRoundsRemaining -= 1;
+              if (next.berserkerRoundsRemaining <= 0) {
+                conds.delete('berserker');
+                removeCardConditionSource(next, 'berserker');
+                addLog(`💢 O efeito BERSERKER de ${c.name} cessou ao fim da rodada.`, 'info');
+              }
+            }
+
             // Regra de SONO: Se houver Lunario Nível 2 na mesa, o Sono é preservado para ser devorado por Lunario!
             // Caso contrário, respeita a quantidade de rodadas de quem aplicou o efeito antes de despertar.
             if (c.templateId !== 'n_ilio' && conds.has('dormindo') && !hasAnyLunarioLvl2OnField) {
@@ -2520,13 +2679,15 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               }
             }
 
-            // Condition: Cura regenerates 9 HP each round (blocked if afflicted by Corrosão)
+            // Condition: Regeneração recovers 25% Max Vida per round
             if (conds.has('cura') && c.hp > 0) {
               if (hasCorrosao(c)) {
-                addLog(`🧪🚫 [Corrosão] ${c.name} teve toda a regeneração de Cura cortada pela Corrosão!`, 'info');
+                addLog(`🧪🚫 [Corrosão] ${c.name} teve toda a Regeneração cortada pela Corrosão!`, 'info');
               } else {
-                const healed = Math.min(c.maxHp, c.hp + 9);
+                const regenDelta = computeRoundRegeneracaoAmount(c);
+                const healed = Math.min(c.maxHp, c.hp + regenDelta);
                 next.hp = healed;
+                if (next.sapience != null) next.sapience = healed;
                 queueConditionVfx([
                   {
                     condition: 'cura',
@@ -2535,7 +2696,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     targetSide: isPlayerBoard ? 'player' : 'opponent',
                   },
                 ]);
-                addLog(`💚 [Cura Ativa] ${c.name} regenerou +9 de Vida (Vida atual: ${next.hp}/${c.maxHp})!`, 'spell');
+                addLog(
+                  `💚 [Regeneração · 25%] ${c.name} recuperou +${regenDelta} de Vida (Vida atual: ${next.hp}/${c.maxHp})!`,
+                  'spell'
+                );
                 const isCharmagonUnit =
                   (c.templateId === 'n_charmagon' || c.templateId === 'm_charmagon' || c.name.toLowerCase().includes('charmagon')) &&
                   c.silencedRounds === 0;
@@ -2543,7 +2707,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   next.atk += 3;
                   next.baseAtk += 3;
                   addPowerPoints(next, 3);
-                  addLog(`🐉 [Charmagon] Recebeu Cura e ganhou +3 de Ataque e +3 de Poder (Atk: ${next.atk}, Poder: ${next.power})!`, 'spell');
+                  addLog(`🐉 [Charmagon] Recebeu Regeneração e ganhou +3 de Ataque e +3 de Poder (Atk: ${next.atk}, Poder: ${next.power})!`, 'spell');
                 }
               }
               if (next.curaTurnsRemaining && next.curaTurnsRemaining > 0) {
@@ -2555,7 +2719,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 ) {
                   conds.delete('cura');
                   removeCardConditionSource(next, 'cura');
-                  addLog(`💚 O efeito temporário de Cura sobre ${c.name} terminou.`, 'info');
+                  addLog(`💚 O efeito temporário de Regeneração sobre ${c.name} terminou.`, 'info');
                 }
               }
             }
@@ -2573,7 +2737,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 next.maxHp += 5;
                 next.atk += 5;
                 next.baseAtk += 5;
-                addDefensePoints(next, 5);
                 addPowerPoints(next, 5);
 
                 const newRemaining = remaining - 1;
@@ -2595,7 +2758,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   removeCardConditionSource(next, 'bravura');
                   removeCardConditionSource(next, 'critico');
                   addLog(
-                    `😴 [Sono Telúrico] Ilio, o Colosso encerrou a rodada dormindo e recebeu +5 em todos os atributos (Vida ${next.hp}/${next.maxHp}, Atk ${next.atk}, Def ${next.def}, Poder ${next.power})! Resta ${newRemaining} rodada de sono...`,
+                    `😴 [Sono Telúrico] Ilio, o Colosso encerrou a rodada dormindo e recebeu +5 em todos os atributos (Vida ${next.hp}/${next.maxHp}, Atk ${next.atk}, Poder ${next.power})! Resta ${newRemaining} rodada de sono...`,
                     'spell'
                   );
                 } else {
@@ -2609,7 +2772,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   setCardConditionSource(next, 'critico', 'efeito_unico_proprio', next.name);
                   sound.playSpell();
                   addLog(
-                    `⚡ Ilio, o Colosso DESPERTOU com +5 em todos os atributos (Vida ${next.hp}/${next.maxHp}, Atk ${next.atk}, Def ${next.def}, Poder ${next.power}) e recebeu BRAVURA e CRÍTICO!`,
+                    `⚡ Ilio, o Colosso DESPERTOU com +5 em todos os atributos (Vida ${next.hp}/${next.maxHp}, Atk ${next.atk}, Poder ${next.power}) e recebeu BRAVURA e CRÍTICO!`,
                     'spell'
                   );
                 }
@@ -2706,7 +2869,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               }
             }
 
-            // Voto do Silêncio: mantém o Poder zerado por 2 rodadas; ao fim das 2 rodadas, retorna ao valor original salvo
+            // Voto do Silêncio: mantém Poder zerado e condições suspensas por 2 rodadas; ao fim das 2 rodadas, restaura ambos
             if (next.votoSilencioSavedPower !== undefined || (next.votoSilencioRoundsRemaining ?? 0) > 0) {
               const currentRem = next.votoSilencioRoundsRemaining ?? (prevVotoRounds > 0 ? prevVotoRounds : 1);
               const nextRem = currentRem - 1;
@@ -2722,6 +2885,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 next.votoSilencioSavedPower = undefined;
                 next.votoSilencioRoundsRemaining = 0;
                 syncClassPowerBonuses(next);
+                votoJustExpired = true;
               }
             }
 
@@ -2745,24 +2909,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 next.power = next.basePower + xuryBonus;
                 next.peakPower = next.power;
                 if (tpl) {
-                  next.icePowerDefGranted = 0;
-                  next.teluricoPowerHpGranted = 0;
-                  next.teluricoPowerDefGranted = 0;
-                  next.neutroPowerHpGranted = 0;
+                  next.unifiedExtraHpGranted = 0;
                   next.neutroPowerAtkGranted = 0;
-                  next.neutroPowerDefGranted = 0;
-                  next.votoSilencioTeluricoBonusRemoved = undefined;
-                  next.votoSilencioTeluricoHpRemoved = undefined;
-                  next.votoSilencioTeluricoDefBonusRemoved = undefined;
-                  next.votoSilencioTeluricoDefRemoved = undefined;
-                  next.votoSilencioGeloBonusRemoved = undefined;
-                  next.votoSilencioGeloDefRemoved = undefined;
-                  next.votoSilencioNeutroHpBonusRemoved = undefined;
-                  next.votoSilencioNeutroHpRemoved = undefined;
+                  next.votoSilencioUnifiedBonusRemoved = undefined;
+                  next.votoSilencioUnifiedHpRemoved = undefined;
                   next.votoSilencioNeutroAtkBonusRemoved = undefined;
                   next.votoSilencioNeutroAtkRemoved = undefined;
-                  next.votoSilencioNeutroDefBonusRemoved = undefined;
-                  next.votoSilencioNeutroDefRemoved = undefined;
                   syncClassPowerBonuses(next);
                   if (tpl.id === 'm_moira' || tpl.id === 'm_titano' || tpl.id === 'g_sebastian') {
                     conds.add('ataque_duplo');
@@ -2779,8 +2931,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     setCardConditionSource(next, 'enfrentar', 'efeito_unico_proprio', next.name);
                   }
                   if (tpl.id === 'g_corcel') {
-                    conds.add('furtividade');
-                    setCardConditionSource(next, 'furtividade', 'passiva_propria', next.name);
+                    conds.add('etereo');
+                    setCardConditionSource(next, 'etereo', 'efeito_unico_proprio', next.name);
                   }
                   if (tpl.id === 'n_polus') {
                     conds.add('critico');
@@ -2840,7 +2992,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               next.atlazielTorporSourceSide = undefined;
             }
 
-            // Decrement Imunidade rounds (Herox)
+            // Decrement Imunidade rounds (Herox / Carmen)
             if (next.immunedRounds && next.immunedRounds > 0) {
               next.immunedRounds -= 1;
               if (next.immunedRounds <= 0) {
@@ -2849,6 +3001,24 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 addLog(`🌟 A Imunidade de ${next.name} expirou!`, 'info');
               } else {
                 addLog(`🌟 ${next.name} mantém Imunidade absoluta (${next.immunedRounds} rodada(s) restante(s))!`, 'info');
+              }
+            }
+
+            // Decrement Carmen temporary shield rounds (3 rodadas)
+            if (next.carmenShieldRoundsRemaining && next.carmenShieldRoundsRemaining > 0) {
+              next.carmenShieldRoundsRemaining -= 1;
+              if (next.carmenShieldRoundsRemaining <= 0) {
+                const expiredShield = Math.max(0, next.carmenShieldAmount || 0);
+                next.carmenShieldAmount = 0;
+                if (expiredShield > 0) {
+                  const remainingShield = Math.max(0, (next.shieldAmount || 0) - expiredShield);
+                  next.shieldAmount = remainingShield;
+                  if (remainingShield <= 0) {
+                    conds.delete('escudo');
+                    removeCardConditionSource(next, 'escudo');
+                  }
+                }
+                addLog(`🛡️✨ O Escudo Rúnico temporário de Carmen sobre ${next.name} expirou!`, 'info');
               }
             }
 
@@ -2872,6 +3042,38 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             }
 
             next.conditions = conds;
+            if (pausedVotoCounters) {
+              // Preserva a duração restante das condições suspensas durante o Voto do Silêncio
+              next.stunRoundsRemaining = pausedVotoCounters.stunRoundsRemaining;
+              next.criticoRoundsRemaining = pausedVotoCounters.criticoRoundsRemaining;
+              next.tenacidadeRoundsRemaining = pausedVotoCounters.tenacidadeRoundsRemaining;
+              next.lifeStealRoundsRemaining = pausedVotoCounters.lifeStealRoundsRemaining;
+              next.doubleAttackRoundsRemaining = pausedVotoCounters.doubleAttackRoundsRemaining;
+              next.enfraquecidoRoundsRemaining = pausedVotoCounters.enfraquecidoRoundsRemaining;
+              next.berserkerRoundsRemaining = pausedVotoCounters.berserkerRoundsRemaining;
+              next.freezeRoundsRemaining = pausedVotoCounters.freezeRoundsRemaining;
+              next.entorpecerRoundsRemaining = pausedVotoCounters.entorpecerRoundsRemaining;
+              next.barreiraRoundsRemaining = pausedVotoCounters.barreiraRoundsRemaining;
+              next.eletrificadoRoundsRemaining = pausedVotoCounters.eletrificadoRoundsRemaining;
+              next.burnTurnsRemaining = pausedVotoCounters.burnTurnsRemaining;
+              next.curaTurnsRemaining = pausedVotoCounters.curaTurnsRemaining;
+              next.pragaRoundsRemaining = pausedVotoCounters.pragaRoundsRemaining;
+              next.corrosaoRoundsRemaining = pausedVotoCounters.corrosaoRoundsRemaining;
+              next.sangramentoRoundsRemaining = pausedVotoCounters.sangramentoRoundsRemaining;
+              next.sleepRoundsRemaining = pausedVotoCounters.sleepRoundsRemaining;
+            }
+            if (isCardConditionsSilencedByVoto(next)) {
+              enforceVotoSilencioConditionBlock(next);
+            } else if (votoJustExpired) {
+              const hadSuspended = (next.votoSilencioSuspendedConditions?.length ?? 0) > 0;
+              restoreCardConditionsFromVotoSilencio(next);
+              if (hadSuspended) {
+                addLog(
+                  `🔊 [Voto do Silêncio] O silenciamento sobre ${next.name} expirou: Poder e efeitos de condição suspensos foram restaurados!`,
+                  'info'
+                );
+              }
+            }
             next.canActThisRound = true;
             return next;
           });
@@ -3028,6 +3230,153 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           }
         }
 
+        // Árbitro do Cósmos gera Drenar Éter (Fugaz) na mão a cada início de rodada
+        const arbitroCount = updatedBoard.filter(
+          (c) => isArbitroCosmosCard(c) && c.hp > 0 && c.silencedRounds === 0
+        ).length;
+        if (arbitroCount > 0) {
+          const drenarTemplate = CARD_TEMPLATES.find((t) => t.id === 'token_drenar_eter');
+          if (drenarTemplate) {
+            const maxHandCap = getMaxHandSize(updatedBoard);
+            for (let i = 0; i < arbitroCount; i++) {
+              if (nextHand.length + drawnCards.length >= maxHandCap) break;
+              const drenarInst = createCardInstance(drenarTemplate);
+              drenarInst.isFugaz = true;
+              drenarInst.isGeneratedCard = true;
+              drawnCards.push(drenarInst);
+            }
+            sound.playSpell();
+            addLog(`🧬✨ [Árbitro do Cósmos] Gerou Drenar Éter (Fugaz) na sua mão!`, 'spell');
+          }
+        }
+
+        // Pontífice Daniel (com classe Divino): A cada 2 rodadas CURA todos os seus aliados individualmente (60% da Vida Máxima de cada unidade)
+        const divineDanielsP = updatedBoard.filter(
+          (c) =>
+            isDivineDanielCard(c) &&
+            c.hp > 0 &&
+            c.silencedRounds === 0 &&
+            !c.conditions.has('silencio')
+        );
+        divineDanielsP.forEach((daniel) => {
+          daniel.danielDivinoHealCounter = (daniel.danielDivinoHealCounter || 0) + 1;
+          if (daniel.danielDivinoHealCounter >= 2) {
+            daniel.danielDivinoHealCounter = 0;
+            const healedIds: string[] = [];
+            const curaVfxEvents: Array<Omit<ConditionVfxEvent, 'id'>> = [];
+            const healDetails: string[] = [];
+            updatedBoard.forEach((ally) => {
+              if (ally.hp <= 0) return;
+              if (hasCorrosao(ally)) {
+                healDetails.push(`${ally.name} (bloqueado por Corrosão)`);
+                return;
+              }
+              const healAmt = computeInstantCuraAmount(ally);
+              ally.hp = Math.min(ally.maxHp, ally.hp + healAmt);
+              if (ally.sapience != null) ally.sapience = ally.hp;
+              const isCharmagon =
+                (ally.templateId === 'g_charmagon' || ally.name.toLowerCase().includes('charmagon')) &&
+                ally.silencedRounds === 0;
+              if (isCharmagon) {
+                ally.atk += 3;
+                ally.baseAtk += 3;
+                addPowerPoints(ally, 3);
+              }
+              healedIds.push(ally.instanceId);
+              curaVfxEvents.push({
+                condition: 'cura',
+                targetUnitId: ally.instanceId,
+                targetUnitName: ally.name,
+                targetSide: 'player',
+                labelOverride: `❤️ CURA (+${healAmt} VIDA)`,
+              });
+              healDetails.push(`${ally.name} (+${healAmt})`);
+            });
+            if (healedIds.length > 0) {
+              sound.playSpell();
+              queueConditionVfx(curaVfxEvents);
+              queueUnitVfx({
+                type: 'o_sol_heal_helio',
+                sourceId: daniel.instanceId,
+                targetIds: healedIds,
+                ownerSide: 'player',
+                label: '✝️❤️ PONTÍFICE DANIEL (DIVINO) · CURA EM TODOS OS ALIADOS!',
+              });
+              addLog(
+                `✝️❤️ [${daniel.name} · Classe Divino] A cada 2 rodadas curou todos os aliados individualmente (60% da Vida Máxima de cada unidade): ${healDetails.join(', ')}!`,
+                'spell'
+              );
+            }
+          }
+        });
+
+        // Florélia: A cada início de rodada gera uma Planta Carnívora na mesa (se houver espaço)
+        const floreliaCount = updatedBoard.filter(
+          (c) => isFloreliaCard(c) && c.hp > 0 && c.silencedRounds === 0
+        ).length;
+        if (floreliaCount > 0) {
+          const plantaTpl = CARD_TEMPLATES.find((t) => t.id === 'token_planta_carnivora');
+          const maxBoardSlotsP = p.maxBoardSlots ?? 5;
+          let spawnedPlants = 0;
+          if (plantaTpl) {
+            for (let i = 0; i < floreliaCount; i++) {
+              if (updatedBoard.length >= maxBoardSlotsP) break;
+              const plantaInst = createCardInstance(plantaTpl);
+              updatedBoard.push(plantaInst);
+              spawnedPlants += 1;
+            }
+          }
+          if (spawnedPlants > 0) {
+            sound.playSummon();
+            addLog(
+              `🌿🪴 [Florélia] Germinou ${spawnedPlants} Planta(s) Carnívora(s) em sua mesa no início da rodada!`,
+              'spell'
+            );
+          }
+        }
+
+        // Planta Carnívora: A cada início de rodada aplica CORROSÃO (1 rodada) em um inimigo aleatório (prioriza sem Corrosão)
+        const activePlantasP = updatedBoard.filter(
+          (c) => isPlantaCarnivoraCard(c) && c.hp > 0 && c.silencedRounds === 0
+        );
+        if (activePlantasP.length > 0) {
+          const plantSources = activePlantasP.map((pl) => ({ id: pl.instanceId, name: pl.name }));
+          setTimeout(() => {
+            setOpponent((prevEnemy) => {
+              const nextBoard = prevEnemy.board.map((c) => ({
+                ...c,
+                conditions: new Set(c.conditions),
+                conditionSources: c.conditionSources ? { ...c.conditionSources } : undefined,
+              }));
+              const candidates = nextBoard.filter((c) => c.hp > 0 && !c.conditions.has('imunidade'));
+              if (candidates.length === 0) return prevEnemy;
+              const vfxEvents: Array<Omit<ConditionVfxEvent, 'id'>> = [];
+              plantSources.forEach((src) => {
+                const withoutCorrosao = candidates.filter((c) => !hasCorrosao(c));
+                const pool = withoutCorrosao.length > 0 ? withoutCorrosao : candidates;
+                const picked = pool[Math.floor(Math.random() * pool.length)];
+                if (!picked) return;
+                const wasRenewed = hasCorrosao(picked);
+                picked.conditions.add('corrosao');
+                picked.corrosaoRoundsRemaining = Math.max(picked.corrosaoRoundsRemaining || 0, 1);
+                setCardConditionSource(picked, 'corrosao', 'unidade_inimiga', src.name);
+                vfxEvents.push({
+                  condition: 'corrosao',
+                  targetUnitId: picked.instanceId,
+                  targetUnitName: picked.name,
+                  targetSide: 'opponent',
+                });
+                addLog(
+                  `🪴🧪 [${src.name}] ${wasRenewed ? 'Renovou' : 'Aplicou'} CORROSÃO (1 rodada) em ${picked.name}!`,
+                  'spell'
+                );
+              });
+              if (vfxEvents.length > 0) queueConditionVfx(vfxEvents);
+              return { ...prevEnemy, board: nextBoard };
+            });
+          }, 230);
+        }
+
         const nextTotalDrawn = (p.totalCardsDrawnMatch || 0) + drawnCards.length;
         const syncKarcelios = (cards: CardInstance[]) =>
           cards.map((c) => {
@@ -3115,28 +3464,54 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         }
 
         const nextPlayerManaPatch = (() => {
-          const nextManaState = computeNextRoundManaState(p, nextRound);
-          sound.playManaRefill(nextManaState.maxMana);
+          const nextManaState = computeNextRoundManaState({ ...p, board: updatedBoard }, nextRound);
+          const nakarCount = updatedBoard.filter(
+            (c) => isNakarCard(c) && c.hp > 0 && c.silencedRounds === 0
+          ).length;
+          let finalMana = nextManaState.mana;
+          let finalMaxMana = nextManaState.maxMana;
+          let finalSkillMana = nextManaState.skillMana;
+          let nakarAdded = 0;
+          for (let i = 0; i < nakarCount; i++) {
+            if (finalMana < finalMaxMana) {
+              finalMana += 1;
+              nakarAdded += 1;
+            } else if (finalSkillMana < nextManaState.maxReserve) {
+              finalSkillMana += 1;
+              nakarAdded += 1;
+            } else if (finalMana < MAX_MANA_FRACTALS) {
+              finalMana += 1;
+              finalMaxMana = Math.max(finalMaxMana, finalMana);
+              nakarAdded += 1;
+            }
+          }
+          sound.playManaRefill(finalMaxMana);
           const milestoneNote =
             nextRound === 3
               ? ' [Marco Rodada 3: 2º Fractal Principal + 1º da Reserva liberados!]'
               : nextRound === 5
-              ? ' [Marco Rodada 5: 3º Fractal Principal + 2º da Reserva liberados (Teto 5)!]'
+              ? ' [Marco Rodada 5: 3º Fractal Principal + 2º da Reserva liberados!]'
+              : nextRound === 7
+              ? ' [Marco Rodada 7: 4º Fractal Principal liberado (Teto 6)!]'
               : '';
           const reserveNote =
             nextManaState.transferredToSkill > 0
-              ? ` (+${nextManaState.transferredToSkill} sobra → Reserva ${nextManaState.skillMana}/${nextManaState.maxReserve})`
+              ? ` (+${nextManaState.transferredToSkill} sobra → Reserva ${finalSkillMana}/${nextManaState.maxReserve})`
               : nextManaState.maxReserve > 0
-              ? ` · Reserva: ${nextManaState.skillMana}/${nextManaState.maxReserve}`
+              ? ` · Reserva: ${finalSkillMana}/${nextManaState.maxReserve}`
+              : '';
+          const nakarNote =
+            nakarAdded > 0
+              ? ` · 💧 [Nakar] +${nakarAdded} Mana gerada (+${nakarCount} teto de Recarga)`
               : '';
           addLog(
-            `💎 [Mana de Habilidades] Rodada ${nextRound}: ${nextManaState.mana}/${nextManaState.maxMana} Principal${reserveNote}.${milestoneNote}`,
+            `💎 [Mana de Habilidades] Rodada ${nextRound}: ${finalMana}/${finalMaxMana} Principal${reserveNote}.${milestoneNote}${nakarNote}`,
             'info'
           );
           return {
-            mana: nextManaState.mana,
-            maxMana: nextManaState.maxMana,
-            skillMana: nextManaState.skillMana,
+            mana: finalMana,
+            maxMana: finalMaxMana,
+            skillMana: finalSkillMana,
           };
         })();
 
@@ -3300,6 +3675,151 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           }
         }
 
+        // Árbitro do Cósmos oponente gera Drenar Éter (Fugaz) na mão a cada início de rodada
+        const oppArbitroCount = updatedBoard.filter(
+          (c) => isArbitroCosmosCard(c) && c.hp > 0 && c.silencedRounds === 0
+        ).length;
+        if (oppArbitroCount > 0) {
+          const drenarTemplate = CARD_TEMPLATES.find((t) => t.id === 'token_drenar_eter');
+          if (drenarTemplate) {
+            const maxHandCap = getMaxHandSize(updatedBoard);
+            for (let i = 0; i < oppArbitroCount; i++) {
+              if (nextHand.length + drawnCards.length >= maxHandCap) break;
+              const drenarInst = createCardInstance(drenarTemplate);
+              drenarInst.isFugaz = true;
+              drenarInst.isGeneratedCard = true;
+              drawnCards.push(drenarInst);
+            }
+            addLog(`🧬✨ [Árbitro do Cósmos] ${o.name} gerou Drenar Éter (Fugaz) na mão!`, 'spell');
+          }
+        }
+
+        // Pontífice Daniel oponente (com classe Divino): A cada 2 rodadas CURA todos os seus aliados individualmente (60% da Vida Máxima de cada unidade)
+        const divineDanielsO = updatedBoard.filter(
+          (c) =>
+            isDivineDanielCard(c) &&
+            c.hp > 0 &&
+            c.silencedRounds === 0 &&
+            !c.conditions.has('silencio')
+        );
+        divineDanielsO.forEach((daniel) => {
+          daniel.danielDivinoHealCounter = (daniel.danielDivinoHealCounter || 0) + 1;
+          if (daniel.danielDivinoHealCounter >= 2) {
+            daniel.danielDivinoHealCounter = 0;
+            const healedIds: string[] = [];
+            const curaVfxEvents: Array<Omit<ConditionVfxEvent, 'id'>> = [];
+            const healDetails: string[] = [];
+            updatedBoard.forEach((ally) => {
+              if (ally.hp <= 0) return;
+              if (hasCorrosao(ally)) {
+                healDetails.push(`${ally.name} (bloqueado por Corrosão)`);
+                return;
+              }
+              const healAmt = computeInstantCuraAmount(ally);
+              ally.hp = Math.min(ally.maxHp, ally.hp + healAmt);
+              if (ally.sapience != null) ally.sapience = ally.hp;
+              const isCharmagon =
+                (ally.templateId === 'g_charmagon' || ally.name.toLowerCase().includes('charmagon')) &&
+                ally.silencedRounds === 0;
+              if (isCharmagon) {
+                ally.atk += 3;
+                ally.baseAtk += 3;
+                addPowerPoints(ally, 3);
+              }
+              healedIds.push(ally.instanceId);
+              curaVfxEvents.push({
+                condition: 'cura',
+                targetUnitId: ally.instanceId,
+                targetUnitName: ally.name,
+                targetSide: 'opponent',
+                labelOverride: `❤️ CURA (+${healAmt} VIDA)`,
+              });
+              healDetails.push(`${ally.name} (+${healAmt})`);
+            });
+            if (healedIds.length > 0) {
+              sound.playSpell();
+              queueConditionVfx(curaVfxEvents);
+              queueUnitVfx({
+                type: 'o_sol_heal_helio',
+                sourceId: daniel.instanceId,
+                targetIds: healedIds,
+                ownerSide: 'opponent',
+                label: '✝️❤️ PONTÍFICE DANIEL (DIVINO) · CURA EM TODOS OS ALIADOS!',
+              });
+              addLog(
+                `✝️❤️ [${daniel.name} Inimigo · Classe Divino] A cada 2 rodadas curou todos os aliados de ${o.name} individualmente (60% da Vida Máxima de cada unidade): ${healDetails.join(', ')}!`,
+                'spell'
+              );
+            }
+          }
+        });
+
+        // Florélia oponente: A cada início de rodada gera uma Planta Carnívora na mesa
+        const oppFloreliaCount = updatedBoard.filter(
+          (c) => isFloreliaCard(c) && c.hp > 0 && c.silencedRounds === 0
+        ).length;
+        if (oppFloreliaCount > 0) {
+          const plantaTpl = CARD_TEMPLATES.find((t) => t.id === 'token_planta_carnivora');
+          const maxBoardSlotsO = o.maxBoardSlots ?? 5;
+          let spawnedPlants = 0;
+          if (plantaTpl) {
+            for (let i = 0; i < oppFloreliaCount; i++) {
+              if (updatedBoard.length >= maxBoardSlotsO) break;
+              const plantaInst = createCardInstance(plantaTpl);
+              updatedBoard.push(plantaInst);
+              spawnedPlants += 1;
+            }
+          }
+          if (spawnedPlants > 0) {
+            addLog(
+              `🌿🪴 [Florélia] ${o.name} germinou ${spawnedPlants} Planta(s) Carnívora(s) na mesa no início da rodada!`,
+              'spell'
+            );
+          }
+        }
+
+        // Planta Carnívora oponente: Aplica CORROSÃO (1 rodada) em um inimigo aleatório (prioriza sem Corrosão)
+        const activePlantasO = updatedBoard.filter(
+          (c) => isPlantaCarnivoraCard(c) && c.hp > 0 && c.silencedRounds === 0
+        );
+        if (activePlantasO.length > 0) {
+          const plantSources = activePlantasO.map((pl) => ({ id: pl.instanceId, name: pl.name }));
+          setTimeout(() => {
+            setPlayer((prevEnemy) => {
+              const nextBoard = prevEnemy.board.map((c) => ({
+                ...c,
+                conditions: new Set(c.conditions),
+                conditionSources: c.conditionSources ? { ...c.conditionSources } : undefined,
+              }));
+              const candidates = nextBoard.filter((c) => c.hp > 0 && !c.conditions.has('imunidade'));
+              if (candidates.length === 0) return prevEnemy;
+              const vfxEvents: Array<Omit<ConditionVfxEvent, 'id'>> = [];
+              plantSources.forEach((src) => {
+                const withoutCorrosao = candidates.filter((c) => !hasCorrosao(c));
+                const pool = withoutCorrosao.length > 0 ? withoutCorrosao : candidates;
+                const picked = pool[Math.floor(Math.random() * pool.length)];
+                if (!picked) return;
+                const wasRenewed = hasCorrosao(picked);
+                picked.conditions.add('corrosao');
+                picked.corrosaoRoundsRemaining = Math.max(picked.corrosaoRoundsRemaining || 0, 1);
+                setCardConditionSource(picked, 'corrosao', 'unidade_inimiga', src.name);
+                vfxEvents.push({
+                  condition: 'corrosao',
+                  targetUnitId: picked.instanceId,
+                  targetUnitName: picked.name,
+                  targetSide: 'player',
+                });
+                addLog(
+                  `🪴🧪 [${src.name}] ${wasRenewed ? 'Renovou' : 'Aplicou'} CORROSÃO (1 rodada) em ${picked.name}!`,
+                  'spell'
+                );
+              });
+              if (vfxEvents.length > 0) queueConditionVfx(vfxEvents);
+              return { ...prevEnemy, board: nextBoard };
+            });
+          }, 260);
+        }
+
         const nextTotalDrawn = (o.totalCardsDrawnMatch || 0) + drawnCards.length;
         const syncKarcelios = (cards: CardInstance[]) =>
           cards.map((c) => {
@@ -3328,11 +3848,37 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         }
 
         const nextOpponentManaPatch = (() => {
-          const nextManaState = computeNextRoundManaState(o, nextRound);
+          const nextManaState = computeNextRoundManaState({ ...o, board: updatedBoard }, nextRound);
+          const oppNakarCount = updatedBoard.filter(
+            (c) => isNakarCard(c) && c.hp > 0 && c.silencedRounds === 0
+          ).length;
+          let finalMana = nextManaState.mana;
+          let finalMaxMana = nextManaState.maxMana;
+          let finalSkillMana = nextManaState.skillMana;
+          let nakarAdded = 0;
+          for (let i = 0; i < oppNakarCount; i++) {
+            if (finalMana < finalMaxMana) {
+              finalMana += 1;
+              nakarAdded += 1;
+            } else if (finalSkillMana < nextManaState.maxReserve) {
+              finalSkillMana += 1;
+              nakarAdded += 1;
+            } else if (finalMana < MAX_MANA_FRACTALS) {
+              finalMana += 1;
+              finalMaxMana = Math.max(finalMaxMana, finalMana);
+              nakarAdded += 1;
+            }
+          }
+          if (nakarAdded > 0) {
+            addLog(
+              `💧 [Nakar] ${o.name} gerou +${nakarAdded} Mana no início da rodada (+${oppNakarCount} teto de Recarga)!`,
+              'spell'
+            );
+          }
           return {
-            mana: nextManaState.mana,
-            maxMana: nextManaState.maxMana,
-            skillMana: nextManaState.skillMana,
+            mana: finalMana,
+            maxMana: finalMaxMana,
+            skillMana: finalSkillMana,
           };
         })();
 
@@ -3481,7 +4027,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
               if (isObliteratedByEmpoweredLunario) {
                 c.hp = 0;
-                c.def = 0;
+                c.shieldAmount = 0;
+                c.conditions.delete('escudo');
+                removeCardConditionSource(c, 'escudo');
                 if (c.sapience != null) c.sapience = 0;
                 c.conditions.add('obliteracao');
                 c.conditions.delete('ressurreicao');
@@ -3517,22 +4065,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 return;
               }
 
-              // Normal Deal 7 damage to Resistance (Def first, then HP/Sapience)
-              const dmg = 7;
-              if (c.def >= dmg) {
-                c.def -= dmg;
-              } else {
-                const rem = dmg - c.def;
-                c.def = 0;
-                c.hp = Math.max(0, c.hp - rem);
-                if (c.sapience != null) {
-                  c.sapience = Math.max(0, c.sapience - rem);
-                }
-              }
+              // Normal: causa 7 de dano (absorvido por Escudo ativo se houver, depois Vida/Sapiência)
+              applyUnifiedDamage(c, 7, false);
 
               if (c.hp <= 0) {
                 addLog(
-                  `🌙💀 [Lunario - Devorador de Sonhos] Consumiu o Sono de ${c.name} (${ownerName}) causando 7 de dano à Resistência e a unidade pereceu!`,
+                  `🌙💀 [Lunario - Devorador de Sonhos] Consumiu o Sono de ${c.name} (${ownerName}) causando 7 de dano à Vida e a unidade pereceu!`,
                   'kill'
                 );
                 if (isPlayerSide) {
@@ -3543,7 +4081,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               } else {
                 updated.push(c);
                 addLog(
-                  `🌙 [Lunario - Devorador de Sonhos] Consumiu o Sono de ${c.name} (${ownerName}) causando 7 de dano à Resistência! (Vida/Def: ${c.hp}/${c.def})`,
+                  `🌙 [Lunario - Devorador de Sonhos] Consumiu o Sono de ${c.name} (${ownerName}) causando 7 de dano à Vida! (Vida: ${c.hp}/${c.maxHp})`,
                   'spell'
                 );
               }
@@ -3697,7 +4235,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           pBonetrus.name = 'Bonetrus, Soberano do Inverno';
           pBonetrus.exclusiveName = 'Devastação Glacial';
           pBonetrus.effectDescription =
-            'Lendária [Tier 5 - Nível 2 - Musmo]. Causa +25% de dano adicional em unidades afligidas por CONGELAR. Ao início de cada rodada conflagra uma onda de gelo nos inimigos causando 9 (+50% do valor total de defesa) como dano e aplicando CONGELAR por 1 rodada. Se designado sozinho para um ataque, causa dano a todas as unidades inimigas (100% no defensor e 50% nas restantes; ou 75% em todas se não for defendido).';
+            'Lendária [Tier 5 - Nível 2 - Musmo]. Causa +25% de dano adicional em unidades afligidas por CONGELAR. Ao início de cada rodada conflagra uma onda de gelo nos inimigos causando 9 (+25% da Vida Máxima) como dano e aplicando CONGELAR por 1 rodada. Se designado sozinho para um ataque, causa dano a todas as unidades inimigas (100% no defensor e 50% nas restantes; ou 75% em todas se não for defendido).';
           sound.playSpell();
           queueUnitVfx({
             type: 'bonetrus_lamina_attach',
@@ -3711,7 +4249,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           );
           triggerLevelUpCinematic(
             pBonetrus,
-            '❄️💀 SOBERANO DO INVERNO DESPERTO! Bonetrus empunhou A Lâmina do Inverno e atingiu o Nível 2! Conflagra onda glacial no início de cada rodada (9 + 50% da Defesa total + Congelar) e devasta toda a mesa inimiga ao atacar sozinho!'
+            '❄️💀 SOBERANO DO INVERNO DESPERTO! Bonetrus empunhou A Lâmina do Inverno e atingiu o Nível 2! Conflagra onda glacial no início de cada rodada (9 + 25% da Vida Máxima + Congelar) e devasta toda a mesa inimiga ao atacar sozinho!'
           );
         }
 
@@ -3727,7 +4265,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           oBonetrus.name = 'Bonetrus, Soberano do Inverno';
           oBonetrus.exclusiveName = 'Devastação Glacial';
           oBonetrus.effectDescription =
-            'Lendária [Tier 5 - Nível 2 - Musmo]. Causa +25% de dano adicional em unidades afligidas por CONGELAR. Ao início de cada rodada conflagra uma onda de gelo nos inimigos causando 9 (+50% do valor total de defesa) como dano e aplicando CONGELAR por 1 rodada. Se designado sozinho para um ataque, causa dano a todas as unidades inimigas (100% no defensor e 50% nas restantes; ou 75% em todas se não for defendido).';
+            'Lendária [Tier 5 - Nível 2 - Musmo]. Causa +25% de dano adicional em unidades afligidas por CONGELAR. Ao início de cada rodada conflagra uma onda de gelo nos inimigos causando 9 (+25% da Vida Máxima) como dano e aplicando CONGELAR por 1 rodada. Se designado sozinho para um ataque, causa dano a todas as unidades inimigas (100% no defensor e 50% nas restantes; ou 75% em todas se não for defendido).';
           queueUnitVfx({
             type: 'bonetrus_lamina_attach',
             sourceId: oBonetrus.instanceId,
@@ -3746,7 +4284,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
         // ----------------------------------------------------
         // BONETRUS NÍVEL 2 ROUND START: ONDA GLACIAL
-        // Causa 9 (+50% do valor total de defesa de Bonetrus) de dano a todos os inimigos e aplica CONGELAR por 1 rodada.
+        // Causa 9 (+25% da Vida Máxima de Bonetrus) de dano a todos os inimigos e aplica CONGELAR por 1 rodada.
         // ----------------------------------------------------
         const runBonetrusLvl2IceWave = (
           bonetrus: CardInstance,
@@ -3756,8 +4294,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         ): CardInstance[] => {
           if (enemyBoard.length === 0) return enemyBoard;
           const enemySide: 'player' | 'opponent' = ownerSide === 'player' ? 'opponent' : 'player';
-          const totalDef = getEffectiveDefense(bonetrus, false);
-          const baseWaveDmg = 9 + Math.floor(totalDef * 0.5);
+          const baseWaveDmg = 9 + roundGameValue(bonetrus.maxHp * 0.25);
           const affectedIds: string[] = [];
           const killedIds: string[] = [];
           const condBatch: Array<Omit<ConditionVfxEvent, 'id'>> = [];
@@ -3805,11 +4342,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
             let dmg = baseWaveDmg;
             if (u.conditions.has('congelado')) {
-              dmg = Math.round(dmg * 1.5);
+              dmg = roundGameValue(dmg * 1.5);
               // Bonetrus também causa +25% de dano adicional em unidades afligidas por CONGELAR
-              dmg = Math.round(dmg * 1.25);
+              dmg = roundGameValue(dmg * 1.25);
             }
-            if (u.conditions.has('tenacidade')) dmg = Math.max(0, Math.round(dmg * 0.65));
+            if (u.conditions.has('tenacidade')) dmg = Math.max(0, roundGameValue(dmg * 0.65));
             const silverRes = applyLunarioSilverSkinReduction(u, dmg);
             dmg = silverRes.finalDamage;
             if (silverRes.mitigated) {
@@ -3820,11 +4357,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               });
             }
 
-            const defAbs = Math.min(u.def, dmg);
-            u.def -= defAbs;
-            const hpDmg = dmg - defAbs;
-            u.hp = Math.max(0, u.hp - hpDmg);
-            if (u.element === 'Cósmico' || u.sapience != null) u.sapience = u.hp;
+            applyUnifiedDamage(u, dmg, false);
 
             u.conditions.add('congelado');
             setCardConditionSource(u, 'congelado', 'unidade_inimiga', `${bonetrus.name} (Nível 2)`);
@@ -3838,7 +4371,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             } else {
               surviving.push(u);
               addLog(
-                `❄️🌊 [${bonetrus.name} - Onda Glacial] Causou ${dmg} de dano (9 + 50% Def=${totalDef}) em ${u.name} e aplicou CONGELAR por 1 rodada!`,
+                `❄️🌊 [${bonetrus.name} - Onda Glacial] Causou ${dmg} de dano (9 + 25% Vida Máx.=${bonetrus.maxHp}) em ${u.name} e aplicou CONGELAR por 1 rodada!`,
                 'spell'
               );
             }
@@ -3927,18 +4460,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               removeCardConditionSource(target, 'barreira');
               addLog(`❄️🛡️ [Crio-gênese - A Lâmina do Inverno] ${target.name} absorveu o dano gélido com sua Barreira!`, 'spell');
             } else {
-              let dmg = 3;
-              if (target.conditions.has('tenacidade')) dmg = Math.max(0, Math.round(dmg * 0.65));
-              if (target.def >= dmg) {
-                target.def -= dmg;
-              } else {
-                const rem = dmg - target.def;
-                target.def = 0;
-                target.hp = Math.max(0, target.hp - rem);
-                if (target.element === 'Cósmico' || target.sapience != null) {
-                  target.sapience = target.hp;
-                }
-              }
+              let dmg = 6;
+              if (target.conditions.has('tenacidade')) dmg = Math.max(0, roundGameValue(dmg * 0.65));
+              applyUnifiedDamage(target, dmg, false);
             }
 
             if (target.hp <= 0) {
@@ -3950,7 +4474,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 else oBorRevivedThisTick = true;
                 surviving.push(target);
                 triggerBorPhoenixVfx(target.instanceId, enemySide, 340);
-                addLog(`🔥 [O Mesofênix] General Bor sucumbiu à Crio-gênese da Lâmina do Inverno, mas renasceu com +50% em todos os atributos, Cura e Bravura!`, 'spell');
+                addLog(`🔥 [O Mesofênix] General Bor sucumbiu à Crio-gênese da Lâmina do Inverno, mas renasceu com +50% em todos os atributos, Regeneração e Bravura!`, 'spell');
                 return;
               }
               if (target.conditions.has('ressurreicao')) {
@@ -3959,8 +4483,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 target.permanentRessurreicao = false;
                 target.hp = target.maxHp;
                 target.atk = target.baseAtk;
-                target.def = target.baseDef;
-                target.icePeakDefense = target.baseDef;
+                target.shieldAmount = 0;
+                target.conditions.delete('escudo');
+                removeCardConditionSource(target, 'escudo');
                 target.power = target.basePower;
                 target.peakPower = target.basePower;
                 syncClassPowerBonuses(target);
@@ -3970,7 +4495,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 return;
               }
               killedIds.push(target.instanceId);
-              enemyDeadList.push({ ...target, hp: 0, def: 0 });
+              enemyDeadList.push({ ...target, hp: 0 });
               addLog(`❄️💀 [Crio-gênese - A Lâmina do Inverno] ${target.name} foi estilhaçado pelo gelo!`, 'kill');
               return;
             }
@@ -4001,7 +4526,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               applyInlinePhilioBonus(ownerSide, killedIds.length, killedIds);
             }
             addLog(
-              `❄️🗡️ [A Lâmina do Inverno${ownerSide === 'opponent' ? ' Inimiga' : ''}] Ciclo glacial (2 rodadas): lançou CRIO-GÊNESE em ${affectedIds.length} inimigo(s) (3 de dano + Congelar por 2 rodadas)!`,
+              `❄️🗡️ [A Lâmina do Inverno${ownerSide === 'opponent' ? ' Inimiga' : ''}] Ciclo glacial (2 rodadas): lançou CRIO-GÊNESE em ${affectedIds.length} inimigo(s) (6 de dano + Congelar por 2 rodadas)!`,
               'spell'
             );
           }
@@ -4090,19 +4615,15 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               addLog(`⚡🛡️ [Barão Well Nível 2] Raio atingiu ${t.name}: Barreira quebrada e aplicado ELETRIFICADO (+20% dano Elétrico)!`, 'spell');
               return;
             }
-            let rawDmg = t.conditions.has('eletrificado') ? Math.round(15 * 1.20) : 15;
-            if (t.conditions.has('congelado')) rawDmg = Math.round(rawDmg * 1.5);
-            if (t.conditions.has('tenacidade')) rawDmg = Math.max(0, Math.round(rawDmg * 0.65));
+            let rawDmg = t.conditions.has('eletrificado') ? roundGameValue(15 * 1.20) : 15;
+            if (t.conditions.has('congelado')) rawDmg = roundGameValue(rawDmg * 1.5);
+            if (t.conditions.has('tenacidade')) rawDmg = Math.max(0, roundGameValue(rawDmg * 0.65));
             const silverWellP = applyLunarioSilverSkinReduction(t, rawDmg);
             rawDmg = silverWellP.finalDamage;
             if (silverWellP.mitigated) {
               queueUnitVfx({ type: 'lunario_silver_skin_ward', sourceId: t.instanceId, ownerSide: 'opponent' });
             }
-            const defAbs = Math.min(t.def, rawDmg);
-            t.def -= defAbs;
-            const hpDmg = rawDmg - defAbs;
-            t.hp = Math.max(0, t.hp - hpDmg);
-            if (t.element === 'Cósmico' || t.sapience != null) t.sapience = t.hp;
+            applyUnifiedDamage(t, rawDmg, false);
             t.conditions.add('eletrificado');
             setCardConditionSource(t, 'eletrificado', 'unidade_inimiga', `${pWellLvl2.name} (Nível 2)`);
             t.eletrificadoRoundsRemaining = 1;
@@ -4151,19 +4672,15 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               addLog(`⚡🛡️ [Barão Well Inimigo Nível 2] Raio atingiu ${t.name}: Barreira quebrada e aplicado ELETRIFICADO (+20% dano Elétrico)!`, 'spell');
               return;
             }
-            let rawDmg = t.conditions.has('eletrificado') ? Math.round(15 * 1.20) : 15;
-            if (t.conditions.has('congelado')) rawDmg = Math.round(rawDmg * 1.5);
-            if (t.conditions.has('tenacidade')) rawDmg = Math.max(0, Math.round(rawDmg * 0.65));
+            let rawDmg = t.conditions.has('eletrificado') ? roundGameValue(15 * 1.20) : 15;
+            if (t.conditions.has('congelado')) rawDmg = roundGameValue(rawDmg * 1.5);
+            if (t.conditions.has('tenacidade')) rawDmg = Math.max(0, roundGameValue(rawDmg * 0.65));
             const silverWellO = applyLunarioSilverSkinReduction(t, rawDmg);
             rawDmg = silverWellO.finalDamage;
             if (silverWellO.mitigated) {
               queueUnitVfx({ type: 'lunario_silver_skin_ward', sourceId: t.instanceId, ownerSide: 'player' });
             }
-            const defAbs = Math.min(t.def, rawDmg);
-            t.def -= defAbs;
-            const hpDmg = rawDmg - defAbs;
-            t.hp = Math.max(0, t.hp - hpDmg);
-            if (t.element === 'Cósmico' || t.sapience != null) t.sapience = t.hp;
+            applyUnifiedDamage(t, rawDmg, false);
             t.conditions.add('eletrificado');
             setCardConditionSource(t, 'eletrificado', 'unidade_inimiga', `${oWellLvl2.name} (Nível 2)`);
             t.eletrificadoRoundsRemaining = 1;
@@ -4231,15 +4748,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             }
             const u = { ...enemyUnit, conditions: new Set(enemyUnit.conditions) };
             let adjVilmaDmg = totalVilmaDmg;
-            if (u.conditions.has('congelado')) adjVilmaDmg = Math.round(adjVilmaDmg * 1.5);
-            if (u.conditions.has('tenacidade')) adjVilmaDmg = Math.max(0, Math.round(adjVilmaDmg * 0.65));
-            const defAbs = Math.min(u.def, adjVilmaDmg);
-            u.def -= defAbs;
-            const hpDmg = adjVilmaDmg - defAbs;
-            u.hp = Math.max(0, u.hp - hpDmg);
-            if (u.element === 'Cósmico' || u.sapience != null) {
-              u.sapience = u.hp;
-            }
+            if (u.conditions.has('congelado')) adjVilmaDmg = roundGameValue(adjVilmaDmg * 1.5);
+            if (u.conditions.has('tenacidade')) adjVilmaDmg = Math.max(0, roundGameValue(adjVilmaDmg * 0.65));
+            applyUnifiedDamage(u, adjVilmaDmg, false);
             if (u.hp <= 0) {
               deadCardsOpponent.push(u);
               killedVilmaIds.push(u.instanceId);
@@ -4302,13 +4813,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               return;
             }
             const u = { ...playerUnit, conditions: new Set(playerUnit.conditions) };
-            const defAbs = Math.min(u.def, totalVilmaDmg);
-            u.def -= defAbs;
-            const hpDmg = totalVilmaDmg - defAbs;
-            u.hp = Math.max(0, u.hp - hpDmg);
-            if (u.element === 'Cósmico' || u.sapience != null) {
-              u.sapience = u.hp;
-            }
+            let adjVilmaDmg = totalVilmaDmg;
+            if (u.conditions.has('congelado')) adjVilmaDmg = roundGameValue(adjVilmaDmg * 1.5);
+            if (u.conditions.has('tenacidade')) adjVilmaDmg = Math.max(0, roundGameValue(adjVilmaDmg * 0.65));
+            applyUnifiedDamage(u, adjVilmaDmg, false);
             if (u.hp <= 0) {
               deadCardsPlayer.push(u);
               killedVilmaIds.push(u.instanceId);
@@ -4502,7 +5010,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 else oBorRevivedThisTick = true;
                 surviving.push(u);
                 triggerBorPhoenixVfx(u.instanceId, side, 320);
-                addLog(`🔥 [O Mesofênix] General Bor sucumbiu à Queimadura, mas renasceu das cinzas com +50% em todos os atributos, Cura e Bravura!`, 'spell');
+                addLog(`🔥 [O Mesofênix] General Bor sucumbiu à Queimadura, mas renasceu das cinzas com +50% em todos os atributos, Regeneração e Bravura!`, 'spell');
                 return;
               }
               if (u.conditions.has('ressurreicao')) {
@@ -4513,8 +5021,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 u.burnTurnsRemaining = 0;
                 u.hp = u.maxHp;
                 u.atk = u.baseAtk;
-                u.def = u.baseDef;
-                u.icePeakDefense = u.baseDef;
+                u.shieldAmount = 0;
+                u.conditions.delete('escudo');
+                removeCardConditionSource(u, 'escudo');
                 u.power = u.basePower;
                 u.peakPower = u.basePower;
                 syncClassPowerBonuses(u);
@@ -4533,7 +5042,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 otherBoard.push(rescued);
                 addLog(`⛓️🔓 [LIBERTAÇÃO!] Com a morte de ${u.name}, ${rescued.name} se libertou das correntes!`, 'spell');
               }
-              deadList.push({ ...u, hp: 0, def: 0 });
+              deadList.push({ ...u, hp: 0 });
               killedIds.push(u.instanceId);
               sound.playDeath();
               addLog(`🔥💀 ${u.name} sucumbiu às queimaduras e pereceu!`, 'kill');
@@ -4585,9 +5094,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               return;
             }
 
-            // 1. Sangramento: 10% da Vida Máxima (arredondado para cima, mín. 1) direto na Vida, ignorando Defesa
-            const bleedDmg = Math.max(1, Math.ceil(u.maxHp * 0.10));
-            u.hp = Math.max(0, u.hp - bleedDmg);
+            // 1. Sangramento: 10% da Vida Máxima (mín. 1) direto na Vida, ignorando Escudo
+            const bleedDmg = Math.max(1, roundGameValue(u.maxHp * 0.10));
+            const minHpFloor = hasActiveBerserker(u) ? 1 : 0;
+            u.hp = Math.max(minHpFloor, u.hp - bleedDmg);
             if (u.element === 'Cósmico' || u.sapience != null) u.sapience = u.hp;
             u.sangramentoRoundsRemaining = Math.max(0, (u.sangramentoRoundsRemaining ?? 1) - 1);
             // A 1ª marca de Hemorragia só acumula ao receber dano de Sangramento (ou renovação em combate)
@@ -4600,9 +5110,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
             // 2. Verifica se completou 4 marcas (seguidas ou intercaladas) -> dispara Hemorragia (+30% Vida Máxima = 40% total direto na Vida)!
             if (u.sangramentoMarks >= 4) {
-              const hemoDmg = Math.max(1, Math.ceil(u.maxHp * 0.30));
+              const hemoDmg = Math.max(1, roundGameValue(u.maxHp * 0.30));
               const totalCombinedDmg = bleedDmg + hemoDmg;
-              u.hp = Math.max(0, u.hp - hemoDmg);
+              u.hp = Math.max(minHpFloor, u.hp - hemoDmg);
               if (u.element === 'Cósmico' || u.sapience != null) u.sapience = u.hp;
               u.sangramentoMarks = 0;
               u.sangramentoRoundsRemaining = 0;
@@ -4618,7 +5128,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 labelOverride: `💔🩸 HEMORRAGIA! -${totalCombinedDmg} VIDA (10% + 30% MÁX)!`,
               });
               addLog(
-                `💔🩸 [HEMORRAGIA!] ${u.name} atingiu a 4ª marca de Sangramento! Sofreu ${bleedDmg} (10% Sangramento) + ${hemoDmg} (30% Hemorragia) = ${totalCombinedDmg} de dano direto na Vida (ignora Defesa) e teve as marcas resetadas (Vida: ${u.hp}/${u.maxHp})!`,
+                `💔🩸 [HEMORRAGIA!] ${u.name} atingiu a 4ª marca de Sangramento! Sofreu ${bleedDmg} (10% Sangramento) + ${hemoDmg} (30% Hemorragia) = ${totalCombinedDmg} de dano direto na Vida (ignora Escudo) e teve as marcas resetadas (Vida: ${u.hp}/${u.maxHp})!`,
                 'spell'
               );
             } else {
@@ -4630,7 +5140,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 labelOverride: `🩸 SANGRAMENTO (-${bleedDmg} VIDA · 10% · ${u.sangramentoMarks}/4)`,
               });
               addLog(
-                `🩸 [Sangramento] ${u.name} sofreu ${bleedDmg} de dano direto na Vida (10% da Vida Máxima, ignora Defesa · Marcas: ${u.sangramentoMarks}/4 para Hemorragia · ${u.sangramentoRoundsRemaining}r restante(s) · Vida: ${u.hp}/${u.maxHp})!`,
+                `🩸 [Sangramento] ${u.name} sofreu ${bleedDmg} de dano direto na Vida (10% da Vida Máxima, ignora Escudo · Marcas: ${u.sangramentoMarks}/4 para Hemorragia · ${u.sangramentoRoundsRemaining}r restante(s) · Vida: ${u.hp}/${u.maxHp})!`,
                 'spell'
               );
             }
@@ -4643,7 +5153,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 else oBorRevivedThisTick = true;
                 surviving.push(u);
                 triggerBorPhoenixVfx(u.instanceId, side, 320);
-                addLog(`🔥 [O Mesofênix] General Bor sucumbiu ao Sangramento/Hemorragia, mas renasceu das cinzas com +50% em todos os atributos, Cura e Bravura!`, 'spell');
+                addLog(`🔥 [O Mesofênix] General Bor sucumbiu ao Sangramento/Hemorragia, mas renasceu das cinzas com +50% em todos os atributos, Regeneração e Bravura!`, 'spell');
                 return;
               }
               if (u.conditions.has('ressurreicao')) {
@@ -4655,8 +5165,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 u.sangramentoMarks = 0;
                 u.hp = u.maxHp;
                 u.atk = u.baseAtk;
-                u.def = u.baseDef;
-                u.icePeakDefense = u.baseDef;
+                u.shieldAmount = 0;
+                u.conditions.delete('escudo');
+                removeCardConditionSource(u, 'escudo');
                 u.power = u.basePower;
                 u.peakPower = u.basePower;
                 syncClassPowerBonuses(u);
@@ -4675,7 +5186,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 otherBoard.push(rescued);
                 addLog(`⛓️🔓 [LIBERTAÇÃO!] Com a morte de ${u.name}, ${rescued.name} se libertou das correntes!`, 'spell');
               }
-              deadList.push({ ...u, hp: 0, def: 0 });
+              deadList.push({ ...u, hp: 0 });
               killedIds.push(u.instanceId);
               sound.playDeath();
               addLog(`🩸💀 ${u.name} sucumbiu ao Sangramento/Hemorragia e foi eliminado!`, 'kill');
@@ -4791,7 +5302,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
           nextOBoard.forEach((enemyUnit) => {
             const hasPragaActive = enemyUnit.conditions.has('praga') || (enemyUnit.pragaRoundsRemaining ?? 0) > 0;
-            const isImmortal = isOSolLevel2Immortal(enemyUnit) || isALuaLevel2Supreme(enemyUnit) || enemyUnit.conditions.has('imunidade');
+            const isImmortal =
+              isOSolLevel2Immortal(enemyUnit) ||
+              isALuaLevel2Supreme(enemyUnit) ||
+              enemyUnit.conditions.has('imunidade') ||
+              hasActiveBerserker(enemyUnit);
             if (enemyUnit.hp > 0 && hasPragaActive && enemyUnit.hp <= 18 && !isImmortal) {
               // Check General Bor revival
               if (enemyUnit.templateId === 'g_bor' && !currO.borRevivedOnce && !oBorRevivedThisTick && enemyUnit.silencedRounds === 0) {
@@ -4799,7 +5314,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 oBorRevivedThisTick = true;
                 survivingOBoard.push(enemyUnit);
                 triggerBorPhoenixVfx(enemyUnit.instanceId, 'opponent', 350);
-                addLog(`🔥 [O Mesofênix] General Bor foi executado por ${leadAtlaziel.name}, mas renasceu das cinzas com +50% em todos os atributos, Cura e Bravura!`, 'spell');
+                addLog(`🔥 [O Mesofênix] General Bor foi executado por ${leadAtlaziel.name}, mas renasceu das cinzas com +50% em todos os atributos, Regeneração e Bravura!`, 'spell');
                 return;
               }
               // Check Ressurreição
@@ -4810,8 +5325,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 removePragaFromUnit(enemyUnit);
                 enemyUnit.hp = enemyUnit.maxHp;
                 enemyUnit.atk = enemyUnit.baseAtk;
-                enemyUnit.def = enemyUnit.baseDef;
-                enemyUnit.icePeakDefense = enemyUnit.baseDef;
+                enemyUnit.shieldAmount = 0;
+                enemyUnit.conditions.delete('escudo');
+                removeCardConditionSource(enemyUnit, 'escudo');
                 enemyUnit.power = enemyUnit.basePower;
                 enemyUnit.peakPower = enemyUnit.basePower;
                 syncClassPowerBonuses(enemyUnit);
@@ -4837,7 +5353,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 nextPBoard.push(rescued);
                 addLog(`⛓️🔓 [LIBERTAÇÃO!] Com a execução de ${enemyUnit.name}, ${rescued.name} se libertou das correntes e retornou à sua mesa!`, 'spell');
               }
-              deadCardsOpponent.push({ ...enemyUnit, hp: 0, def: 0 });
+              deadCardsOpponent.push({ ...enemyUnit, hp: 0 });
               addLog(`💀🌑 [${leadAtlaziel.name}] EXECUTOU ${enemyUnit.name} (Vida ${enemyUnit.hp} ≤ 18 sob efeito de PRAGA)!`, 'kill');
             } else {
               survivingOBoard.push(enemyUnit);
@@ -4883,14 +5399,18 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
           nextPBoard.forEach((playerUnit) => {
             const hasPragaActive = playerUnit.conditions.has('praga') || (playerUnit.pragaRoundsRemaining ?? 0) > 0;
-            const isImmortal = isOSolLevel2Immortal(playerUnit) || isALuaLevel2Supreme(playerUnit) || playerUnit.conditions.has('imunidade');
+            const isImmortal =
+              isOSolLevel2Immortal(playerUnit) ||
+              isALuaLevel2Supreme(playerUnit) ||
+              playerUnit.conditions.has('imunidade') ||
+              hasActiveBerserker(playerUnit);
             if (playerUnit.hp > 0 && hasPragaActive && playerUnit.hp <= 18 && !isImmortal) {
               if (playerUnit.templateId === 'g_bor' && !currP.borRevivedOnce && !pBorRevivedThisTick && playerUnit.silencedRounds === 0) {
                 applyBorPhoenixRevival(playerUnit);
                 pBorRevivedThisTick = true;
                 survivingPBoard.push(playerUnit);
                 triggerBorPhoenixVfx(playerUnit.instanceId, 'player', 350);
-                addLog(`🔥 [O Mesofênix] General Bor foi executado por ${leadAtlaziel.name} inimigo, mas renasceu das cinzas com +50% em todos os atributos, Cura e Bravura!`, 'spell');
+                addLog(`🔥 [O Mesofênix] General Bor foi executado por ${leadAtlaziel.name} inimigo, mas renasceu das cinzas com +50% em todos os atributos, Regeneração e Bravura!`, 'spell');
                 return;
               }
               if (playerUnit.conditions.has('ressurreicao')) {
@@ -4900,8 +5420,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 removePragaFromUnit(playerUnit);
                 playerUnit.hp = playerUnit.maxHp;
                 playerUnit.atk = playerUnit.baseAtk;
-                playerUnit.def = playerUnit.baseDef;
-                playerUnit.icePeakDefense = playerUnit.baseDef;
+                playerUnit.shieldAmount = 0;
+                playerUnit.conditions.delete('escudo');
+                removeCardConditionSource(playerUnit, 'escudo');
                 playerUnit.power = playerUnit.basePower;
                 playerUnit.peakPower = playerUnit.basePower;
                 syncClassPowerBonuses(playerUnit);
@@ -4927,7 +5448,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 nextOBoard.push(rescued);
                 addLog(`⛓️🔓 [LIBERTAÇÃO!] Com a execução de ${playerUnit.name}, ${rescued.name} se libertou das correntes e retornou à mesa inimiga!`, 'spell');
               }
-              deadCardsPlayer.push({ ...playerUnit, hp: 0, def: 0 });
+              deadCardsPlayer.push({ ...playerUnit, hp: 0 });
               addLog(`💀🌑 [${leadAtlaziel.name} Inimigo] EXECUTOU sua unidade ${playerUnit.name} (Vida ${playerUnit.hp} ≤ 18 sob efeito de PRAGA)!`, 'kill');
             } else {
               survivingPBoard.push(playerUnit);
@@ -4983,13 +5504,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               enemyUnit.conditions.has('imunidade');
             if (enemyUnit.hp > 0 && enemyUnit.atlazielTorporEndOfRoundSide === 'player' && !isImmortal) {
               detonatedTargetIds.push(enemyUnit.instanceId);
-              const defAbsorbed = Math.min(enemyUnit.def, 11);
-              enemyUnit.def = Math.max(0, enemyUnit.def - defAbsorbed);
-              const overflowHp = 11 - defAbsorbed;
-              enemyUnit.hp = Math.max(0, enemyUnit.hp - overflowHp);
-              if (enemyUnit.element === 'Cósmico' || enemyUnit.sapience != null) {
-                enemyUnit.sapience = enemyUnit.hp;
-              }
+              applyUnifiedDamage(enemyUnit, 11, false);
 
               if (enemyUnit.hp <= 0) {
                 if (enemyUnit.templateId === 'g_bor' && !currO.borRevivedOnce && !oBorRevivedThisTick && enemyUnit.silencedRounds === 0) {
@@ -4997,7 +5512,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   oBorRevivedThisTick = true;
                   survivingOBoard.push(enemyUnit);
                   triggerBorPhoenixVfx(enemyUnit.instanceId, 'opponent', 350);
-                  addLog(`🔥 [O Mesofênix] General Bor explodiu pelo Torpor de ${leadRedeemed.name} (-11 Resistência), mas renasceu das cinzas com +50% em todos os atributos, Cura e Bravura!`, 'spell');
+                  addLog(`🔥 [O Mesofênix] General Bor explodiu pelo Torpor de ${leadRedeemed.name} (-11 Vida), mas renasceu das cinzas com +50% em todos os atributos, Regeneração e Bravura!`, 'spell');
                   return;
                 }
                 if (enemyUnit.conditions.has('ressurreicao')) {
@@ -5006,8 +5521,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   enemyUnit.permanentRessurreicao = false;
                   enemyUnit.hp = enemyUnit.maxHp;
                   enemyUnit.atk = enemyUnit.baseAtk;
-                  enemyUnit.def = enemyUnit.baseDef;
-                  enemyUnit.icePeakDefense = enemyUnit.baseDef;
+                  enemyUnit.shieldAmount = 0;
+                  enemyUnit.conditions.delete('escudo');
+                  removeCardConditionSource(enemyUnit, 'escudo');
                   enemyUnit.power = enemyUnit.basePower;
                   enemyUnit.peakPower = enemyUnit.basePower;
                   syncClassPowerBonuses(enemyUnit);
@@ -5027,11 +5543,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   nextPBoard.push(rescued);
                   addLog(`⛓️🔓 [LIBERTAÇÃO!] Com a queda de ${enemyUnit.name}, ${rescued.name} se libertou das correntes e retornou à sua mesa!`, 'spell');
                 }
-                deadCardsOpponent.push({ ...enemyUnit, hp: 0, def: 0 });
-                addLog(`🪽💥 [${leadRedeemed.name}] Fim da Rodada de DEFESA! ${enemyUnit.name} (sob Torpor de Atlaziel) explodiu sofrendo 11 de dano à Resistência e foi ELIMINADO!`, 'kill');
+                deadCardsOpponent.push({ ...enemyUnit, hp: 0 });
+                addLog(`🪽💥 [${leadRedeemed.name}] Fim da Rodada de DEFESA! ${enemyUnit.name} (sob Torpor de Atlaziel) explodiu sofrendo 11 de dano à Vida e foi ELIMINADO!`, 'kill');
               } else {
                 survivingOBoard.push(enemyUnit);
-                addLog(`🪽💥 [${leadRedeemed.name}] Fim da Rodada de DEFESA! ${enemyUnit.name} (sob Torpor de Atlaziel) explodiu sofrendo 11 de dano à Resistência (Def ${enemyUnit.def} · Vida ${enemyUnit.hp})!`, 'spell');
+                addLog(`🪽💥 [${leadRedeemed.name}] Fim da Rodada de DEFESA! ${enemyUnit.name} (sob Torpor de Atlaziel) explodiu sofrendo 11 de dano à Vida (Vida ${enemyUnit.hp}/${enemyUnit.maxHp})!`, 'spell');
               }
             } else {
               survivingOBoard.push(enemyUnit);
@@ -5050,7 +5566,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               sourceId: leadRedeemed.instanceId,
               targetIds: detonatedTargetIds,
               ownerSide: 'player',
-              label: `🪽💥 ATLAZIEL REDIMIDO · EXPLOSÃO DE TORPOR (-11 RESISTÊNCIA)!`,
+              label: `🪽💥 ATLAZIEL REDIMIDO · EXPLOSÃO DE TORPOR (-11 VIDA)!`,
             });
           }
         }
@@ -5075,13 +5591,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               playerUnit.conditions.has('imunidade');
             if (playerUnit.hp > 0 && playerUnit.atlazielTorporEndOfRoundSide === 'opponent' && !isImmortal) {
               detonatedTargetIds.push(playerUnit.instanceId);
-              const defAbsorbed = Math.min(playerUnit.def, 11);
-              playerUnit.def = Math.max(0, playerUnit.def - defAbsorbed);
-              const overflowHp = 11 - defAbsorbed;
-              playerUnit.hp = Math.max(0, playerUnit.hp - overflowHp);
-              if (playerUnit.element === 'Cósmico' || playerUnit.sapience != null) {
-                playerUnit.sapience = playerUnit.hp;
-              }
+              applyUnifiedDamage(playerUnit, 11, false);
 
               if (playerUnit.hp <= 0) {
                 if (playerUnit.templateId === 'g_bor' && !currP.borRevivedOnce && !pBorRevivedThisTick && playerUnit.silencedRounds === 0) {
@@ -5089,7 +5599,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   pBorRevivedThisTick = true;
                   survivingPBoard.push(playerUnit);
                   triggerBorPhoenixVfx(playerUnit.instanceId, 'player', 350);
-                  addLog(`🔥 [O Mesofênix] General Bor explodiu pelo Torpor de ${leadRedeemed.name} inimigo (-11 Resistência), mas renasceu das cinzas com +50% em todos os atributos, Cura e Bravura!`, 'spell');
+                  addLog(`🔥 [O Mesofênix] General Bor explodiu pelo Torpor de ${leadRedeemed.name} inimigo (-11 Vida), mas renasceu das cinzas com +50% em todos os atributos, Regeneração e Bravura!`, 'spell');
                   return;
                 }
                 if (playerUnit.conditions.has('ressurreicao')) {
@@ -5098,8 +5608,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   playerUnit.permanentRessurreicao = false;
                   playerUnit.hp = playerUnit.maxHp;
                   playerUnit.atk = playerUnit.baseAtk;
-                  playerUnit.def = playerUnit.baseDef;
-                  playerUnit.icePeakDefense = playerUnit.baseDef;
+                  playerUnit.shieldAmount = 0;
+                  playerUnit.conditions.delete('escudo');
+                  removeCardConditionSource(playerUnit, 'escudo');
                   playerUnit.power = playerUnit.basePower;
                   playerUnit.peakPower = playerUnit.basePower;
                   syncClassPowerBonuses(playerUnit);
@@ -5119,11 +5630,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   nextOBoard.push(rescued);
                   addLog(`⛓️🔓 [LIBERTAÇÃO!] Com a queda de ${playerUnit.name}, ${rescued.name} se libertou das correntes e retornou à mesa inimiga!`, 'spell');
                 }
-                deadCardsPlayer.push({ ...playerUnit, hp: 0, def: 0 });
-                addLog(`🪽💥 [${leadRedeemed.name} Inimigo] Fim da Rodada de DEFESA! Sua unidade ${playerUnit.name} (sob Torpor de Atlaziel) explodiu sofrendo 11 de dano à Resistência e foi ELIMINADA!`, 'kill');
+                deadCardsPlayer.push({ ...playerUnit, hp: 0 });
+                addLog(`🪽💥 [${leadRedeemed.name} Inimigo] Fim da Rodada de DEFESA! Sua unidade ${playerUnit.name} (sob Torpor de Atlaziel) explodiu sofrendo 11 de dano à Vida e foi ELIMINADA!`, 'kill');
               } else {
                 survivingPBoard.push(playerUnit);
-                addLog(`🪽💥 [${leadRedeemed.name} Inimigo] Fim da Rodada de DEFESA! Sua unidade ${playerUnit.name} (sob Torpor de Atlaziel) explodiu sofrendo 11 de dano à Resistência (Def ${playerUnit.def} · Vida ${playerUnit.hp})!`, 'spell');
+                addLog(`🪽💥 [${leadRedeemed.name} Inimigo] Fim da Rodada de DEFESA! Sua unidade ${playerUnit.name} (sob Torpor de Atlaziel) explodiu sofrendo 11 de dano à Vida (Vida ${playerUnit.hp}/${playerUnit.maxHp})!`, 'spell');
               }
             } else {
               survivingPBoard.push(playerUnit);
@@ -5142,7 +5653,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               sourceId: leadRedeemed.instanceId,
               targetIds: detonatedTargetIds,
               ownerSide: 'opponent',
-              label: `🪽💥 ATLAZIEL REDIMIDO · EXPLOSÃO DE TORPOR (-11 RESISTÊNCIA)!`,
+              label: `🪽💥 ATLAZIEL REDIMIDO · EXPLOSÃO DE TORPOR (-11 VIDA)!`,
             });
           }
         }
@@ -5176,22 +5687,20 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             if (prisoner.hp <= 0) {
               const gainHp = prisoner.maxHp + (prisoner.pragaReducedMaxHp ?? 0);
               const gainAtk = prisoner.atk + (prisoner.pragaReducedAtk ?? 0);
-              const gainDef = Math.max(prisoner.def, prisoner.baseDef) + (prisoner.pragaReducedDef ?? 0);
               const gainPwr = prisoner.power + (prisoner.pragaReducedPower ?? 0);
               u.hp += gainHp;
               u.maxHp += gainHp;
               u.atk += gainAtk;
               u.baseAtk += gainAtk;
-              addDefensePoints(u, gainDef);
               addPowerPoints(u, gainPwr);
               u.imprisonedUnit = undefined;
               u.imprisonedOriginalOwner = undefined;
               barelioKilledPrisonerThisTick.add(u.instanceId);
-              deadCardsOpponent.push({ ...prisoner, hp: 0, def: 0 });
+              deadCardsOpponent.push({ ...prisoner, hp: 0 });
               applyInlinePhilioBonus('player', 1, [prisoner.instanceId]);
               sound.playDeath();
               addLog(
-                `⛓️💀 [USURPAÇÃO DE BARELIO!] ${prisoner.name} morreu nas correntes de ${u.name}! Barelio absorveu todos os seus atributos (+${gainHp} Vida, +${gainAtk} Ataque, +${gainDef} Defesa, +${gainPwr} Poder)!`,
+                `⛓️💀 [USURPAÇÃO DE BARELIO!] ${prisoner.name} morreu nas correntes de ${u.name}! Barelio absorveu todos os seus atributos (+${gainHp} Vida, +${gainAtk} Ataque, +${gainPwr} Poder)!`,
                 'kill'
               );
             } else {
@@ -5220,22 +5729,20 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             if (prisoner.hp <= 0) {
               const gainHp = prisoner.maxHp + (prisoner.pragaReducedMaxHp ?? 0);
               const gainAtk = prisoner.atk + (prisoner.pragaReducedAtk ?? 0);
-              const gainDef = Math.max(prisoner.def, prisoner.baseDef) + (prisoner.pragaReducedDef ?? 0);
               const gainPwr = prisoner.power + (prisoner.pragaReducedPower ?? 0);
               u.hp += gainHp;
               u.maxHp += gainHp;
               u.atk += gainAtk;
               u.baseAtk += gainAtk;
-              addDefensePoints(u, gainDef);
               addPowerPoints(u, gainPwr);
               u.imprisonedUnit = undefined;
               u.imprisonedOriginalOwner = undefined;
               barelioKilledPrisonerThisTick.add(u.instanceId);
-              deadCardsPlayer.push({ ...prisoner, hp: 0, def: 0 });
+              deadCardsPlayer.push({ ...prisoner, hp: 0 });
               applyInlinePhilioBonus('opponent', 1, [prisoner.instanceId]);
               sound.playDeath();
               addLog(
-                `⛓️💀 [USURPAÇÃO DE BARELIO INIMIGO!] Sua unidade ${prisoner.name} morreu nas correntes de ${u.name}! Barelio absorveu todos os seus atributos (+${gainHp} Vida, +${gainAtk} Ataque, +${gainDef} Defesa, +${gainPwr} Poder)!`,
+                `⛓️💀 [USURPAÇÃO DE BARELIO INIMIGO!] Sua unidade ${prisoner.name} morreu nas correntes de ${u.name}! Barelio absorveu todos os seus atributos (+${gainHp} Vida, +${gainAtk} Ataque, +${gainPwr} Poder)!`,
                 'kill'
               );
             } else {
@@ -5412,8 +5919,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           const fadaIds: string[] = [];
           nextPBoard.forEach((u) => {
             if (isFairyCard(u) && u.hp > 0) {
-              const bonusPwr = Math.max(1, Math.round(u.power * 0.75));
-              addPowerPoints(u, bonusPwr);
+              const bonusPwr = Math.max(1, roundGameValue(u.power * 0.75));
+              addPowerPoints(u, bonusPwr, true, 'Corte das Fadas');
               fadaIds.push(u.instanceId);
             }
           });
@@ -5435,8 +5942,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           const fadaIds: string[] = [];
           nextOBoard.forEach((u) => {
             if (isFairyCard(u) && u.hp > 0) {
-              const bonusPwr = Math.max(1, Math.round(u.power * 0.75));
-              addPowerPoints(u, bonusPwr);
+              const bonusPwr = Math.max(1, roundGameValue(u.power * 0.75));
+              addPowerPoints(u, bonusPwr, true, 'Corte das Fadas');
               fadaIds.push(u.instanceId);
             }
           });
@@ -6113,6 +6620,170 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     [isTestingArena, gameOverWinner, finishingCannonAnim, celestialVictoryAnim, triggerFinishingCannon]
   );
 
+  // Passiva Secreta: XADREZ (Rei Mauricio + Rainha Liz + Pontífice Daniel + O Corcel + Torre de Óder)
+  // Ativa uma única vez por partida na rodada em que as 5 peças estão vivas juntas na mesa (aguardando ao menos 1 inimigo na mesa).
+  // Marca a unidade inimiga de maior Tier/Vida Máxima como O REI com CHECK MATE (ignora Imunidade).
+  useEffect(() => {
+    if (
+      xadrezUsedInMatchRef.current ||
+      gameOverWinner ||
+      finishingCannonAnim?.active ||
+      celestialVictoryAnim?.active
+    ) {
+      return;
+    }
+
+    const playerCourt = getXadrezCourtPieces(player.board);
+    const opponentCourt = getXadrezCourtPieces(opponent.board);
+
+    let ownerSide: 'player' | 'opponent' | null = null;
+    let targetSide: 'player' | 'opponent' | null = null;
+    let court: CardInstance[] | null = null;
+    let enemyBoard: CardInstance[] = [];
+
+    if (playerCourt && opponent.board.some((u) => u.hp > 0)) {
+      ownerSide = 'player';
+      targetSide = 'opponent';
+      court = playerCourt;
+      enemyBoard = opponent.board;
+    } else if (opponentCourt && player.board.some((u) => u.hp > 0)) {
+      ownerSide = 'opponent';
+      targetSide = 'player';
+      court = opponentCourt;
+      enemyBoard = player.board;
+    }
+
+    if (!ownerSide || !targetSide || !court) return;
+
+    const kingTarget = selectXadrezKingTarget(enemyBoard);
+    if (!kingTarget) return;
+
+    xadrezUsedInMatchRef.current = true;
+    const nextState = {
+      ownerSide,
+      targetSide,
+      kingInstanceId: kingTarget.instanceId,
+      kingName: kingTarget.name,
+      activatedRound: round,
+    };
+    activeXadrezStateRef.current = nextState;
+    setActiveXadrezState(nextState);
+
+    const setTargetPlayer = targetSide === 'player' ? setPlayer : setOpponent;
+    setTargetPlayer((prev) => ({
+      ...prev,
+      board: prev.board.map((u) => {
+        if (u.instanceId !== kingTarget.instanceId) return u;
+        const nextConds = new Set(u.conditions);
+        nextConds.add('check_mate');
+        const updated: CardInstance = {
+          ...u,
+          conditions: nextConds,
+          conditionSources: u.conditionSources ? { ...u.conditionSources } : undefined,
+        };
+        setCardConditionSource(updated, 'check_mate', 'unidade_inimiga', 'Passiva Secreta — Xadrez');
+        return updated;
+      }),
+    }));
+
+    sound.playFusion();
+    queueUnitVfx({
+      type: 'xadrez_checkmate_mark',
+      sourceId: court[0].instanceId,
+      targetIds: [kingTarget.instanceId],
+      ownerSide,
+      label: `♟️👑 XADREZ · ${kingTarget.name.toUpperCase()} É O REI (CHECK MATE)!`,
+      metadata: {
+        courtPieceIds: court.map((c) => c.instanceId),
+      },
+    });
+    const ownerName = ownerSide === 'player' ? player.name : opponent.name;
+    addLog(
+      `♟️👑 [PASSIVA SECRETA: XADREZ] ${ownerName} reuniu a Corte do Tabuleiro (Rei Mauricio, Rainha Liz, Pontífice Daniel, O Corcel e Torre de Óder)! ${kingTarget.name} foi marcado como O REI com CHECK MATE nesta rodada — abata-o por qualquer meio para vencer a partida imediatamente!`,
+      'spell'
+    );
+  }, [
+    player.board,
+    opponent.board,
+    player.name,
+    opponent.name,
+    round,
+    gameOverWinner,
+    finishingCannonAnim?.active,
+    celestialVictoryAnim?.active,
+    queueUnitVfx,
+    addLog,
+  ]);
+
+  // Vitória Imediata universal de XADREZ: qualquer eliminação de O REI durante a rodada de ativação garante vitória imediata!
+  useEffect(() => {
+    if (
+      !activeXadrezState ||
+      gameOverWinner ||
+      finishingCannonAnim?.active ||
+      celestialVictoryAnim?.active
+    ) {
+      return;
+    }
+
+    // Fallback de expiração se a rodada avançou por sincronização externa
+    if (round > activeXadrezState.activatedRound) {
+      const targetSetter = activeXadrezState.targetSide === 'player' ? setPlayer : setOpponent;
+      targetSetter((prev) => ({
+        ...prev,
+        board: prev.board.map((u) => {
+          if (!u.conditions.has('check_mate')) return u;
+          const nextConds = new Set(u.conditions);
+          nextConds.delete('check_mate');
+          const updated: CardInstance = {
+            ...u,
+            conditions: nextConds,
+            conditionSources: u.conditionSources ? { ...u.conditionSources } : undefined,
+          };
+          removeCardConditionSource(updated, 'check_mate');
+          return updated;
+        }),
+      }));
+      activeXadrezStateRef.current = null;
+      setActiveXadrezState(null);
+      return;
+    }
+
+    if (round !== activeXadrezState.activatedRound) return;
+
+    const targetBoard = activeXadrezState.targetSide === 'player' ? player.board : opponent.board;
+    const kingAlive = targetBoard.some(
+      (u) => u.instanceId === activeXadrezState.kingInstanceId && u.hp > 0
+    );
+    if (!kingAlive) {
+      const winner = activeXadrezState.ownerSide;
+      const kingName = activeXadrezState.kingName;
+      const winnerName = winner === 'player' ? player.name : opponent.name;
+      activeXadrezStateRef.current = null;
+      setActiveXadrezState(null);
+      addLog(
+        `♟️👑 [XEQUE-MATE · VITÓRIA IMEDIATA!] O REI (${kingName}) foi abatido! ${winnerName} vence a partida pela Passiva Secreta XADREZ!`,
+        'kill'
+      );
+      triggerFinishingCannon(
+        winner,
+        `♟️👑 XEQUE-MATE! O REI (${kingName}) foi abatido pela Passiva Secreta XADREZ — Vitória Imediata!`
+      );
+    }
+  }, [
+    activeXadrezState,
+    player.board,
+    opponent.board,
+    player.name,
+    opponent.name,
+    round,
+    gameOverWinner,
+    finishingCannonAnim?.active,
+    celestialVictoryAnim?.active,
+    addLog,
+    triggerFinishingCannon,
+  ]);
+
   // Trigger exclusive divine "Vitória do Conselho Celestial" when 1 Archangel of each Tier (1-5) is on the board simultaneously
   const triggerCelestialCouncilVictory = useCallback(
     (winner: 'player' | 'opponent', boardOverride?: CardInstance[]) => {
@@ -6156,84 +6827,101 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         'kill'
       );
 
-      // Step 1: Convergência dos Cinco Arcanjos
+      // Ato I (0.0s): Convocação Astral — 5 Arcanjos ascendem em santuário
+      clearCelestialVictoryTimers();
       sound.playCelestialCouncilVictory();
       setCelestialVictoryAnim({
         active: true,
         victor: winner,
-        stage: 'convergence',
+        stage: 'summoning',
         archangels: representativeArchangels,
+        isPreview: false,
       });
 
-      // Step 2: Ascensão das Asas Seráficas e Mandala Sagrada
-      setTimeout(() => {
-        setCelestialVictoryAnim((prev) => (prev ? { ...prev, stage: 'ascension' } : null));
-      }, 1200);
+      // Ato II (2.0s): Convergência dos Cinco Selos — 5 feixes carregam o Astrolábio
+      celestialVictoryTimersRef.current.push(
+        window.setTimeout(() => {
+          setCelestialVictoryAnim((prev) => (prev ? { ...prev, stage: 'convergence' } : null));
+        }, 2000)
+      );
 
-      // Step 3: Apoteose Divina — Pilar de Luz e Supernova Celestial
-      setTimeout(() => {
-        setCelestialVictoryAnim((prev) => (prev ? { ...prev, stage: 'apotheosis' } : null));
-      }, 2450);
+      // Ato III (4.0s): Despertar das Seis Asas — selo explode e Pilar de Glória se ergue
+      celestialVictoryTimersRef.current.push(
+        window.setTimeout(() => {
+          setCelestialVictoryAnim((prev) => (prev ? { ...prev, stage: 'ascension' } : null));
+        }, 4000)
+      );
 
-      // Step 4: Finaliza partida e exibe Modal de Vitória/Derrota
-      setTimeout(() => {
-        setCelestialVictoryAnim(null);
-        setGameOverReason(reasonText);
-        setGameOverWinner(winner);
+      // Ato IV (5.6s): Decreto de Apoteose — Supernova dourada e proclamação final
+      celestialVictoryTimersRef.current.push(
+        window.setTimeout(() => {
+          setCelestialVictoryAnim((prev) => (prev ? { ...prev, stage: 'apotheosis' } : null));
+        }, 5600)
+      );
 
-        if (!onlineMatchRecordedRef.current && !isTutorialMode) {
-          onlineMatchRecordedRef.current = true;
-          const isPlayerWin = winner === 'player';
-          const modeKey =
-            gameMode === 'ai'
-              ? 'pvia'
-              : matchType === 'ranked'
-              ? 'pvp_ranked'
-              : 'pvp_normal';
-          const finalPlayerHp = isPlayerWin ? Math.max(playerRef.current.hp, playerRef.current.maxHp) : 0;
-          const finalPlayerMaxHp = playerRef.current.maxHp;
-          const finalOpponentHp = isPlayerWin ? 0 : Math.max(opponentRef.current.hp, opponentRef.current.maxHp);
+      // Encerramento (7.6s): Finaliza partida e exibe Modal de Vitória/Derrota
+      celestialVictoryTimersRef.current.push(
+        window.setTimeout(() => {
+          clearCelestialVictoryTimers();
+          setCelestialVictoryAnim(null);
+          setGameOverReason(reasonText);
+          setGameOverWinner(winner);
 
-          if (modeKey !== 'pvp_ranked') {
-            setRankDelta(null);
+          if (!onlineMatchRecordedRef.current && !isTutorialMode) {
+            onlineMatchRecordedRef.current = true;
+            const isPlayerWin = winner === 'player';
+            const modeKey =
+              gameMode === 'ai'
+                ? 'pvia'
+                : matchType === 'ranked'
+                ? 'pvp_ranked'
+                : 'pvp_normal';
+            const finalPlayerHp = isPlayerWin ? Math.max(playerRef.current.hp, playerRef.current.maxHp) : 0;
+            const finalPlayerMaxHp = playerRef.current.maxHp;
+            const finalOpponentHp = isPlayerWin ? 0 : Math.max(opponentRef.current.hp, opponentRef.current.maxHp);
+
+            if (modeKey !== 'pvp_ranked') {
+              setRankDelta(null);
+            }
+
+            void recordMatchResult(
+              isPlayerWin ? 'victory' : 'defeat',
+              isOnlinePvp && onlineMatchBootstrap?.localDeckName
+                ? onlineMatchBootstrap.localDeckName
+                : 'Meu Baralho',
+              0,
+              opponent.name,
+              modeKey,
+              isOnlinePvp && onlineMatchBootstrap?.opponentRank
+                ? onlineMatchBootstrap.opponentRank
+                : modeKey === 'pvia'
+                ? 'IA Tática'
+                : 'Sem rank',
+              {
+                playerHp: finalPlayerHp,
+                playerMaxHp: finalPlayerMaxHp,
+                opponentHp: finalOpponentHp,
+                totalRounds: round,
+                endReason: reasonText,
+              }
+            ).then((synced) => {
+              if (!synced) return;
+              setMatchRewards(synced.rewards);
+              if (modeKey === 'pvp_ranked') {
+                setRankDelta(synced.rewards.rpDeltaApplied);
+                setCurrentRankPoints(synced.player.rankPoints);
+                saveRankPoints(synced.player.rankPoints);
+              }
+            });
           }
-
-          void recordMatchResult(
-            isPlayerWin ? 'victory' : 'defeat',
-            isOnlinePvp && onlineMatchBootstrap?.localDeckName
-              ? onlineMatchBootstrap.localDeckName
-              : 'Meu Baralho',
-            0,
-            opponent.name,
-            modeKey,
-            isOnlinePvp && onlineMatchBootstrap?.opponentRank
-              ? onlineMatchBootstrap.opponentRank
-              : modeKey === 'pvia'
-              ? 'IA Tática'
-              : 'Sem rank',
-            {
-              playerHp: finalPlayerHp,
-              playerMaxHp: finalPlayerMaxHp,
-              opponentHp: finalOpponentHp,
-              totalRounds: round,
-              endReason: reasonText,
-            }
-          ).then((synced) => {
-            if (!synced) return;
-            setMatchRewards(synced.rewards);
-            if (modeKey === 'pvp_ranked') {
-              setRankDelta(synced.rewards.rpDeltaApplied);
-              setCurrentRankPoints(synced.player.rankPoints);
-              saveRankPoints(synced.player.rankPoints);
-            }
-          });
-        }
-      }, 4150);
+        }, 7600)
+      );
     },
     [
       gameOverWinner,
       finishingCannonAnim,
       celestialVictoryAnim,
+      clearCelestialVictoryTimers,
       player.name,
       opponent.name,
       addLog,
@@ -6245,6 +6933,70 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       isTutorialMode,
     ]
   );
+
+  const handleSkipCelestialVictoryPreview = useCallback(() => {
+    clearCelestialVictoryTimers();
+    sound.stopCelestialCouncilVictory();
+    setCelestialVictoryAnim(null);
+  }, [clearCelestialVictoryTimers]);
+
+  const handlePreviewCelestialCouncilVictory = useCallback(() => {
+    if (gameOverWinner || finishingCannonAnim?.active) return;
+
+    setIsTestingDrawerOpen(false);
+    clearCelestialVictoryTimers();
+    sound.stopCelestialCouncilVictory();
+
+    const previewArchangels: CardInstance[] = [1, 2, 3, 4, 5]
+      .map((tier) => {
+        const fromPlayerBoard = playerRef.current.board.find(
+          (c) => c.tier === tier && isArchangelCard(c) && c.hp > 0
+        );
+        if (fromPlayerBoard) return fromPlayerBoard;
+
+        const fromEnemyBoard = opponentRef.current.board.find(
+          (c) => c.tier === tier && isArchangelCard(c) && c.hp > 0
+        );
+        if (fromEnemyBoard) return fromEnemyBoard;
+
+        const tpl = CARD_TEMPLATES.find(
+          (t) => t.type === 'unit' && t.tier === tier && Boolean(t.isArchangel)
+        );
+        return tpl ? createCardInstance(tpl) : undefined;
+      })
+      .filter((c): c is CardInstance => Boolean(c));
+
+    sound.playCelestialCouncilVictory();
+    setCelestialVictoryAnim({
+      active: true,
+      victor: 'player',
+      stage: 'summoning',
+      archangels: previewArchangels,
+      isPreview: true,
+    });
+
+    celestialVictoryTimersRef.current.push(
+      window.setTimeout(() => {
+        setCelestialVictoryAnim((prev) => (prev ? { ...prev, stage: 'convergence' } : null));
+      }, 2000)
+    );
+    celestialVictoryTimersRef.current.push(
+      window.setTimeout(() => {
+        setCelestialVictoryAnim((prev) => (prev ? { ...prev, stage: 'ascension' } : null));
+      }, 4000)
+    );
+    celestialVictoryTimersRef.current.push(
+      window.setTimeout(() => {
+        setCelestialVictoryAnim((prev) => (prev ? { ...prev, stage: 'apotheosis' } : null));
+      }, 5600)
+    );
+    celestialVictoryTimersRef.current.push(
+      window.setTimeout(() => {
+        clearCelestialVictoryTimers();
+        setCelestialVictoryAnim(null);
+      }, 7600)
+    );
+  }, [gameOverWinner, finishingCannonAnim, clearCelestialVictoryTimers]);
 
   triggerCelestialCouncilVictoryRef.current = triggerCelestialCouncilVictory;
 
@@ -6275,36 +7027,47 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     };
 
     const reviveWithRessurreicao = (c: CardInstance): CardInstance => {
+      const resTpl = CARD_TEMPLATES.find((t) => t.id === c.templateId);
+      const restoredMaxHp = resTpl ? resTpl.hp : c.maxHp;
       const next: CardInstance = {
         ...c,
         conditions: new Set(c.conditions),
         conditionSources: c.conditionSources ? { ...c.conditionSources } : undefined,
         permanentRessurreicao: false,
-        hp: c.maxHp,
+        maxHp: restoredMaxHp,
+        hp: restoredMaxHp,
         atk: c.baseAtk,
-        def: c.baseDef,
-        icePeakDefense: c.baseDef,
         power: c.basePower,
         peakPower: c.basePower,
+        unifiedExtraHpGranted: 0,
+        neutroPowerAtkGranted: 0,
+        shieldAmount: 0,
+        shieldMaxAmount: 0,
         corrosaoRoundsRemaining: 0,
         sangramentoRoundsRemaining: 0,
         sangramentoMarks: 0,
         enfraquecidoRoundsRemaining: 0,
+        berserkerRoundsRemaining: 0,
       };
       next.conditions.delete('ressurreicao');
+      next.conditions.delete('escudo');
       next.conditions.delete('atordoado');
       next.conditions.delete('dormindo');
       next.conditions.delete('corrosao');
       next.conditions.delete('sangramento');
       next.conditions.delete('enfraquecido');
+      next.conditions.delete('berserker');
       removeCardConditionSource(next, 'ressurreicao');
+      removeCardConditionSource(next, 'escudo');
       removeCardConditionSource(next, 'atordoado');
       removeCardConditionSource(next, 'dormindo');
       removeCardConditionSource(next, 'corrosao');
       removeCardConditionSource(next, 'sangramento');
       removeCardConditionSource(next, 'enfraquecido');
-      if (next.sapience != null) next.sapience = next.maxHp;
+      removeCardConditionSource(next, 'berserker');
+      removeCardConditionSource(next, 'enfraquecido');
       syncClassPowerBonuses(next);
+      if (next.sapience != null) next.sapience = next.maxHp;
       return next;
     };
 
@@ -6322,7 +7085,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           )
         : undefined;
       if (borPhoenixP) {
-        addLog(`🔥 [O Mesofênix] General Bor sucumbiu, mas renasceu das cinzas com +50% em todos os atributos, Cura e Bravura!`, 'spell');
+        addLog(`🔥 [O Mesofênix] General Bor sucumbiu, mas renasceu das cinzas com +50% em todos os atributos, Regeneração e Bravura!`, 'spell');
         triggerBorPhoenixVfx(borPhoenixP.instanceId, 'player', 260);
       }
       const resurrectedP = deadP.filter(
@@ -6370,10 +7133,47 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           }
         });
         if (dead.length === 0 && resurrectedP.length === 0 && !borTriggered) return p;
+        // Hylz (Fogo): Ao morrer fora de combate, detona supernova de chamas purificadoras curando aliados em 60% da Vida Máx. de Hylz
+        const deadHylzP = dead.filter(
+          (c) => isHylzCard(c) && c.silencedRounds === 0 && !c.conditions.has('obliteracao')
+        );
+        let finalBoardP = nextBoard;
+        if (deadHylzP.length > 0 && nextBoard.length > 0) {
+          finalBoardP = nextBoard.map((u) => ({ ...u }));
+          deadHylzP.forEach((hylz) => {
+            const healAmount = Math.max(1, roundGameValue((hylz.maxHp || 22) * 0.60));
+            const healedNames: string[] = [];
+            const healedIds: string[] = [];
+            finalBoardP.forEach((ally) => {
+              if (ally.hp <= 0 || hasCorrosao(ally)) return;
+              const before = ally.hp;
+              ally.hp = Math.min(ally.maxHp, ally.hp + healAmount);
+              if (ally.sapience != null) ally.sapience = ally.hp;
+              if (ally.hp > before) {
+                healedNames.push(`${ally.name} (+${ally.hp - before})`);
+                healedIds.push(ally.instanceId);
+              }
+            });
+            if (healedIds.length > 0) {
+              sound.playSpell();
+              queueUnitVfx({
+                type: 'o_sol_heal_helio',
+                sourceId: hylz.instanceId,
+                targetIds: healedIds,
+                ownerSide: 'player',
+                label: `🔥✨ SUPERNOVA DE HYLZ (+${healAmount} CURA)!`,
+              });
+              addLog(
+                `🔥✨ [Hylz - Supernova Purificadora] Ao morrer, Hylz detonou chamas purificadoras curando aliados (60% de sua Vida Máx. = ${healAmount}): ${healedNames.join(', ')}!`,
+                'spell'
+              );
+            }
+          });
+        }
         return {
           ...p,
           borRevivedOnce: p.borRevivedOnce || borTriggered,
-          board: nextBoard,
+          board: finalBoardP,
           graveyard: [...p.graveyard, ...dead],
         };
       });
@@ -6393,7 +7193,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           )
         : undefined;
       if (borPhoenixO) {
-        addLog(`🔥 [O Mesofênix] General Bor inimigo sucumbiu, mas renasceu das cinzas com +50% em todos os atributos, Cura e Bravura!`, 'spell');
+        addLog(`🔥 [O Mesofênix] General Bor inimigo sucumbiu, mas renasceu das cinzas com +50% em todos os atributos, Regeneração e Bravura!`, 'spell');
         triggerBorPhoenixVfx(borPhoenixO.instanceId, 'opponent', 260);
       }
       const resurrectedO = deadO.filter(
@@ -6441,15 +7241,52 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           }
         });
         if (dead.length === 0 && resurrectedO.length === 0 && !borTriggered) return o;
+        // Hylz oponente: Ao morrer fora de combate, cura aliados em 60% da Vida Máx. de Hylz
+        const deadHylzO = dead.filter(
+          (c) => isHylzCard(c) && c.silencedRounds === 0 && !c.conditions.has('obliteracao')
+        );
+        let finalBoardO = nextBoard;
+        if (deadHylzO.length > 0 && nextBoard.length > 0) {
+          finalBoardO = nextBoard.map((u) => ({ ...u }));
+          deadHylzO.forEach((hylz) => {
+            const healAmount = Math.max(1, roundGameValue((hylz.maxHp || 22) * 0.60));
+            const healedNames: string[] = [];
+            const healedIds: string[] = [];
+            finalBoardO.forEach((ally) => {
+              if (ally.hp <= 0 || hasCorrosao(ally)) return;
+              const before = ally.hp;
+              ally.hp = Math.min(ally.maxHp, ally.hp + healAmount);
+              if (ally.sapience != null) ally.sapience = ally.hp;
+              if (ally.hp > before) {
+                healedNames.push(`${ally.name} (+${ally.hp - before})`);
+                healedIds.push(ally.instanceId);
+              }
+            });
+            if (healedIds.length > 0) {
+              sound.playSpell();
+              queueUnitVfx({
+                type: 'o_sol_heal_helio',
+                sourceId: hylz.instanceId,
+                targetIds: healedIds,
+                ownerSide: 'opponent',
+                label: `🔥✨ SUPERNOVA DE HYLZ (+${healAmount} CURA)!`,
+              });
+              addLog(
+                `🔥✨ [Hylz - Supernova Purificadora] Ao morrer, Hylz inimigo detonou chamas purificadoras curando aliados (60% de sua Vida Máx. = ${healAmount}): ${healedNames.join(', ')}!`,
+                'spell'
+              );
+            }
+          });
+        }
         return {
           ...o,
           borRevivedOnce: o.borRevivedOnce || borTriggered,
-          board: nextBoard,
+          board: finalBoardO,
           graveyard: [...o.graveyard, ...dead],
         };
       });
     }
-  }, [player.board, opponent.board, player.borRevivedOnce, opponent.borRevivedOnce, addLog, triggerResurrectionVfx, triggerBorPhoenixVfx]);
+  }, [player.board, opponent.board, player.borRevivedOnce, opponent.borRevivedOnce, addLog, triggerResurrectionVfx, triggerBorPhoenixVfx, queueUnitVfx]);
 
   // O Sol Level-Up Watcher: "Requisito para subir de nível: Ver Lunario ser eliminado (aliado ou inimigo). O Sol precisa estar na mesa."
   const witnessedLunarioDeathsRef = useRef<Set<string>>(new Set());
@@ -6507,8 +7344,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         maxHp: 999999,
         atk: 999999,
         baseAtk: 999999,
-        def: 999999,
-        baseDef: 999999,
         power: 999999,
         basePower: 999999,
         silencedRounds: 0,
@@ -6560,8 +7395,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         maxHp: 999999,
         atk: 999999,
         baseAtk: 999999,
-        def: 999999,
-        baseDef: 999999,
         power: 999999,
         basePower: 999999,
         silencedRounds: 0,
@@ -6650,8 +7483,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         baseSapience: 999999,
         atk: 0,
         baseAtk: 0,
-        def: 0,
-        baseDef: 0,
         power: 999999,
         basePower: 999999,
         silencedRounds: 0,
@@ -6705,8 +7536,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         baseSapience: 999999,
         atk: 0,
         baseAtk: 0,
-        def: 0,
-        baseDef: 0,
         power: 999999,
         basePower: 999999,
         silencedRounds: 0,
@@ -6933,7 +7762,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         witnessedFalanxDeathsRef.current.add(deadFalanx.instanceId);
         const falanxName = deadFalanx.name;
         const falanxEffPower = getEffectivePower(deadFalanx, votoSilencioActive);
-        const waveDmg = 14 + Math.round(falanxEffPower * 0.5);
+        const waveDmg = 14 + roundGameValue(falanxEffPower * 0.5);
         const casterSide: 'player' | 'opponent' = enemySide === 'opponent' ? 'player' : 'opponent';
         const votoActiveSnapshot = votoSilencioActive;
 
@@ -6958,49 +7787,39 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   const nextBoard = prevEnemy.board.map((u) => {
                     if (u.hp <= 0) return u;
                     if (u.conditions.has('imunidade') || isOSolLevel2Immortal(u) || isALuaLevel2Supreme(u)) return u;
-                    const nextConds = new Set(u.conditions);
-                    let nextSources = u.conditionSources;
+                    const clone: CardInstance = {
+                      ...u,
+                      conditions: new Set(u.conditions),
+                      conditionSources: u.conditionSources ? { ...u.conditionSources } : undefined,
+                    };
                     let dmg = waveDmg;
-                    if (nextConds.has('congelado')) dmg = Math.round(dmg * 1.5);
-                    const hasTen = nextConds.has('tenacidade');
-                    const hasAng = hasAliancaAngiris(u, prevEnemy.board);
-                    if (hasTen && hasAng) dmg = Math.round(dmg * 0.325);
-                    else if (hasTen) dmg = Math.round(dmg * 0.65);
-                    else if (hasAng) dmg = Math.round(dmg * 0.5);
+                    if (clone.conditions.has('congelado')) dmg = roundGameValue(dmg * 1.5);
+                    const hasTen = clone.conditions.has('tenacidade');
+                    const hasAng = hasAliancaAngiris(clone, prevEnemy.board);
+                    if (hasTen && hasAng) dmg = roundGameValue(dmg * 0.325);
+                    else if (hasTen) dmg = roundGameValue(dmg * 0.65);
+                    else if (hasAng) dmg = roundGameValue(dmg * 0.5);
 
-                    let nextDef = u.def;
-                    let nextHp = u.hp;
-                    if (nextConds.has('barreira') && dmg > 0) {
-                      nextConds.delete('barreira');
-                      nextSources = withoutConditionSource(nextSources, 'barreira');
+                    if (clone.conditions.has('barreira') && dmg > 0) {
+                      clone.conditions.delete('barreira');
+                      removeCardConditionSource(clone, 'barreira');
                     } else if (dmg > 0) {
-                      const effDef = getEffectiveDefense(u, votoActiveSnapshot);
-                      const defAbs = Math.min(effDef, dmg);
-                      nextDef = Math.max(0, u.def - defAbs);
-                      const hpDmg = dmg - defAbs;
-                      nextHp = Math.max(0, u.hp - hpDmg);
+                      applyUnifiedDamage(clone, dmg, false);
                     }
 
-                    if (nextHp > 0) {
-                      nextConds.add('entorpecer');
-                      nextSources = withConditionSource(nextSources, 'entorpecer', 'unidade_inimiga', falanxName);
+                    if (clone.hp > 0) {
+                      clone.conditions.add('entorpecer');
+                      setCardConditionSource(clone, 'entorpecer', 'unidade_inimiga', falanxName);
+                      clone.entorpecerRoundsRemaining = Math.max(clone.entorpecerRoundsRemaining || 0, 2);
                       batch.push({
                         condition: 'torpor',
-                        targetUnitId: u.instanceId,
-                        targetUnitName: u.name,
+                        targetUnitId: clone.instanceId,
+                        targetUnitName: clone.name,
                         targetSide: enemySide,
                       });
                     }
 
-                    return {
-                      ...u,
-                      def: nextDef,
-                      hp: nextHp,
-                      ...(u.element === 'Cósmico' || u.sapience != null ? { sapience: nextHp } : {}),
-                      conditions: nextConds,
-                      conditionSources: nextSources,
-                      entorpecerRoundsRemaining: nextHp > 0 ? Math.max(u.entorpecerRoundsRemaining || 0, 2) : u.entorpecerRoundsRemaining,
-                    };
+                    return clone;
                   });
                   if (batch.length > 0) queueConditionVfx(batch);
                   return { ...prevEnemy, board: nextBoard };
@@ -7188,8 +8007,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       const topHp = Math.max(...aliveArchangels.map((a) => a.hp));
       const topMaxHp = Math.max(topHp, ...aliveArchangels.map((a) => a.maxHp));
       const topAtk = Math.max(...aliveArchangels.map((a) => a.atk));
-      const topDef = Math.max(...aliveArchangels.map((a) => a.def));
       const topPower = Math.max(...aliveArchangels.map((a) => a.power));
+      const topShield = Math.max(
+        0,
+        ...aliveArchangels.map((a) => (a.conditions.has('escudo') ? a.shieldAmount ?? 0 : 0))
+      );
 
       const KALIEL_SHARED_CONDITIONS: ConditionEffect[] = [
         'cura',
@@ -7213,11 +8035,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       for (const a of aliveArchangels) {
         const respectsSilencePower =
           votoSilencioActive && a.votoSilencioSavedPower !== undefined && !a.conditions.has('imunidade');
+        const currentShield = a.conditions.has('escudo') ? a.shieldAmount ?? 0 : 0;
         if (
           a.hp < topHp ||
           a.maxHp < topMaxHp ||
           a.atk < topAtk ||
-          a.def < topDef ||
+          (topShield > 0 && (!a.conditions.has('escudo') || currentShield < topShield)) ||
           (!respectsSilencePower && a.power < topPower) ||
           (a.sapience != null && a.sapience < topHp) ||
           sharedConds.some((cond) => !a.conditions.has(cond))
@@ -7242,8 +8065,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         const cTopHp = Math.max(...currentArchangels.map((a) => a.hp));
         const cTopMaxHp = Math.max(cTopHp, ...currentArchangels.map((a) => a.maxHp));
         const cTopAtk = Math.max(...currentArchangels.map((a) => a.atk));
-        const cTopDef = Math.max(...currentArchangels.map((a) => a.def));
         const cTopPower = Math.max(...currentArchangels.map((a) => a.power));
+        const cTopShield = Math.max(
+          0,
+          ...currentArchangels.map((a) => (a.conditions.has('escudo') ? a.shieldAmount ?? 0 : 0))
+        );
         const cShared = KALIEL_SHARED_CONDITIONS.filter((cond) =>
           currentArchangels.some((a) => a.conditions.has(cond))
         );
@@ -7261,13 +8087,22 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               condChanged = true;
             }
           });
+          let nextShieldAmount = u.shieldAmount;
+          if (cTopShield > 0) {
+            const curShield = u.conditions.has('escudo') ? u.shieldAmount ?? 0 : 0;
+            if (!nextConds.has('escudo') || curShield < cTopShield) {
+              nextConds.add('escudo');
+              nextSources = withConditionSource(nextSources, 'escudo', 'unidade_compartilhada', 'Kaliel, o Arcanjo');
+              nextShieldAmount = Math.max(curShield, cTopShield);
+              condChanged = true;
+            }
+          }
           const respectsSilencePower =
             votoSilencioActive && u.votoSilencioSavedPower !== undefined && !nextConds.has('imunidade');
           const nextPower = respectsSilencePower ? u.power : Math.max(u.power, cTopPower);
           const nextHp = Math.max(u.hp, cTopHp);
           const nextMaxHp = Math.max(u.maxHp, cTopMaxHp);
           const nextAtk = Math.max(u.atk, cTopAtk);
-          const nextDef = Math.max(u.def, cTopDef);
           const nextSapience = u.sapience != null ? Math.max(u.sapience, nextHp) : u.sapience;
 
           if (
@@ -7275,7 +8110,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             nextHp === u.hp &&
             nextMaxHp === u.maxHp &&
             nextAtk === u.atk &&
-            nextDef === u.def &&
+            nextShieldAmount === u.shieldAmount &&
             nextPower === u.power &&
             nextSapience === u.sapience
           ) {
@@ -7287,8 +8122,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             hp: nextHp,
             maxHp: nextMaxHp,
             atk: nextAtk,
-            def: nextDef,
-            icePeakDefense: Math.max(u.icePeakDefense ?? 0, nextDef),
+            ...(nextShieldAmount !== undefined ? { shieldAmount: nextShieldAmount } : {}),
             power: nextPower,
             peakPower: Math.max(u.peakPower ?? 0, nextPower),
             ...(nextSapience !== undefined ? { sapience: nextSapience } : {}),
@@ -7296,7 +8130,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             conditionSources: nextSources,
             hasDoubleAttack: u.hasDoubleAttack || nextConds.has('ataque_duplo'),
             hasLifeSteal: u.hasLifeSteal || nextConds.has('roubo_de_vida'),
-            ...(nextConds.has('cura') ? { healingAmount: u.healingAmount ?? 9 } : {}),
           };
         });
 
@@ -7307,6 +8140,26 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     evaluateKalielSide(player.board, setPlayer, player.name, 'player');
     evaluateKalielSide(opponent.board, setOpponent, opponent.name, 'opponent');
   }, [player.board, opponent.board, player.name, opponent.name, votoSilencioActive, gameOverWinner, addLog, queueUnitVfx]);
+
+  // Sincronização idempotente das auras dinâmicas de mesa:
+  // Óder (+50% Poder compartilhado com aliados), Kadegron (+5 Poder a todos os Dragões), Hylz (Regeneração a aliados de Fogo)
+  useEffect(() => {
+    if (gameOverWinner) return;
+    const syncPlayerAuras = syncDynamicBoardAuras(player.board);
+    if (syncPlayerAuras.changed) {
+      setPlayer((prev) => {
+        const res = syncDynamicBoardAuras(prev.board);
+        return res.changed ? { ...prev, board: res.board } : prev;
+      });
+    }
+    const syncOpponentAuras = syncDynamicBoardAuras(opponent.board);
+    if (syncOpponentAuras.changed) {
+      setOpponent((prev) => {
+        const res = syncDynamicBoardAuras(prev.board);
+        return res.changed ? { ...prev, board: res.board } : prev;
+      });
+    }
+  }, [player.board, opponent.board, votoSilencioActive, gameOverWinner]);
 
   // Claim one-time +250 Gold + 1 Surprise Free Common Pack automatically when winning the Interactive Tutorial
   useEffect(() => {
@@ -7602,7 +8455,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             else oBorRevivedCorrosao = true;
             surviving.push(u);
             triggerBorPhoenixVfx(u.instanceId, side, 320);
-            addLog(`🔥 [O Mesofênix] General Bor sucumbiu à Corrosão, mas renasceu das cinzas com +50% em todos os atributos, Cura e Bravura!`, 'spell');
+            addLog(`🔥 [O Mesofênix] General Bor sucumbiu à Corrosão, mas renasceu das cinzas com +50% em todos os atributos, Regeneração e Bravura!`, 'spell');
             return;
           }
           if (u.conditions.has('ressurreicao')) {
@@ -7613,10 +8466,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             u.corrosaoRoundsRemaining = 0;
             u.hp = u.maxHp;
             u.atk = u.baseAtk;
-            u.def = u.baseDef;
-            u.icePeakDefense = u.baseDef;
             u.power = u.basePower;
             u.peakPower = u.basePower;
+            u.shieldAmount = 0;
+            u.conditions.delete('escudo');
+            removeCardConditionSource(u, 'escudo');
             syncClassPowerBonuses(u);
             surviving.push(u);
             triggerResurrectionVfx(
@@ -7633,7 +8487,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             rescuedOppositeArr.push(rescued);
             addLog(`⛓️🔓 [LIBERTAÇÃO!] Com a morte de ${u.name} pela Corrosão, ${rescued.name} se libertou das correntes!`, 'spell');
           }
-          deadArr.push({ ...u, hp: 0, def: 0 });
+          deadArr.push({ ...u, hp: 0 });
           sound.playDeath();
           addLog(`🧪💀 [Corrosão] ${u.name} recebeu 1 de dano direto na Vida neste turno e sucumbiu à Corrosão!`, 'kill');
         } else {
@@ -8078,6 +8932,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     if ((card.templateId === 'g_glauco' || card.name.toLowerCase().includes('glauco')) && aliveAllies.length > 0) return 'target';
     if ((card.templateId === 'm_crizelia' || card.templateId === 'n_crizelia' || card.name.toLowerCase().includes('crizelia')) && aliveAllies.length > 0) return 'target';
     if (card.templateId === 'm_caspiem' && aliveAllies.length > 0) return 'target';
+    if ((card.templateId === 'g_corcel' || card.name.trim().toLowerCase() === 'o corcel') && aliveAllies.length > 1) return 'target';
     if (card.templateId === 'n_mesmerino' && aliveAllies.length > 0) return 'target';
     if ((card.templateId === 'n_milton' || card.name.toLowerCase().includes('milton')) && aliveAllies.length > 0) return 'target';
     if ((card.templateId === 'm_umael' || card.name.toLowerCase().includes('umael')) && aliveAllies.some((c) => c.instanceId !== card.instanceId)) return 'target';
@@ -8089,6 +8944,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     if ((card.templateId === 'n_barelio' || card.name.toLowerCase().includes('barelio')) && vulnerableEnemies.length >= 1) return 'target';
     if ((card.templateId === 'm_hamelia' || card.name.toLowerCase().includes('hamelia')) && vulnerableEnemies.length >= 2) return 'target';
     if ((card.templateId === 'g_salazar' || card.name.toLowerCase().includes('salazar')) && nonImmuneEnemies.length >= 2) return 'target';
+    if (isOlgaCard(card) && nonImmuneEnemies.length >= 1) return 'target';
+    if (isLeyaCard(card) && aliveAllies.length >= 1) return 'target';
+    if (isCarmenCard(card) && aliveAllies.length >= 1) return 'target';
 
     return null;
   };
@@ -8396,110 +9254,68 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         }
       };
 
+      const applyLizUnifiedInstantCura = (target: CardInstance) => {
+        if (hasCorrosao(target)) {
+          addLog(`🧪🚫 [Corrosão] A Cura Instantânea (60%) de Rainha Liz sobre ${target.name} foi bloqueada!`, 'info');
+          return;
+        }
+        const healAmt = computeInstantCuraAmount(target);
+        target.hp = Math.min(target.maxHp, target.hp + healAmt);
+        if (target.sapience != null) target.sapience = target.hp;
+        checkCharmagonBuff(target);
+        queueConditionVfx([{ condition: 'cura', targetUnitId: target.instanceId, targetUnitName: target.name, targetSide: allySide }]);
+        addLog(`❤️👑 [Rainha Liz · Cura 60%] Restaurou +${healAmt} de Vida em ${target.name} (${target.hp}/${target.maxHp})!`, 'spell');
+      };
+
       if (isInteractiveUser) {
         if (candidates.length <= 1) {
-          card.conditions.add('cura');
-          setCardConditionSource(card, 'cura', 'efeito_unico_proprio', card.name);
-          card.curaTurnsRemaining = 2;
-          card.healingAmount = card.healingAmount ?? 9;
-          if (!hasCorrosao(card)) {
-            card.hp = Math.min(card.maxHp, card.hp + 5);
-            checkCharmagonBuff(card);
-          }
-          queueConditionVfx([{ condition: 'cura', targetUnitId: card.instanceId, targetUnitName: card.name, targetSide: allySide }]);
-          addLog(`👑 Rainha Liz aplicou a condição Cura por 2 rodadas a si mesma!`, 'spell');
+          applyLizUnifiedInstantCura(card);
         } else {
           setTargetModal({
             isOpen: true,
-            title: 'Rainha Liz - Decreto de Cura (1/2)',
-            description: `Escolha a 1ª unidade de ${isPlayer ? player.name : opponent.name} para receber Cura por 2 rodadas (incluindo a própria Liz):`,
+            title: 'Rainha Liz - Cura Real 60% (1/2)',
+            description: `Escolha a 1ª unidade de ${isPlayer ? player.name : opponent.name} para receber Cura Instantânea (❤️ 60% da Vida Máxima):`,
             candidates,
             onSelect: (firstTarget) => {
-              const firstOriginKind = firstTarget.instanceId === card.instanceId ? 'efeito_unico_proprio' : 'unidade_compartilhada';
-              firstTarget.conditions.add('cura');
-              setCardConditionSource(firstTarget, 'cura', firstOriginKind, card.name);
-              firstTarget.curaTurnsRemaining = 2;
-              firstTarget.healingAmount = firstTarget.healingAmount ?? 9;
-              if (!hasCorrosao(firstTarget)) {
-                firstTarget.hp = Math.min(firstTarget.maxHp, firstTarget.hp + 5);
-                checkCharmagonBuff(firstTarget);
-              }
-              queueConditionVfx([{ condition: 'cura', targetUnitId: firstTarget.instanceId, targetUnitName: firstTarget.name, targetSide: allySide }]);
-              addLog(`👑 Rainha Liz concedeu a condição Cura por 2 rodadas para ${firstTarget.name}!`, 'spell');
+              applyLizUnifiedInstantCura(firstTarget);
               setTimeout(() => {
                 setTargetModal({
                   isOpen: true,
-                  title: 'Rainha Liz - Decreto de Cura (2/2)',
-                  description: 'Escolha a 2ª unidade para receber a condição Cura por 2 rodadas:',
+                  title: 'Rainha Liz - Cura Real 60% (2/2)',
+                  description: 'Escolha a 2ª unidade para receber Cura Instantânea (❤️ 60% da Vida Máxima):',
                   candidates,
                   onSelect: (secondTarget) => {
-                    const secondOriginKind = secondTarget.instanceId === card.instanceId ? 'efeito_unico_proprio' : 'unidade_compartilhada';
-                    secondTarget.conditions.add('cura');
-                    setCardConditionSource(secondTarget, 'cura', secondOriginKind, card.name);
-                    secondTarget.curaTurnsRemaining = 2;
-                    secondTarget.healingAmount = secondTarget.healingAmount ?? 9;
-                    if (!hasCorrosao(secondTarget)) {
-                      secondTarget.hp = Math.min(secondTarget.maxHp, secondTarget.hp + 5);
-                      checkCharmagonBuff(secondTarget);
-                    }
-                    queueConditionVfx([{ condition: 'cura', targetUnitId: secondTarget.instanceId, targetUnitName: secondTarget.name, targetSide: allySide }]);
-                    addLog(`👑 Rainha Liz concedeu a condição Cura por 2 rodadas para ${secondTarget.name}!`, 'spell');
+                    applyLizUnifiedInstantCura(secondTarget);
                     setTargetModal((prev) => ({ ...prev, isOpen: false }));
                     setState((prev) => ({
                       ...prev,
                       board: prev.board.map((c) => {
                         if (c.instanceId === firstTarget.instanceId) {
-                          const conds = new Set(c.conditions);
-                          conds.add('cura');
                           return {
                             ...c,
                             hp: firstTarget.hp,
                             maxHp: firstTarget.maxHp,
                             atk: firstTarget.atk,
                             baseAtk: firstTarget.baseAtk,
-                            def: firstTarget.def,
-                            baseDef: firstTarget.baseDef,
-                            icePeakDefense: firstTarget.icePeakDefense,
-                            icePowerDefGranted: firstTarget.icePowerDefGranted,
-                            teluricoPowerHpGranted: firstTarget.teluricoPowerHpGranted,
-                            teluricoPowerDefGranted: firstTarget.teluricoPowerDefGranted,
-                            neutroPowerHpGranted: firstTarget.neutroPowerHpGranted,
-                            neutroPowerAtkGranted: firstTarget.neutroPowerAtkGranted,
-                            neutroPowerDefGranted: firstTarget.neutroPowerDefGranted,
                             power: firstTarget.power,
                             basePower: firstTarget.basePower,
                             peakPower: firstTarget.peakPower,
-                            votoSilencioSavedPower: firstTarget.votoSilencioSavedPower,
-                            curaTurnsRemaining: 2,
-                            conditions: conds,
-                            conditionSources: withConditionSource(c.conditionSources, 'cura', firstOriginKind, card.name),
+                            unifiedExtraHpGranted: firstTarget.unifiedExtraHpGranted,
+                            neutroPowerAtkGranted: firstTarget.neutroPowerAtkGranted,
                           };
                         }
                         if (c.instanceId === secondTarget.instanceId) {
-                          const conds = new Set(c.conditions);
-                          conds.add('cura');
                           return {
                             ...c,
                             hp: secondTarget.hp,
                             maxHp: secondTarget.maxHp,
                             atk: secondTarget.atk,
                             baseAtk: secondTarget.baseAtk,
-                            def: secondTarget.def,
-                            baseDef: secondTarget.baseDef,
-                            icePeakDefense: secondTarget.icePeakDefense,
-                            icePowerDefGranted: secondTarget.icePowerDefGranted,
-                            teluricoPowerHpGranted: secondTarget.teluricoPowerHpGranted,
-                            teluricoPowerDefGranted: secondTarget.teluricoPowerDefGranted,
-                            neutroPowerHpGranted: secondTarget.neutroPowerHpGranted,
-                            neutroPowerAtkGranted: secondTarget.neutroPowerAtkGranted,
-                            neutroPowerDefGranted: secondTarget.neutroPowerDefGranted,
                             power: secondTarget.power,
                             basePower: secondTarget.basePower,
                             peakPower: secondTarget.peakPower,
-                            votoSilencioSavedPower: secondTarget.votoSilencioSavedPower,
-                            curaTurnsRemaining: 2,
-                            conditions: conds,
-                            conditionSources: withConditionSource(c.conditionSources, 'cura', secondOriginKind, card.name),
+                            unifiedExtraHpGranted: secondTarget.unifiedExtraHpGranted,
+                            neutroPowerAtkGranted: secondTarget.neutroPowerAtkGranted,
                           };
                         }
                         return c;
@@ -8513,51 +9329,30 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           });
         }
       } else {
-        const sorted = [...candidates].sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp));
+        const sorted = [...candidates].sort((a, b) => a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp));
         const t1 = sorted[0] || card;
-        const t2 = sorted[1] || sorted[0] || card;
-        const lizCuraBatch: Array<Omit<ConditionVfxEvent, 'id'>> = [];
-        t1.conditions.add('cura');
-        setCardConditionSource(t1, 'cura', t1.instanceId === card.instanceId ? 'efeito_unico_proprio' : 'unidade_compartilhada', card.name);
-        t1.curaTurnsRemaining = 2;
-        t1.healingAmount = t1.healingAmount ?? 9;
-        if (!hasCorrosao(t1)) {
-          t1.hp = Math.min(t1.maxHp, t1.hp + 5);
-          checkCharmagonBuff(t1);
-        }
-        lizCuraBatch.push({ condition: 'cura', targetUnitId: t1.instanceId, targetUnitName: t1.name, targetSide: allySide });
-        if (t2 && t2 !== t1) {
-          t2.conditions.add('cura');
-          setCardConditionSource(t2, 'cura', t2.instanceId === card.instanceId ? 'efeito_unico_proprio' : 'unidade_compartilhada', card.name);
-          t2.curaTurnsRemaining = 2;
-          t2.healingAmount = t2.healingAmount ?? 9;
-          if (!hasCorrosao(t2)) {
-            t2.hp = Math.min(t2.maxHp, t2.hp + 5);
-            checkCharmagonBuff(t2);
-          }
-          lizCuraBatch.push({ condition: 'cura', targetUnitId: t2.instanceId, targetUnitName: t2.name, targetSide: allySide });
-        }
-        queueConditionVfx(lizCuraBatch);
-        addLog(`👑 Rainha Liz concedeu a condição Cura por 2 rodadas a 2 unidades aliadas!`, 'spell');
+        const t2 = sorted[1] && sorted[1] !== t1 ? sorted[1] : null;
+        applyLizUnifiedInstantCura(t1);
+        if (t2) applyLizUnifiedInstantCura(t2);
       }
     }
 
-    // Gambeta: Ao ser invocado recebe CURA por 4 rodadas
+    // Gambeta: Ao ser invocado recebe REGENERAÇÃO por 4 rodadas
     if (card.templateId === 'n_gambeta' || card.name.toLowerCase().includes('gambeta')) {
       card.conditions.add('cura');
       setCardConditionSource(card, 'cura', 'efeito_unico_proprio', card.name);
       card.curaTurnsRemaining = 4;
       sound.playSpell();
-      addLog(`💚 [Gambeta] Foi invocado com a condição CURA por 4 rodadas!`, 'spell');
+      addLog(`💚 [Gambeta] Foi invocado com a condição REGENERAÇÃO por 4 rodadas!`, 'spell');
     }
 
-    // Yuh: Ao ser invocado recebe CURA por 3 rodadas
+    // Yuh: Ao ser invocado recebe REGENERAÇÃO por 3 rodadas
     if (card.templateId === 'n_yuh' || card.name.toLowerCase() === 'yuh') {
       card.conditions.add('cura');
       setCardConditionSource(card, 'cura', 'efeito_unico_proprio', card.name);
       card.curaTurnsRemaining = 3;
       sound.playSpell();
-      addLog(`💚 [Yuh] Foi invocado com a condição CURA por 3 rodadas!`, 'spell');
+      addLog(`💚 [Yuh] Foi invocado com a condição REGENERAÇÃO por 3 rodadas!`, 'spell');
     }
 
     // Fernando: Ao ser invocado escolhe uma unidade ou si mesmo para receber +4 de Poder
@@ -8591,15 +9386,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                       maxHp: target.maxHp,
                       atk: target.atk,
                       baseAtk: target.baseAtk,
-                      def: target.def,
-                      baseDef: target.baseDef,
-                      icePeakDefense: target.icePeakDefense,
-                      icePowerDefGranted: target.icePowerDefGranted,
-                      teluricoPowerHpGranted: target.teluricoPowerHpGranted,
-                      teluricoPowerDefGranted: target.teluricoPowerDefGranted,
-                      neutroPowerHpGranted: target.neutroPowerHpGranted,
+                      unifiedExtraHpGranted: target.unifiedExtraHpGranted,
                       neutroPowerAtkGranted: target.neutroPowerAtkGranted,
-                      neutroPowerDefGranted: target.neutroPowerDefGranted,
                       power: target.power,
                       basePower: target.basePower,
                       peakPower: target.peakPower,
@@ -8632,15 +9420,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   maxHp: best.maxHp,
                   atk: best.atk,
                   baseAtk: best.baseAtk,
-                  def: best.def,
-                  baseDef: best.baseDef,
-                  icePeakDefense: best.icePeakDefense,
-                  icePowerDefGranted: best.icePowerDefGranted,
-                  teluricoPowerHpGranted: best.teluricoPowerHpGranted,
-                  teluricoPowerDefGranted: best.teluricoPowerDefGranted,
-                  neutroPowerHpGranted: best.neutroPowerHpGranted,
+                  unifiedExtraHpGranted: best.unifiedExtraHpGranted,
                   neutroPowerAtkGranted: best.neutroPowerAtkGranted,
-                  neutroPowerDefGranted: best.neutroPowerDefGranted,
                   power: best.power,
                   basePower: best.basePower,
                   peakPower: best.peakPower,
@@ -8930,19 +9711,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             removeCardConditionSource(u, 'barreira');
             addLog(`🛡️ [Barreira Quebrada] A barreira de ${u.name} absorveu a tempestade de gelo de Juci!`, 'spell');
           } else {
-            let dmg = 9;
-            if (u.conditions.has('congelado')) dmg = Math.round(dmg * 1.5);
-            if (u.conditions.has('tenacidade')) dmg = Math.max(0, Math.round(dmg * 0.65));
-            if (u.def >= dmg) {
-              u.def -= dmg;
-            } else {
-              const rem = dmg - u.def;
-              u.def = 0;
-              u.hp = Math.max(0, u.hp - rem);
-            }
-            if (u.element === 'Cósmico' || u.sapience != null) {
-              u.sapience = u.hp;
-            }
+            const allyBoardForJuci = isPlayer ? playerRef.current.board : opponentRef.current.board;
+            const juciHasValtraxAura = isValtraxDragonBuffActive(card, allyBoardForJuci);
+            let dmg = juciHasValtraxAura ? roundGameValue(9 * 1.20) : 9;
+            if (u.conditions.has('congelado')) dmg = roundGameValue(dmg * 1.5);
+            if (u.conditions.has('tenacidade')) dmg = Math.max(0, roundGameValue(dmg * 0.65));
+            applyUnifiedDamage(u, dmg, false);
           }
 
           u.conditions.add('congelado');
@@ -8964,6 +9738,27 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         if (freezeBatch.length > 0) queueConditionVfx(freezeBatch);
         if (killedCount > 0) {
           triggerPhilioEliminationBonus(allySide, killedCount, killedJuciIds);
+          // Passiva Fúria do Dragão: Juci ganha +5 Poder por eliminação e ativa BERSERKER!
+          const allySetter = isPlayer ? setPlayer : setOpponent;
+          for (let k = 0; k < killedCount; k++) {
+            applyDragonFuryOnKill(card);
+          }
+          allySetter((prevAlly) => ({
+            ...prevAlly,
+            board: prevAlly.board.map((u) => (u.instanceId === card.instanceId ? { ...card, conditions: new Set(card.conditions) } : u)),
+          }));
+          queueUnitVfx({
+            type: 'dragon_fury_roar',
+            sourceId: card.instanceId,
+            targetIds: [card.instanceId],
+            ownerSide: allySide,
+            label: `🐉💢 FÚRIA DO DRAGÃO · ${card.name} (+${killedCount * 5} PODER · BERSERKER)!`,
+            metadata: { dragonElement: card.element, dragonName: card.name },
+          });
+          addLog(
+            `🐉💢 [Fúria do Dragão] ${card.name} eliminou ${killedCount} unidade(s) na tempestade de gelo, ganhou +${killedCount * 5} Poder e ativou BERSERKER!`,
+            'spell'
+          );
         }
 
         return {
@@ -8972,6 +9767,618 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           graveyard: [...prevEnemy.graveyard, ...newlyDead],
         };
       });
+    }
+
+    // Valtrax, o Dragão - TIER 4 | Naneya (Fogo):
+    // Ao ser invocado recebe um ESCUDO com 20 de sobrevida (shieldMaxAmount = 20) — commit imutável no board!
+    if (isValtraxCard(card)) {
+      applyShieldCondition(card, 20, card.name, 'efeito_unico_proprio');
+      card.shieldMaxAmount = Math.max(20, card.shieldAmount || 20);
+      setState((prev) => ({
+        ...prev,
+        board: prev.board.map((u) => {
+          if (u.instanceId !== card.instanceId) return u;
+          const nextU: CardInstance = {
+            ...u,
+            conditions: new Set(u.conditions),
+            conditionSources: u.conditionSources ? { ...u.conditionSources } : undefined,
+          };
+          applyShieldCondition(nextU, 20, nextU.name, 'efeito_unico_proprio');
+          nextU.shieldMaxAmount = Math.max(20, nextU.shieldAmount || 20);
+          return nextU;
+        }),
+      }));
+      sound.playSpell();
+      queueConditionVfx([
+        {
+          condition: 'escudo',
+          targetUnitId: card.instanceId,
+          targetUnitName: card.name,
+          targetSide: allySide,
+          labelOverride: '🛡️🐉 ESCUDO DRACÔNICO (+20 · +50% DANO)!',
+        },
+      ]);
+      addLog(
+        `🐉🔥🛡️ [Valtrax, o Dragão] Entrou em campo com ESCUDO de 20 de sobrevida (+50% de dano enquanto cheio) e potencializa outros Dragões aliados em +20% de dano!`,
+        'spell'
+      );
+    }
+
+    // Olga - TIER 1 | Granty (Fogo):
+    // Ao ser invocada selecione dois inimigos para serem ENFRAQUECIDOS por 2 rodadas.
+    if (isOlgaCard(card)) {
+      const enemySetter = isPlayer ? setOpponent : setPlayer;
+      const enemyBoardNow = (isPlayer ? opponentRef.current.board : playerRef.current.board).filter(
+        (u) => u.hp > 0 && !u.conditions.has('imunidade')
+      );
+      const applyOlgaWeakenTargets = (chosenTargets: CardInstance[]) => {
+        if (chosenTargets.length === 0) return;
+        const chosenIds = new Set(chosenTargets.map((t) => t.instanceId));
+        enemySetter((prevEnemy) => ({
+          ...prevEnemy,
+          board: prevEnemy.board.map((u) => {
+            if (!chosenIds.has(u.instanceId) || u.conditions.has('imunidade')) return u;
+            const nextConds = new Set(u.conditions);
+            nextConds.add('enfraquecido');
+            return {
+              ...u,
+              conditions: nextConds,
+              enfraquecidoRoundsRemaining: Math.max(u.enfraquecidoRoundsRemaining || 0, 2),
+              conditionSources: withConditionSource(u.conditionSources, 'enfraquecido', 'unidade_inimiga', card.name),
+            };
+          }),
+        }));
+        sound.playSpell();
+        queueConditionVfx(
+          chosenTargets.map((t) => ({
+            condition: 'enfraquecido' as const,
+            targetUnitId: t.instanceId,
+            targetUnitName: t.name,
+            targetSide: enemySide,
+          }))
+        );
+        addLog(
+          `🔥🔻 [Olga] Enfraqueceu ${chosenTargets.map((t) => t.name).join(' e ')} (-40% de dano por 2 rodadas)! Atacar inimigos enfraquecidos detonará explosão ígnea (+75% Poder)!`,
+          'spell'
+        );
+      };
+
+      if (enemyBoardNow.length > 0) {
+        if (isInteractiveUser) {
+          if (enemyBoardNow.length === 1) {
+            applyOlgaWeakenTargets([enemyBoardNow[0]]);
+          } else {
+            setTargetModal({
+              isOpen: true,
+              title: '🔥 Olga — 1º Alvo para ENFRAQUECER',
+              description: 'Escolha o 1º inimigo para receber ENFRAQUECIDO (-40% dano por 2 rodadas):',
+              candidates: enemyBoardNow,
+              onSelect: (firstTarget) => {
+                const remaining = enemyBoardNow.filter((u) => u.instanceId !== firstTarget.instanceId);
+                if (remaining.length === 0) {
+                  setTargetModal((prev) => ({ ...prev, isOpen: false }));
+                  applyOlgaWeakenTargets([firstTarget]);
+                  return;
+                }
+                setTargetModal({
+                  isOpen: true,
+                  title: '🔥 Olga — 2º Alvo para ENFRAQUECER',
+                  description: `1º alvo: ${firstTarget.name}. Agora escolha o 2º inimigo para receber ENFRAQUECIDO (2 rodadas):`,
+                  candidates: remaining,
+                  onSelect: (secondTarget) => {
+                    setTargetModal((prev) => ({ ...prev, isOpen: false }));
+                    applyOlgaWeakenTargets([firstTarget, secondTarget]);
+                  },
+                });
+              },
+            });
+          }
+        } else {
+          const sorted = [...enemyBoardNow].sort(
+            (a, b) =>
+              calculateCombatDamage(b, undefined, false, votoSilencioActive) -
+              calculateCombatDamage(a, undefined, false, votoSilencioActive)
+          );
+          applyOlgaWeakenTargets(sorted.slice(0, 2));
+        }
+      }
+    }
+
+    // Hylz - TIER 1 | Naneya (Fogo): Aura de Regeneração em Fogo + Supernova de cura ao morrer
+    if (isHylzCard(card)) {
+      addLog(
+        `🔥💚 [Hylz] Entrou em campo concedendo REGENERAÇÃO a todos os aliados de FOGO enquanto permanecer na mesa!`,
+        'spell'
+      );
+    }
+
+    // Nakar - TIER 1 | Musmo (Água): +1 Mana/rodada + +1 teto de Mana de Recarga
+    if (isNakarCard(card)) {
+      addLog(
+        `💧💎 [Nakar] Expandiu o teto de Mana de Recarga em +1 enquanto estiver na mesa e gerará +1 de Mana a cada início de rodada!`,
+        'spell'
+      );
+    }
+
+    // Nelar - TIER 1 | Naneya (Água):
+    // Ao ser invocada compre 1 carta: se for unidade ÁGUA dá +5 de Poder; se for habilidade gera cópia FUGAZ na mão.
+    if (isNelarCard(card)) {
+      const nelarResult: { drawnName: string; kind: 'water_unit' | 'skill_copy' | 'normal' | 'empty' } = {
+        drawnName: '',
+        kind: 'empty',
+      };
+      setState((prev) => {
+        if (prev.deck.length === 0) return prev;
+        const maxHandCap = getMaxHandSize(prev.board);
+        const res = isManaMode
+          ? { card: prev.deck[0] ?? null, remainingDeck: prev.deck.slice(1) }
+          : drawCardCurve(prev.deck, roundRef.current);
+        if (!res.card) return prev;
+        const drawn: CardInstance = {
+          ...res.card,
+          conditions: new Set(res.card.conditions),
+          conditionSources: res.card.conditionSources ? { ...res.card.conditionSources } : undefined,
+        };
+        nelarResult.drawnName = drawn.name;
+        const addedToHand: CardInstance[] = [];
+        if (prev.hand.length < maxHandCap) {
+          if (drawn.type === 'unit' && hasCardClass(drawn, 'Água')) {
+            addPowerPoints(drawn, 5, true, card.name);
+            nelarResult.kind = 'water_unit';
+          } else if (drawn.type === 'skill') {
+            nelarResult.kind = 'skill_copy';
+          } else {
+            nelarResult.kind = 'normal';
+          }
+          addedToHand.push(drawn);
+        }
+        if (drawn.type === 'skill' && prev.hand.length + addedToHand.length < maxHandCap) {
+          const tpl = CARD_TEMPLATES.find((t) => t.id === drawn.templateId);
+          if (tpl) {
+            const fugazCopy = createCardInstance(tpl);
+            fugazCopy.isFugaz = true;
+            fugazCopy.isGeneratedCard = true;
+            addedToHand.push(fugazCopy);
+          }
+        }
+        return {
+          ...prev,
+          deck: res.remainingDeck,
+          hand: [...prev.hand, ...addedToHand],
+          totalCardsDrawnMatch: (prev.totalCardsDrawnMatch || 0) + 1,
+        };
+      });
+      setTimeout(() => {
+        if (!nelarResult.drawnName) return;
+        sound.playDraw();
+        recordCardsDrawn(1);
+        if (nelarResult.kind === 'water_unit') {
+          addLog(
+            `💧✨ [Nelar] Comprou a unidade de ÁGUA ${nelarResult.drawnName} e concedeu +5 de Poder permanente a ela!`,
+            'spell'
+          );
+        } else if (nelarResult.kind === 'skill_copy') {
+          addLog(
+            `💧📜 [Nelar] Comprou a habilidade ${nelarResult.drawnName} e gerou uma cópia adicional FUGAZ dela na mão!`,
+            'spell'
+          );
+        } else {
+          addLog(`💧 [Nelar] Comprou ${nelarResult.drawnName} do baralho!`, 'info');
+        }
+      }, 0);
+    }
+
+    // Helper para aplicar Corrosão inteligente da Planta Carnívora (prioriza inimigo sem Corrosão; senão renova)
+    const triggerPlantaCarnivoraCorrosao = (plantName: string) => {
+      const enemySetter = isPlayer ? setOpponent : setPlayer;
+      enemySetter((prevEnemy) => {
+        const nextBoard = prevEnemy.board.map((u) => ({
+          ...u,
+          conditions: new Set(u.conditions),
+          conditionSources: u.conditionSources ? { ...u.conditionSources } : undefined,
+        }));
+        const candidates = nextBoard.filter((u) => u.hp > 0 && !u.conditions.has('imunidade'));
+        if (candidates.length === 0) return prevEnemy;
+        const withoutCorrosao = candidates.filter((u) => !hasCorrosao(u));
+        const pool = withoutCorrosao.length > 0 ? withoutCorrosao : candidates;
+        const picked = pool[Math.floor(Math.random() * pool.length)];
+        if (!picked) return prevEnemy;
+        const wasRenewed = hasCorrosao(picked);
+        picked.conditions.add('corrosao');
+        picked.corrosaoRoundsRemaining = Math.max(picked.corrosaoRoundsRemaining || 0, 1);
+        setCardConditionSource(picked, 'corrosao', 'unidade_inimiga', plantName);
+        sound.playSpell();
+        queueConditionVfx([
+          {
+            condition: 'corrosao',
+            targetUnitId: picked.instanceId,
+            targetUnitName: picked.name,
+            targetSide: enemySide,
+          },
+        ]);
+        addLog(
+          `🪴🧪 [${plantName}] ${wasRenewed ? 'Renovou' : 'Aplicou'} CORROSÃO (1 rodada) em ${picked.name}!`,
+          'spell'
+        );
+        return { ...prevEnemy, board: nextBoard };
+      });
+    };
+
+    // Florélia - TIER 1 | Naneya (Telúrico):
+    // Ao ser invocada gera uma Planta Carnívora na mesa (que já dispara Corrosão ao entrar!)
+    if (isFloreliaCard(card)) {
+      const plantaTpl = CARD_TEMPLATES.find((t) => t.id === 'token_planta_carnivora');
+      if (plantaTpl) {
+        let spawned = false;
+        setState((prev) => {
+          const maxBoardSlotsNow = prev.maxBoardSlots ?? 5;
+          if (prev.board.length >= maxBoardSlotsNow) return prev;
+          spawned = true;
+          const plantaInst = createCardInstance(plantaTpl);
+          return {
+            ...prev,
+            board: [...prev.board, plantaInst],
+          };
+        });
+        if (spawned) {
+          sound.playSummon();
+          addLog(
+            `🌿🪴 [Florélia] Germinou uma Planta Carnívora na mesa!`,
+            'spell'
+          );
+          setTimeout(() => triggerPlantaCarnivoraCorrosao('Planta Carnívora'), 140);
+        }
+      }
+    }
+
+    // Planta Carnívora - TIER 1 | Naneya (Telúrico): Ao ser invocada aplica CORROSÃO (1 rodada)
+    if (isPlantaCarnivoraCard(card)) {
+      triggerPlantaCarnivoraCorrosao(card.name);
+    }
+
+    // Leya, a Dragoa - TIER 1 | Granty (Telúrico · Dragão):
+    // Ao ser invocada escolha 2 aliados, incluindo si mesma, para receberem 10 de ESCUDO.
+    if (isLeyaCard(card)) {
+      const allyBoardNow = (
+        explicitBoard && explicitBoard.length > 0
+          ? explicitBoard
+          : isPlayer
+          ? playerRef.current.board
+          : opponentRef.current.board
+      ).filter((u) => u.hp > 0);
+      const applyLeyaShieldTargets = (chosenTargets: CardInstance[]) => {
+        if (chosenTargets.length === 0) return;
+        const chosenIds = new Set(chosenTargets.map((t) => t.instanceId));
+        setState((prev) => ({
+          ...prev,
+          board: prev.board.map((u) => {
+            if (!chosenIds.has(u.instanceId)) return u;
+            const nextU: CardInstance = {
+              ...u,
+              conditions: new Set(u.conditions),
+              conditionSources: u.conditionSources ? { ...u.conditionSources } : undefined,
+            };
+            const origin = nextU.instanceId === card.instanceId ? 'efeito_unico_proprio' : 'unidade_compartilhada';
+            applyShieldCondition(nextU, 10, card.name, origin);
+            if (isValtraxCard(nextU)) {
+              nextU.shieldMaxAmount = Math.max(nextU.shieldMaxAmount ?? 20, nextU.shieldAmount ?? 0);
+            }
+            return nextU;
+          }),
+        }));
+        sound.playSpell();
+        queueConditionVfx(
+          chosenTargets.map((t) => ({
+            condition: 'escudo' as const,
+            targetUnitId: t.instanceId,
+            targetUnitName: t.name,
+            targetSide: allySide,
+            labelOverride: '🛡️🐉 ESCUDO DE LEYA (+10)!',
+          }))
+        );
+        addLog(
+          `🐉🛡️ [Leya, a Dragoa] Concedeu +10 de ESCUDO para ${chosenTargets.map((t) => t.name).join(' e ')}!`,
+          'spell'
+        );
+      };
+
+      if (allyBoardNow.length > 0) {
+        if (isInteractiveUser) {
+          if (allyBoardNow.length === 1) {
+            applyLeyaShieldTargets([allyBoardNow[0]]);
+          } else {
+            setTargetModal({
+              isOpen: true,
+              title: '🐉🛡️ Leya, a Dragoa — 1º Aliado para +10 ESCUDO',
+              description: 'Escolha o 1º aliado (incluindo Leya) para receber +10 de ESCUDO:',
+              candidates: allyBoardNow,
+              onSelect: (firstTarget) => {
+                const remaining = allyBoardNow.filter((u) => u.instanceId !== firstTarget.instanceId);
+                if (remaining.length === 0) {
+                  setTargetModal((prev) => ({ ...prev, isOpen: false }));
+                  applyLeyaShieldTargets([firstTarget]);
+                  return;
+                }
+                setTargetModal({
+                  isOpen: true,
+                  title: '🐉🛡️ Leya, a Dragoa — 2º Aliado para +10 ESCUDO',
+                  description: `1º aliado: ${firstTarget.name}. Agora escolha o 2º aliado para receber +10 de ESCUDO:`,
+                  candidates: remaining,
+                  onSelect: (secondTarget) => {
+                    setTargetModal((prev) => ({ ...prev, isOpen: false }));
+                    applyLeyaShieldTargets([firstTarget, secondTarget]);
+                  },
+                });
+              },
+            });
+          }
+        } else {
+          const sortedAllies = [...allyBoardNow].sort((a, b) => {
+            const aVal = (isValtraxCard(a) ? 100 : 0) + (a.maxHp - a.hp) + a.atk + a.power;
+            const bVal = (isValtraxCard(b) ? 100 : 0) + (b.maxHp - b.hp) + b.atk + b.power;
+            return bVal - aVal;
+          });
+          applyLeyaShieldTargets(sortedAllies.slice(0, 2));
+        }
+      }
+    }
+
+    // Wattax, o Dragão - TIER 1 | Naneya (Elétrico · Dragão):
+    // Ao ser invocado lança corrente elétrica em até 3 inimigos aleatórios causando 4 (+50% do Poder) e aplicando ENFRAQUECIDO por 2 rodadas.
+    if (isWattaxCard(card)) {
+      const enemySetter = isPlayer ? setOpponent : setPlayer;
+      const baseChainDmg = 4 + roundGameValue(getEffectivePower(card, votoSilencioActive) * 0.50);
+      const currentEnemies = (isPlayer ? opponentRef.current.board : playerRef.current.board).filter((u) => u.hp > 0);
+      if (currentEnemies.length > 0) {
+        const shuffled = [...currentEnemies].sort(() => Math.random() - 0.5);
+        const pickedTargets = shuffled.slice(0, 3);
+        const pickedIds = new Set(pickedTargets.map((t) => t.instanceId));
+        sound.playSpell();
+        queueUnitVfx({
+          type: 'karaty_chain_lightning',
+          sourceId: card.instanceId,
+          targetIds: pickedTargets.map((t) => t.instanceId),
+          ownerSide: allySide,
+          label: `🐉⚡ CORRENTE ELÉTRICA DE WATTAX (-${baseChainDmg} + ENFRAQUECER)!`,
+        });
+
+        let killedCount = 0;
+        const killedIds: string[] = [];
+        const hitSummary: string[] = [];
+        const weakenBatch: Array<Omit<ConditionVfxEvent, 'id'>> = [];
+
+        enemySetter((prevEnemy) => {
+          const surviving: CardInstance[] = [];
+          const newlyDead: CardInstance[] = [];
+          const enemyTenacidade = Boolean(prevEnemy.tenacidadeActive);
+
+          prevEnemy.board.forEach((u) => {
+            if (!pickedIds.has(u.instanceId)) {
+              surviving.push(u);
+              return;
+            }
+            const isImmortal =
+              u.conditions.has('imunidade') ||
+              isOSolLevel2Immortal(u) ||
+              isALuaLevel2Supreme(u);
+            if (isImmortal) {
+              surviving.push(u);
+              hitSummary.push(`${u.name} (Imune)`);
+              return;
+            }
+
+            const nextU: CardInstance = {
+              ...u,
+              conditions: new Set(u.conditions),
+              conditionSources: u.conditionSources ? { ...u.conditionSources } : undefined,
+            };
+
+            let dmg = baseChainDmg;
+            if (nextU.conditions.has('eletrificado') || (nextU.eletrificadoRoundsRemaining ?? 0) > 0) {
+              dmg = roundGameValue(dmg * 1.20);
+            }
+            if (nextU.conditions.has('congelado')) {
+              dmg = roundGameValue(dmg * 1.50);
+            }
+            if (enemyTenacidade || nextU.conditions.has('tenacidade')) {
+              dmg = roundGameValue(dmg * 0.65);
+            }
+            if (hasAliancaAngiris(nextU, prevEnemy.board)) {
+              dmg = roundGameValue(dmg * 0.50);
+            }
+            dmg = applyLunarioSilverSkinReduction(nextU, dmg).finalDamage;
+
+            if (nextU.conditions.has('barreira')) {
+              nextU.conditions.delete('barreira');
+              removeCardConditionSource(nextU, 'barreira');
+              hitSummary.push(`${nextU.name} (Barreira quebrada)`);
+            } else {
+              const dmgRes = applyUnifiedDamage(nextU, dmg, false);
+              hitSummary.push(`${nextU.name} (-${dmgRes.shieldAbsorbed + dmgRes.hpDamage})`);
+            }
+
+            if (nextU.hp > 0) {
+              nextU.conditions.add('enfraquecido');
+              nextU.enfraquecidoRoundsRemaining = Math.max(nextU.enfraquecidoRoundsRemaining || 0, 2);
+              setCardConditionSource(nextU, 'enfraquecido', 'unidade_inimiga', card.name);
+              weakenBatch.push({
+                condition: 'enfraquecido',
+                targetUnitId: nextU.instanceId,
+                targetUnitName: nextU.name,
+                targetSide: enemySide,
+              });
+              surviving.push(nextU);
+            } else {
+              killedCount += 1;
+              killedIds.push(nextU.instanceId);
+              newlyDead.push({ ...nextU, hp: 0 });
+            }
+          });
+
+          return {
+            ...prevEnemy,
+            board: surviving,
+            graveyard: [...prevEnemy.graveyard, ...newlyDead],
+          };
+        });
+
+        if (weakenBatch.length > 0) queueConditionVfx(weakenBatch);
+        addLog(
+          `🐉⚡ [Wattax, o Dragão] Lançou corrente elétrica (4 + 50% Poder = ${baseChainDmg}) e ENFRAQUECEU por 2 rodadas: ${hitSummary.join(', ')}!`,
+          'spell'
+        );
+
+        if (killedCount > 0) {
+          triggerPhilioEliminationBonus(allySide, killedCount, killedIds);
+          setState((prevAlly) => ({
+            ...prevAlly,
+            board: prevAlly.board.map((u) => {
+              if (u.instanceId !== card.instanceId) return u;
+              const nextW: CardInstance = {
+                ...u,
+                conditions: new Set(u.conditions),
+                conditionSources: u.conditionSources ? { ...u.conditionSources } : undefined,
+              };
+              for (let k = 0; k < killedCount; k++) {
+                applyDragonFuryOnKill(nextW);
+              }
+              return nextW;
+            }),
+          }));
+          queueUnitVfx({
+            type: 'dragon_fury_roar',
+            sourceId: card.instanceId,
+            targetIds: [card.instanceId],
+            ownerSide: allySide,
+            label: `🐉💢 FÚRIA DO DRAGÃO · ${card.name} (+${killedCount * 5} PODER · BERSERKER)!`,
+            metadata: { dragonElement: card.element, dragonName: card.name },
+          });
+          addLog(
+            `🐉💢 [Fúria do Dragão] ${card.name} eliminou ${killedCount} unidade(s) com a corrente elétrica, ganhou +${killedCount * 5} Poder e ativou BERSERKER!`,
+            'spell'
+          );
+        }
+      }
+    }
+
+    // Syn - TIER 1 | Musmo (Elétrico)
+    if (isSynCard(card)) {
+      addLog(
+        `⚡ [Syn] Entrou em campo amplificando o dano de todas as unidades ELÉTRICAS aliadas em +30% (Syn não pode defender ataques)!`,
+        'spell'
+      );
+    }
+
+    // Torre de Óder - TIER 1 | Granty (Mágico)
+    if (isOderCard(card)) {
+      const sharedAmt = roundGameValue(getEffectivePower(card, votoSilencioActive) * 0.50);
+      addLog(
+        `🔮⚡ [Torre de Óder] Entrou em campo (Imóvel): compartilha dinamicamente 50% do seu Poder (+${sharedAmt}) com todos os aliados e dispara Raio Laser em todos os inimigos ao declarar ataque!`,
+        'spell'
+      );
+    }
+
+    // Kadegron, o Dragão - TIER 1 | Naneya (Mágico · Dragão)
+    if (isKadegronCard(card)) {
+      addLog(
+        `🐉🔮 [Kadegron, o Dragão] Escamas Rúnicas ativas (Imune a dano MÁGICO) — concede +5 de Poder a todos os Dragões aliados enquanto houver outro Dragão em campo!`,
+        'spell'
+      );
+    }
+
+    // Carmen - TIER 1 | Musmo (Sombrio):
+    // Selecione uma unidade aliada, ou si mesma, para receber IMUNIDADE e 20 de ESCUDO por 3 rodadas.
+    if (isCarmenCard(card)) {
+      const allyBoardNow = (
+        explicitBoard && explicitBoard.length > 0
+          ? explicitBoard
+          : isPlayer
+          ? playerRef.current.board
+          : opponentRef.current.board
+      ).filter((u) => u.hp > 0);
+      const applyCarmenBlessing = (target: CardInstance) => {
+        setState((prev) => ({
+          ...prev,
+          board: prev.board.map((u) => {
+            if (u.instanceId !== target.instanceId) return u;
+            const nextU: CardInstance = {
+              ...u,
+              conditions: new Set(u.conditions),
+              conditionSources: u.conditionSources ? { ...u.conditionSources } : undefined,
+            };
+            const origin = nextU.instanceId === card.instanceId ? 'efeito_unico_proprio' : 'unidade_compartilhada';
+            nextU.conditions.add('imunidade');
+            nextU.immunedRounds = Math.max(nextU.immunedRounds || 0, 3);
+            setCardConditionSource(nextU, 'imunidade', origin, card.name);
+            applyTemporaryCarmenShield(nextU, 20, 3, card.name);
+            return nextU;
+          }),
+        }));
+        sound.playSpell();
+        queueConditionVfx([
+          {
+            condition: 'imunidade',
+            targetUnitId: target.instanceId,
+            targetUnitName: target.name,
+            targetSide: allySide,
+            labelOverride: '🌟🛡️ BÊNÇÃO DE CARMEN (IMUNIDADE + 20 ESCUDO · 3R)!',
+          },
+        ]);
+        addLog(
+          `🔮🌟🛡️ [Carmen] Concedeu IMUNIDADE e +20 de ESCUDO por 3 rodadas para ${target.name}!`,
+          'spell'
+        );
+      };
+
+      if (allyBoardNow.length > 0) {
+        if (isInteractiveUser) {
+          if (allyBoardNow.length === 1) {
+            applyCarmenBlessing(allyBoardNow[0]);
+          } else {
+            setTargetModal({
+              isOpen: true,
+              title: '🔮 Carmen — Imunidade + 20 Escudo (3 Rodadas)',
+              description: 'Selecione uma unidade aliada (ou Carmen) para receber IMUNIDADE e +20 de ESCUDO por 3 rodadas:',
+              candidates: allyBoardNow,
+              onSelect: (chosen) => {
+                setTargetModal((prev) => ({ ...prev, isOpen: false }));
+                applyCarmenBlessing(chosen);
+              },
+            });
+          }
+        } else {
+          const bestTarget = [...allyBoardNow].sort((a, b) => {
+            const aVal = (isValtraxCard(a) ? 120 : 0) + (isOderCard(a) ? 90 : 0) + a.atk + a.power + a.hp;
+            const bVal = (isValtraxCard(b) ? 120 : 0) + (isOderCard(b) ? 90 : 0) + b.atk + b.power + b.hp;
+            return bVal - aVal;
+          })[0];
+          if (bestTarget) applyCarmenBlessing(bestTarget);
+        }
+      }
+    }
+
+    // Árbitro do Cósmos - TIER 4 | Granty (Cósmico):
+    // Ao ser invocado expande o teto de Mana de Recarga em +2 e já preenche +2 pontos extras!
+    if (isArbitroCosmosCard(card)) {
+      const allySetter = isPlayer ? setPlayer : setOpponent;
+      const currentRound = roundRef.current;
+      let nextReserveCap = 2;
+      let nextReserveVal = 2;
+      allySetter((prev) => {
+        const res = grantBonusReserveMana(prev, currentRound, 2);
+        nextReserveCap = res.maxReserve;
+        nextReserveVal = res.skillMana;
+        return {
+          ...prev,
+          skillMana: res.skillMana,
+          bonusMaxReserve: res.bonusMaxReserve,
+        };
+      });
+      sound.playManaRefill(nextReserveCap);
+      addLog(
+        `🧬⚖️ [Árbitro do Cósmos] Concedeu +2 de Mana de Recarga (Reserva expandida: ${nextReserveVal}/${nextReserveCap}) e reduz o custo de mana das habilidades em -1 enquanto estiver em campo!`,
+        'spell'
+      );
     }
 
     // Vanusa: Ao ser invocada, se houver outra unidade de ÁGUA ativa Revelar
@@ -9003,10 +10410,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       const candidates = currentBoard.filter((c) => c.hp > 0);
       const applyCristalysCura = (target: CardInstance) => {
         const originKind = target.instanceId === card.instanceId ? 'efeito_unico_proprio' : 'unidade_compartilhada';
-        const healAmount = target.healingAmount ?? 9;
+        const healAmount = computeRoundRegeneracaoAmount(target);
         target.conditions.add('cura');
         setCardConditionSource(target, 'cura', originKind, card.name);
-        target.healingAmount = healAmount;
         // 2 rodadas no total: 1ª rodada ativa instantaneamente agora, restando 1 rodada para o próximo início de rodada
         target.curaTurnsRemaining = Math.max(target.curaTurnsRemaining || 0, 1);
 
@@ -9028,13 +10434,14 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
         if (hasCorrosao(target)) {
           addLog(
-            `🧪🚫 [Corrosão] ${target.name} recebeu CURA de Cristalys (1 rodada restante), mas a ativação instantânea foi cortada pela Corrosão!`,
+            `🧪🚫 [Corrosão] ${target.name} recebeu REGENERAÇÃO de Cristalys (1 rodada restante), mas a ativação instantânea foi cortada pela Corrosão!`,
             'info'
           );
         } else {
           target.hp = Math.min(target.maxHp, target.hp + healAmount);
+          if (target.sapience != null) target.sapience = target.hp;
           addLog(
-            `💧🧚 [Cristalys, a Fada] Aplicou CURA por 2 rodadas em ${target.name} (ativação instantânea: +${healAmount} Vida → ${target.hp}/${target.maxHp}; +1 rodada restante)!`,
+            `💧🧚 [Cristalys, a Fada] Aplicou REGENERAÇÃO (25%/r) por 2 rodadas em ${target.name} (ativação instantânea: +${healAmount} Vida → ${target.hp}/${target.maxHp}; +1 rodada restante)!`,
             'spell'
           );
           const isCharmagon =
@@ -9044,7 +10451,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             target.atk += 3;
             target.baseAtk += 3;
             addPowerPoints(target, 3);
-            addLog(`🐉 [Charmagon] Recebeu Cura de Cristalys, a Fada e ganhou +3 de Ataque e +3 de Poder (Atk: ${target.atk}, Poder: ${target.power})!`, 'spell');
+            addLog(`🐉 [Charmagon] Recebeu Regeneração de Cristalys, a Fada e ganhou +3 de Ataque e +3 de Poder (Atk: ${target.atk}, Poder: ${target.power})!`, 'spell');
           }
         }
 
@@ -9058,24 +10465,17 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               ...c,
               hp: target.hp,
               maxHp: target.maxHp,
+              ...(target.sapience !== undefined ? { sapience: target.sapience } : {}),
               atk: target.atk,
               baseAtk: target.baseAtk,
-              def: target.def,
-              baseDef: target.baseDef,
-              icePeakDefense: target.icePeakDefense,
-              icePowerDefGranted: target.icePowerDefGranted,
-              teluricoPowerHpGranted: target.teluricoPowerHpGranted,
-              teluricoPowerDefGranted: target.teluricoPowerDefGranted,
-              neutroPowerHpGranted: target.neutroPowerHpGranted,
+              unifiedExtraHpGranted: target.unifiedExtraHpGranted,
               neutroPowerAtkGranted: target.neutroPowerAtkGranted,
-              neutroPowerDefGranted: target.neutroPowerDefGranted,
               power: target.power,
               basePower: target.basePower,
               peakPower: target.peakPower,
               votoSilencioSavedPower: target.votoSilencioSavedPower,
               conditions: conds,
               conditionSources: withConditionSource(c.conditionSources, 'cura', originKind, card.name),
-              healingAmount: healAmount,
               curaTurnsRemaining: Math.max(c.curaTurnsRemaining || 0, 1),
             };
           }),
@@ -9085,8 +10485,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       if (isInteractiveUser && candidates.length > 0) {
         setTargetModal({
           isOpen: true,
-          title: 'Cristalys, a Fada - Banho Curativo',
-          description: `Escolha uma unidade aliada de ${isPlayer ? player.name : opponent.name} (ou a própria Cristalys) para receber CURA por 2 rodadas (ativa instantaneamente):`,
+          title: 'Cristalys, a Fada - Banho Regenerador',
+          description: `Escolha uma unidade aliada de ${isPlayer ? player.name : opponent.name} (ou a própria Cristalys) para receber REGENERAÇÃO por 2 rodadas (ativa instantaneamente):`,
           candidates,
           onSelect: (target) => {
             applyCristalysCura(target);
@@ -9120,18 +10520,20 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       }
     }
 
-    // Sacerdote Daniel (Tier 4 - Mágico):
+    // Pontífice Daniel (Tier 4 - Mágico):
     // Enquanto estiver na mesa aumenta o limite de cartas na mão em +3 e reduz em -1 a quantidade de invocações de unidades inimigas por rodada.
-    if (card.templateId === 'g_daniel' || card.name.toLowerCase().includes('daniel')) {
+    if (isDanielCard(card)) {
       sound.playSpell();
       queueUnitVfx({
         type: 'daniel_summon_block',
         sourceId: card.instanceId,
         ownerSide: allySide,
-        label: '📜✨ SACERDOTE DANIEL · +3 LIMITE DE MÃO · -1 INVOCAÇÃO INIMIGA!',
+        label: '📜✨ PONTÍFICE DANIEL · +3 LIMITE DE MÃO · -1 INVOCAÇÃO INIMIGA!',
       });
       addLog(
-        `📜✨ [Sacerdote Daniel] Decreto Sagrado ativo! Enquanto estiver na mesa: +3 limite de cartas na mão aliada e -1 invocação de unidade inimiga por rodada!`,
+        `📜✨ [Pontífice Daniel] Decreto Sagrado ativo! Enquanto estiver na mesa: +3 limite de cartas na mão aliada e -1 invocação de unidade inimiga por rodada!${
+          hasCardClass(card, 'Divino') ? ' (Classe Divino ativa: curará todos os aliados a cada 2 rodadas!)' : ''
+        }`,
         'spell'
       );
     }
@@ -9157,7 +10559,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               onImpact: () => {
                 setState((prev) => ({
                   ...prev,
-                  board: prev.board.map((u) => (fireIdSet.has(u.instanceId) && u.hp > 0 ? withAddedPowerPoints(u, 8) : u)),
+                  board: prev.board.map((u) =>
+                    fireIdSet.has(u.instanceId) && u.hp > 0
+                      ? withAddedPowerPoints(u, 8, true, u.instanceId === card.instanceId ? undefined : card.name)
+                      : u
+                  ),
                 }));
                 addLog(
                   `🔥⚔️ [General Bor - Chama de Guerra] Concedeu +8 de Poder a ${fireAllyIds.length} unidade(s) de FOGO aliada(s) em campo!`,
@@ -9171,7 +10577,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     }
 
     // A Lâmina do Inverno (Tier 4 - Gelo):
-    // Possui IMÓVEL. Ao ser invocada (e a cada 2 rodadas) lança Crio-gênese completa (3 de dano + Congelar 2 rodadas) em todos os inimigos.
+    // Possui IMÓVEL. Ao ser invocada (e a cada 2 rodadas) lança Crio-gênese completa (6 de dano + Congelar 2 rodadas) em todos os inimigos.
     if (card.templateId === 'm_lamina_inverno') {
       card.conditions.add('imovel');
       setCardConditionSource(card, 'imovel', 'passiva_propria', card.name);
@@ -9230,18 +10636,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     if (u.conditions.has('barreira')) {
                       u.conditions.delete('barreira');
                       removeCardConditionSource(u, 'barreira');
-                      addLog(`❄️🛡️ [Crio-gênese - A Lâmina do Inverno] ${u.name} absorveu os 3 de dano com sua Barreira!`, 'spell');
+                      addLog(`❄️🛡️ [Crio-gênese - A Lâmina do Inverno] ${u.name} absorveu os 6 de dano com sua Barreira!`, 'spell');
                     } else {
-                      let dmg = 3;
-                      if (u.conditions.has('tenacidade')) dmg = Math.max(0, Math.round(dmg * 0.65));
-                      if (u.def >= dmg) {
-                        u.def -= dmg;
-                      } else {
-                        const rem = dmg - u.def;
-                        u.def = 0;
-                        u.hp = Math.max(0, u.hp - rem);
-                        if (u.element === 'Cósmico' || u.sapience != null) u.sapience = u.hp;
-                      }
+                      let dmg = 6;
+                      if (u.conditions.has('tenacidade')) dmg = Math.max(0, roundGameValue(dmg * 0.65));
+                      applyUnifiedDamage(u, dmg, false);
                     }
                     if (u.hp <= 0) {
                       if (u.templateId === 'g_bor' && !prevEnemy.borRevivedOnce && !borRevived && u.silencedRounds === 0) {
@@ -9249,7 +10648,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                         borRevived = true;
                         surviving.push(u);
                         triggerBorPhoenixVfx(u.instanceId, enemySide, 260);
-                        addLog(`🔥 [O Mesofênix] General Bor sucumbiu à Crio-gênese da Lâmina do Inverno, mas renasceu com +50% em todos os atributos, Cura e Bravura!`, 'spell');
+                        addLog(`🔥 [O Mesofênix] General Bor sucumbiu à Crio-gênese da Lâmina do Inverno, mas renasceu com +50% em todos os atributos, Regeneração e Bravura!`, 'spell');
                         return;
                       }
                       if (u.conditions.has('ressurreicao')) {
@@ -9258,10 +10657,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                         u.permanentRessurreicao = false;
                         u.hp = u.maxHp;
                         u.atk = u.baseAtk;
-                        u.def = u.baseDef;
-                        u.icePeakDefense = u.baseDef;
                         u.power = u.basePower;
                         u.peakPower = u.basePower;
+                        u.shieldAmount = 0;
+                        u.conditions.delete('escudo');
+                        removeCardConditionSource(u, 'escudo');
                         syncClassPowerBonuses(u);
                         surviving.push(u);
                         triggerResurrectionVfx([{ unitId: u.instanceId, unitName: u.name, side: enemySide }], 260);
@@ -9269,7 +10669,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                         return;
                       }
                       killedIds.push(u.instanceId);
-                      dead.push({ ...u, hp: 0, def: 0 });
+                      dead.push({ ...u, hp: 0 });
                       addLog(`❄️💀 [Crio-gênese - A Lâmina do Inverno] ${u.name} foi estilhaçado pelo gelo!`, 'kill');
                       return;
                     }
@@ -9297,7 +10697,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   triggerPhilioEliminationBonus(allySide, killedIds.length, killedIds);
                 }
                 addLog(
-                  `❄️🗡️ [A Lâmina do Inverno] Lançou CRIO-GÊNESE ao ser invocada: 3 de dano e CONGELAR (2 rodadas) em todos os inimigos!`,
+                  `❄️🗡️ [A Lâmina do Inverno] Lançou CRIO-GÊNESE ao ser invocada: 6 de dano e CONGELAR (2 rodadas) em todos os inimigos!`,
                   'spell'
                 );
               },
@@ -9320,7 +10720,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           description: `Selecione uma unidade de ${isPlayer ? player.name : opponent.name} (ou a própria Mara) para receber +6 de Poder:`,
           candidates,
           onSelect: (target) => {
-            addPowerPoints(target, 6);
+            addPowerPoints(target, 6, true, target.instanceId === card.instanceId ? undefined : card.name);
             sound.playSpell();
             queueUnitVfx({
               type: 'mara_potion_power',
@@ -9340,19 +10740,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                       maxHp: target.maxHp,
                       atk: target.atk,
                       baseAtk: target.baseAtk,
-                      def: target.def,
-                      baseDef: target.baseDef,
-                      icePeakDefense: target.icePeakDefense,
-                      icePowerDefGranted: target.icePowerDefGranted,
-                      teluricoPowerHpGranted: target.teluricoPowerHpGranted,
-                      teluricoPowerDefGranted: target.teluricoPowerDefGranted,
-                      neutroPowerHpGranted: target.neutroPowerHpGranted,
+                      unifiedExtraHpGranted: target.unifiedExtraHpGranted,
                       neutroPowerAtkGranted: target.neutroPowerAtkGranted,
-                      neutroPowerDefGranted: target.neutroPowerDefGranted,
                       power: target.power,
                       basePower: target.basePower,
                       peakPower: target.peakPower,
                       votoSilencioSavedPower: target.votoSilencioSavedPower,
+                      statBuffSources: target.statBuffSources,
                     }
                   : c
               ),
@@ -9362,7 +10756,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         });
       } else {
         const bestTarget = [...candidates].sort((a, b) => (b.atk + b.power) - (a.atk + a.power))[0] || card;
-        addPowerPoints(bestTarget, 6);
+        addPowerPoints(bestTarget, 6, true, bestTarget.instanceId === card.instanceId ? undefined : card.name);
         sound.playSpell();
         queueUnitVfx({
           type: 'mara_potion_power',
@@ -9381,15 +10775,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   maxHp: bestTarget.maxHp,
                   atk: bestTarget.atk,
                   baseAtk: bestTarget.baseAtk,
-                  def: bestTarget.def,
-                  baseDef: bestTarget.baseDef,
-                  icePeakDefense: bestTarget.icePeakDefense,
-                  icePowerDefGranted: bestTarget.icePowerDefGranted,
-                  teluricoPowerHpGranted: bestTarget.teluricoPowerHpGranted,
-                  teluricoPowerDefGranted: bestTarget.teluricoPowerDefGranted,
-                  neutroPowerHpGranted: bestTarget.neutroPowerHpGranted,
+                  unifiedExtraHpGranted: bestTarget.unifiedExtraHpGranted,
                   neutroPowerAtkGranted: bestTarget.neutroPowerAtkGranted,
-                  neutroPowerDefGranted: bestTarget.neutroPowerDefGranted,
                   power: bestTarget.power,
                   basePower: bestTarget.basePower,
                   peakPower: bestTarget.peakPower,
@@ -9415,7 +10802,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       triggerRetornarFlow(ownerId, 14, card.name, null, 'Água');
     }
 
-    // Glauco TIER 1: Ao ser invocado escolha uma unidade ou si mesmo para receber +4 de Defesa
+    // Glauco TIER 1: Ao ser invocado escolha uma unidade ou si mesmo para receber +6 de Vida Máxima e Atual
     if (card.templateId === 'g_glauco' || card.name.toLowerCase().includes('glauco')) {
       const currentBoard = explicitBoard || (isPlayer ? playerRef.current.board : opponentRef.current.board);
       const candidates = currentBoard.filter((c) => c.hp > 0);
@@ -9423,10 +10810,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         setTargetModal({
           isOpen: true,
           title: 'Glauco - Baluarte Glacial',
-          description: `Selecione uma unidade aliada (ou o próprio Glauco) para receber +4 de Defesa:`,
+          description: `Selecione uma unidade aliada (ou o próprio Glauco) para receber +6 de Vida Máxima e Atual:`,
           candidates,
           onSelect: (target) => {
-            addDefensePoints(target, 4);
+            addMaxHpPoints(target, 6, target.instanceId === card.instanceId ? undefined : card.name);
             sound.playSpell();
             queueUnitVfx({
               type: 'glauco_snowflake_def',
@@ -9434,13 +10821,22 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               targetIds: [target.instanceId],
               ownerSide: allySide,
             });
-            addLog(`❄️ Glauco concedeu +4 de Defesa para ${target.name} (Nova Defesa: ${target.def})!`, 'spell');
+            addLog(
+              `❄️❤️ Glauco concedeu +6 de Vida Máxima para ${target.name} (Vida: ${target.hp}/${target.maxHp})!`,
+              'spell'
+            );
             setTargetModal((prev) => ({ ...prev, isOpen: false }));
             setState((prev) => ({
               ...prev,
               board: prev.board.map((c) =>
                 c.instanceId === target.instanceId
-                  ? { ...c, def: target.def, baseDef: target.baseDef, icePeakDefense: target.icePeakDefense }
+                  ? {
+                      ...c,
+                      hp: target.hp,
+                      maxHp: target.maxHp,
+                      statBuffSources: target.statBuffSources,
+                      ...(target.sapience !== undefined ? { sapience: target.sapience } : {}),
+                    }
                   : c
               ),
             }));
@@ -9448,8 +10844,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           },
         });
       } else {
-        const bestTarget = [...candidates].sort((a, b) => (a.hp + a.def) - (b.hp + b.def))[0] || card;
-        addDefensePoints(bestTarget, 4);
+        const bestTarget = [...candidates].sort((a, b) => a.hp - b.hp)[0] || card;
+        addMaxHpPoints(bestTarget, 6, bestTarget.instanceId === card.instanceId ? undefined : card.name);
         sound.playSpell();
         queueUnitVfx({
           type: 'glauco_snowflake_def',
@@ -9457,12 +10853,21 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           targetIds: [bestTarget.instanceId],
           ownerSide: allySide,
         });
-        addLog(`❄️ Glauco concedeu +4 de Defesa para ${bestTarget.name} (Nova Defesa: ${bestTarget.def})!`, 'spell');
+        addLog(
+          `❄️❤️ Glauco concedeu +6 de Vida Máxima para ${bestTarget.name} (Vida: ${bestTarget.hp}/${bestTarget.maxHp})!`,
+          'spell'
+        );
         setState((prev) => ({
           ...prev,
           board: prev.board.map((c) =>
             c.instanceId === bestTarget.instanceId
-              ? { ...c, def: bestTarget.def, baseDef: bestTarget.baseDef, icePeakDefense: bestTarget.icePeakDefense }
+              ? {
+                  ...c,
+                  hp: bestTarget.hp,
+                  maxHp: bestTarget.maxHp,
+                  statBuffSources: bestTarget.statBuffSources,
+                  ...(bestTarget.sapience !== undefined ? { sapience: bestTarget.sapience } : {}),
+                }
               : c
           ),
         }));
@@ -9483,7 +10888,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       });
       const grantGlobalPower = (u: CardInstance): CardInstance => {
         if (u.type !== 'unit') return u;
-        return withAddedPowerPoints(u, 10);
+        return withAddedPowerPoints(u, 10, true, u.instanceId === card.instanceId ? undefined : card.name);
       };
       setState((prev) => ({
         ...prev,
@@ -9541,7 +10946,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           },
         });
       } else if (candidates.length > 0) {
-        const bestTarget = [...candidates].sort((a, b) => (b.atk + b.def) - (a.atk + a.def))[0] || card;
+        const bestTarget = [...candidates].sort((a, b) => (b.atk + b.hp) - (a.atk + a.hp))[0] || card;
         const originKind = bestTarget.instanceId === card.instanceId ? 'efeito_unico_proprio' : 'unidade_compartilhada';
         bestTarget.conditions.add('imunidade');
         setCardConditionSource(bestTarget, 'imunidade', originKind, card.name);
@@ -9637,6 +11042,109 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       }
     }
 
+    // O Corcel (Tier 2 - Sombrio):
+    // Ao ser invocado recebe ETÉREO permanente. Além disso escolha uma unidade aliada para receber FURTIVIDADE por 1 rodada.
+    if (card.templateId === 'g_corcel' || card.name.trim().toLowerCase() === 'o corcel') {
+      card.conditions.add('etereo');
+      setCardConditionSource(card, 'etereo', 'efeito_unico_proprio', card.name);
+      setState((prev) => ({
+        ...prev,
+        board: prev.board.map((c) => {
+          if (c.instanceId !== card.instanceId) return c;
+          const conds = new Set(c.conditions);
+          conds.add('etereo');
+          return {
+            ...c,
+            conditions: conds,
+            conditionSources: withConditionSource(c.conditionSources, 'etereo', 'efeito_unico_proprio', card.name),
+          };
+        }),
+      }));
+      queueConditionVfx([
+        {
+          condition: 'etereo',
+          targetUnitId: card.instanceId,
+          targetUnitName: card.name,
+          targetSide: allySide,
+          labelOverride: '✨🌌 O CORCEL · ETÉREO PERMANENTE!',
+        },
+      ]);
+
+      const currentBoard = explicitBoard || (isPlayer ? playerRef.current.board : opponentRef.current.board);
+      const candidates = currentBoard.filter((c) => c.hp > 0);
+      const applyCorcelFurtividade = (target: CardInstance, flushAfter: boolean) => {
+        const originKind = target.instanceId === card.instanceId ? 'efeito_unico_proprio' : 'unidade_compartilhada';
+        target.conditions.add('furtividade');
+        setCardConditionSource(target, 'furtividade', originKind, card.name);
+        sound.playSpell();
+        queueConditionVfx([
+          {
+            condition: 'furtividade',
+            targetUnitId: target.instanceId,
+            targetUnitName: target.name,
+            targetSide: allySide,
+            labelOverride: '👤 FURTIVIDADE (1 RODADA)!',
+          },
+        ]);
+        setState((prev) => {
+          const nextBoard = prev.board.map((c) => {
+            if (c.instanceId !== target.instanceId) return c;
+            const conds = new Set(c.conditions);
+            conds.add('furtividade');
+            return {
+              ...c,
+              conditions: conds,
+              conditionSources: withConditionSource(c.conditionSources, 'furtividade', originKind, card.name),
+            };
+          });
+          syncLiciaStealth(nextBoard);
+          return { ...prev, board: nextBoard };
+        });
+        addLog(
+          `🌑✨🐴 [O Corcel] Recebeu ETÉREO permanente e concedeu FURTIVIDADE por 1 rodada para ${target.name}!`,
+          'spell'
+        );
+        if (flushAfter) {
+          flushPendingSummonTargetTurn();
+        }
+      };
+
+      if (candidates.length > 0) {
+        if (isInteractiveUser) {
+          if (candidates.length > 1) {
+            setTargetModal({
+              isOpen: true,
+              title: '🐴✨ O Corcel — Furtividade (1 Rodada)',
+              description: `O Corcel recebeu ETÉREO permanente! Escolha uma unidade aliada de ${isPlayer ? player.name : opponent.name} para receber FURTIVIDADE por 1 rodada:`,
+              candidates,
+              onSelect: (target) => {
+                setTargetModal((prev) => ({ ...prev, isOpen: false }));
+                applyCorcelFurtividade(target, true);
+              },
+            });
+          } else {
+            applyCorcelFurtividade(candidates[0], false);
+          }
+        } else {
+          const otherAllies = candidates.filter((c) => c.instanceId !== card.instanceId);
+          const unstealthedOthers = otherAllies.filter(
+            (c) => !c.conditions.has('furtividade') && !c.conditions.has('etereo')
+          );
+          const aiPool =
+            unstealthedOthers.length > 0
+              ? unstealthedOthers
+              : otherAllies.length > 0
+              ? otherAllies
+              : candidates;
+          const bestTarget = [...aiPool].sort((a, b) => b.atk + b.power - (a.atk + a.power))[0];
+          applyCorcelFurtividade(bestTarget, false);
+        }
+      } else {
+        sound.playSpell();
+        addLog(`🌑✨🐴 [O Corcel] Recebeu ETÉREO permanente ao ser invocado!`, 'spell');
+      }
+    }
+
     // Mesmerino: Efeito Mágico - Dobra o Poder de uma unidade aliada 1x, mas reduz sua Vida Máxima em 40%
     if (card.templateId === 'n_mesmerino') {
       const currentBoard = explicitBoard || (isPlayer ? playerRef.current.board : opponentRef.current.board);
@@ -9655,8 +11163,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               onImpact: () => {
                 let loggedOrigPower = target.votoSilencioSavedPower ?? target.power;
                 let loggedNewPower = loggedOrigPower * 2;
-                let loggedNewHp = Math.max(1, Math.round(target.hp * 0.6));
-                let loggedNewMaxHp = Math.max(1, Math.round(target.maxHp * 0.6));
+                let loggedNewHp = Math.max(1, roundGameValue(target.hp * 0.6));
+                let loggedNewMaxHp = Math.max(1, roundGameValue(target.maxHp * 0.6));
                 setState((prev) => ({
                   ...prev,
                   board: prev.board.map((c) => {
@@ -9667,10 +11175,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                       doublePower: false,
                     };
                     const origPower = updated.votoSilencioSavedPower ?? updated.power;
-                    addPowerPoints(updated, origPower);
+                    addPowerPoints(updated, origPower, true, card.name);
                     const newPower = updated.votoSilencioSavedPower ?? updated.power;
-                    const newMaxHp = Math.max(1, Math.round(updated.maxHp * 0.6));
-                    const newHp = Math.min(newMaxHp, Math.max(1, Math.round(updated.hp * 0.6)));
+                    const newMaxHp = Math.max(1, roundGameValue(updated.maxHp * 0.6));
+                    const newHp = Math.min(newMaxHp, Math.max(1, roundGameValue(updated.hp * 0.6)));
                     updated.maxHp = newMaxHp;
                     updated.hp = newHp;
                     if (updated.sapience != null) updated.sapience = newHp;
@@ -10049,17 +11557,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       });
     }
 
-    // Nulio (Naneya - Tier 1 - Divino): "Ao ser invocado, selecione uma unidade aliada para ganhar permanentemente +4 de Poder e o efeito CURA por 2 rodadas."
+    // Nulio (Naneya - Tier 1 - Divino): +4 Poder + Cura Instantânea ❤️ 60% da Vida Máxima
     if (card.templateId === 'n_nulio' || card.name.toLowerCase() === 'nulio') {
       const currentBoard = explicitBoard || (isPlayer ? playerRef.current.board : opponentRef.current.board);
       const candidates = currentBoard.filter((c) => c.hp > 0);
       const applyNulioBlessing = (target: CardInstance) => {
-        const originKind = target.instanceId === card.instanceId ? 'efeito_unico_proprio' : 'unidade_compartilhada';
         addPowerPoints(target, 4);
-        target.conditions.add('cura');
-        setCardConditionSource(target, 'cura', originKind, card.name);
-        target.curaTurnsRemaining = Math.max(target.curaTurnsRemaining || 0, 2);
-        target.healingAmount = target.healingAmount ?? 9;
         sound.playSpell();
         queueUnitVfx({
           type: 'nulio_luz_revigorante',
@@ -10068,36 +11571,39 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           ownerSide: allySide,
         });
         queueConditionVfx([{ condition: 'cura', targetUnitId: target.instanceId, targetUnitName: target.name, targetSide: allySide }]);
-        addLog(`✨🌿 [Nulio] Concedeu +4 de Poder permanente e CURA por 2 rodadas para ${target.name} (Poder: ${target.power})!`, 'spell');
+        if (hasCorrosao(target)) {
+          addLog(`✨🧪 [Nulio] Concedeu +4 Poder a ${target.name}, mas a Cura Instantânea (60%) foi cortada por Corrosão!`, 'spell');
+        } else {
+          const healAmt = computeInstantCuraAmount(target);
+          target.hp = Math.min(target.maxHp, target.hp + healAmt);
+          if (target.sapience != null) target.sapience = target.hp;
+          const isCharmagon =
+            (target.templateId === 'n_charmagon' || target.templateId === 'm_charmagon' || target.name.toLowerCase().includes('charmagon')) &&
+            target.silencedRounds === 0;
+          if (isCharmagon) {
+            target.atk += 3;
+            target.baseAtk += 3;
+            addPowerPoints(target, 3);
+          }
+          addLog(`✨❤️ [Nulio · Cura 60%] Concedeu +4 de Poder e curou +${healAmt} de Vida em ${target.name} (${target.hp}/${target.maxHp})!`, 'spell');
+        }
         setState((prev) => ({
           ...prev,
           board: prev.board.map((c) => {
             if (c.instanceId !== target.instanceId) return c;
-            const conds = new Set(c.conditions);
-            conds.add('cura');
             return {
               ...c,
               power: target.power,
               basePower: target.basePower,
               peakPower: target.peakPower,
               votoSilencioSavedPower: target.votoSilencioSavedPower,
-              def: target.def,
-              baseDef: target.baseDef,
               atk: target.atk,
               baseAtk: target.baseAtk,
-              icePeakDefense: target.icePeakDefense,
-              icePowerDefGranted: target.icePowerDefGranted,
-              teluricoPowerHpGranted: target.teluricoPowerHpGranted,
-              teluricoPowerDefGranted: target.teluricoPowerDefGranted,
-              neutroPowerHpGranted: target.neutroPowerHpGranted,
               neutroPowerAtkGranted: target.neutroPowerAtkGranted,
-              neutroPowerDefGranted: target.neutroPowerDefGranted,
+              unifiedExtraHpGranted: target.unifiedExtraHpGranted,
               maxHp: target.maxHp,
               hp: target.hp,
-              conditions: conds,
-              conditionSources: withConditionSource(c.conditionSources, 'cura', originKind, card.name),
-              curaTurnsRemaining: Math.max(c.curaTurnsRemaining || 0, 2),
-              healingAmount: c.healingAmount ?? 9,
+              ...(target.sapience !== undefined ? { sapience: target.sapience } : {}),
             };
           }),
         }));
@@ -10106,8 +11612,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       if (isInteractiveUser && candidates.length > 0) {
         setTargetModal({
           isOpen: true,
-          title: 'Nulio - Luz Benevolente',
-          description: 'Selecione uma unidade aliada (ou o próprio Nulio) para ganhar +4 de Poder permanente e CURA por 2 rodadas:',
+          title: 'Nulio - Luz Benevolente (Cura 60%)',
+          description: 'Selecione uma unidade aliada (ou o próprio Nulio) para ganhar +4 de Poder e Cura Instantânea (❤️ 60% da Vida Máxima):',
           candidates,
           onSelect: (target) => {
             setTargetModal((prev) => ({ ...prev, isOpen: false }));
@@ -10125,7 +11631,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     if (card.templateId === 'm_falanx' || card.name.toLowerCase() === 'falanx') {
       const setOpposite = isPlayer ? setOpponent : setPlayer;
       const falanxEffPower = getEffectivePower(card, votoSilencioActive);
-      const waveDmg = 14 + Math.round(falanxEffPower * 0.5);
+      const waveDmg = 14 + roundGameValue(falanxEffPower * 0.5);
       const votoActiveSnapshot = votoSilencioActive;
 
       void runAnimationSequence(async () => {
@@ -10148,44 +11654,34 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 const batch: Array<Omit<ConditionVfxEvent, 'id'>> = [];
                 const nextBoard = opp.board.map((u) => {
                   if (u.hp <= 0 || u.conditions.has('imunidade') || isOSolLevel2Immortal(u) || isALuaLevel2Supreme(u)) return u;
-                  const nextConds = new Set(u.conditions);
-                  let nextSources = u.conditionSources;
-                  let dmg = waveDmg;
-                  if (nextConds.has('congelado')) dmg = Math.round(dmg * 1.5);
-                  const hasTen = nextConds.has('tenacidade');
-                  const hasAng = hasAliancaAngiris(u, opp.board);
-                  if (hasTen && hasAng) dmg = Math.round(dmg * 0.325);
-                  else if (hasTen) dmg = Math.round(dmg * 0.65);
-                  else if (hasAng) dmg = Math.round(dmg * 0.5);
-
-                  let nextDef = u.def;
-                  let nextHp = u.hp;
-                  if (nextConds.has('barreira') && dmg > 0) {
-                    nextConds.delete('barreira');
-                    nextSources = withoutConditionSource(nextSources, 'barreira');
-                  } else if (dmg > 0) {
-                    const effDef = getEffectiveDefense(u, votoActiveSnapshot);
-                    const defAbs = Math.min(effDef, dmg);
-                    nextDef = Math.max(0, u.def - defAbs);
-                    const hpDmg = dmg - defAbs;
-                    nextHp = Math.max(0, u.hp - hpDmg);
-                  }
-
-                  if (nextHp > 0) {
-                    nextConds.add('entorpecer');
-                    nextSources = withConditionSource(nextSources, 'entorpecer', 'unidade_inimiga', card.name);
-                    batch.push({ condition: 'torpor', targetUnitId: u.instanceId, targetUnitName: u.name, targetSide: enemySide });
-                  }
-
-                  return {
+                  const clone: CardInstance = {
                     ...u,
-                    def: nextDef,
-                    hp: nextHp,
-                    ...(u.element === 'Cósmico' || u.sapience != null ? { sapience: nextHp } : {}),
-                    conditions: nextConds,
-                    conditionSources: nextSources,
-                    entorpecerRoundsRemaining: nextHp > 0 ? Math.max(u.entorpecerRoundsRemaining || 0, 2) : u.entorpecerRoundsRemaining,
+                    conditions: new Set(u.conditions),
+                    conditionSources: u.conditionSources ? { ...u.conditionSources } : undefined,
                   };
+                  let dmg = waveDmg;
+                  if (clone.conditions.has('congelado')) dmg = roundGameValue(dmg * 1.5);
+                  const hasTen = clone.conditions.has('tenacidade');
+                  const hasAng = hasAliancaAngiris(clone, opp.board);
+                  if (hasTen && hasAng) dmg = roundGameValue(dmg * 0.325);
+                  else if (hasTen) dmg = roundGameValue(dmg * 0.65);
+                  else if (hasAng) dmg = roundGameValue(dmg * 0.5);
+
+                  if (clone.conditions.has('barreira') && dmg > 0) {
+                    clone.conditions.delete('barreira');
+                    removeCardConditionSource(clone, 'barreira');
+                  } else if (dmg > 0) {
+                    applyUnifiedDamage(clone, dmg, false);
+                  }
+
+                  if (clone.hp > 0) {
+                    clone.conditions.add('entorpecer');
+                    setCardConditionSource(clone, 'entorpecer', 'unidade_inimiga', card.name);
+                    clone.entorpecerRoundsRemaining = Math.max(clone.entorpecerRoundsRemaining || 0, 2);
+                    batch.push({ condition: 'torpor', targetUnitId: clone.instanceId, targetUnitName: clone.name, targetSide: enemySide });
+                  }
+
+                  return clone;
                 });
                 if (batch.length > 0) queueConditionVfx(batch);
                 return { ...opp, board: nextBoard };
@@ -10229,51 +11725,39 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     (u.templateId === 'm_vilma' || u.name.toLowerCase().includes('vilma')) && u.silencedRounds === 0;
                   if (isVilmaFireImmune) return u;
 
-                  const nextConds = new Set(u.conditions);
-                  let nextSources = u.conditionSources;
+                  const clone: CardInstance = {
+                    ...u,
+                    conditions: new Set(u.conditions),
+                    conditionSources: u.conditionSources ? { ...u.conditionSources } : undefined,
+                  };
                   let dmg = 5;
-                  if (nextConds.has('congelado')) dmg = Math.round(dmg * 1.5);
-                  const hasTen = nextConds.has('tenacidade');
-                  const hasAng = hasAliancaAngiris(u, opp.board);
-                  if (hasTen && hasAng) dmg = Math.round(dmg * 0.325);
-                  else if (hasTen) dmg = Math.round(dmg * 0.65);
-                  else if (hasAng) dmg = Math.round(dmg * 0.5);
+                  if (clone.conditions.has('congelado')) dmg = roundGameValue(dmg * 1.5);
+                  const hasTen = clone.conditions.has('tenacidade');
+                  const hasAng = hasAliancaAngiris(clone, opp.board);
+                  if (hasTen && hasAng) dmg = roundGameValue(dmg * 0.325);
+                  else if (hasTen) dmg = roundGameValue(dmg * 0.65);
+                  else if (hasAng) dmg = roundGameValue(dmg * 0.5);
 
-                  let nextDef = u.def;
-                  let nextHp = u.hp;
-                  if (nextConds.has('barreira') && dmg > 0) {
-                    nextConds.delete('barreira');
-                    nextSources = withoutConditionSource(nextSources, 'barreira');
+                  if (clone.conditions.has('barreira') && dmg > 0) {
+                    clone.conditions.delete('barreira');
+                    removeCardConditionSource(clone, 'barreira');
                   } else if (dmg > 0) {
-                    const effDef = getEffectiveDefense(u, votoActiveSnapshot);
-                    const defAbs = Math.min(effDef, dmg);
-                    nextDef = Math.max(0, u.def - defAbs);
-                    const hpDmg = dmg - defAbs;
-                    nextHp = Math.max(0, u.hp - hpDmg);
+                    applyUnifiedDamage(clone, dmg, false);
                   }
 
-                  let nextBurn = u.burnTurnsRemaining;
-                  if (nextHp > 0 && !(u.element === 'Cósmico' && u.silencedRounds === 0)) {
-                    nextConds.add('queimadura');
-                    nextBurn = Math.max(u.burnTurnsRemaining || 0, 2);
-                    nextSources = withConditionSource(nextSources, 'queimadura', 'unidade_inimiga', card.name);
+                  if (clone.hp > 0 && !(clone.element === 'Cósmico' && clone.silencedRounds === 0)) {
+                    clone.conditions.add('queimadura');
+                    clone.burnTurnsRemaining = Math.max(clone.burnTurnsRemaining || 0, 2);
+                    setCardConditionSource(clone, 'queimadura', 'unidade_inimiga', card.name);
                     batch.push({
                       condition: 'queimadura',
-                      targetUnitId: u.instanceId,
-                      targetUnitName: u.name,
+                      targetUnitId: clone.instanceId,
+                      targetUnitName: clone.name,
                       targetSide: enemySide,
                     });
                   }
 
-                  return {
-                    ...u,
-                    def: nextDef,
-                    hp: nextHp,
-                    ...(u.element === 'Cósmico' || u.sapience != null ? { sapience: nextHp } : {}),
-                    conditions: nextConds,
-                    conditionSources: nextSources,
-                    burnTurnsRemaining: nextBurn,
-                  };
+                  return clone;
                 });
                 if (batch.length > 0) queueConditionVfx(batch);
                 return { ...opp, board: nextBoard };
@@ -10372,7 +11856,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 element: enemyTarget.element,
                 hp: enemyTarget.maxHp,
                 atk: enemyTarget.baseAtk,
-                def: enemyTarget.baseDef,
                 power: enemyTarget.basePower,
                 sapience: enemyTarget.baseSapience,
                 effectDescription: enemyTarget.effectDescription,
@@ -10391,13 +11874,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         }
         if (
           (votoSilencioActive || votoSilencioRoundsRef.current > 0) &&
-          !transformed.conditions.has('imunidade') &&
-          !(transformed.immunedRounds != null && transformed.immunedRounds > 0)
+          !isCardImmuneToVotoSilencio(transformed)
         ) {
           transformed.votoSilencioSavedPower = transformed.power;
           transformed.peakPower = transformed.power;
           transformed.votoSilencioRoundsRemaining = Math.max(1, votoSilencioRoundsRef.current);
           transformed.power = 0;
+          suspendCardConditionsForVotoSilencio(transformed);
           syncClassPowerBonuses(transformed);
         }
         void runAnimationSequence(async (gen) => {
@@ -10952,7 +12435,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           conditions: new Set(u.conditions),
           conditionSources: u.conditionSources ? { ...u.conditionSources } : undefined,
         };
-        addDefensePoints(clone, 15);
         addPowerPoints(clone, 15);
         return clone;
       };
@@ -11366,7 +12848,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         });
       }
       addLog(
-        `☀️✨ [O Sol] Resplendor Solar: Curou totalmente a Resistência (Vida e Defesa) de Hélio!`,
+        `☀️✨ [O Sol] Resplendor Solar: Curou totalmente a Vida de Hélio!`,
         'spell'
       );
       setState((prev) => ({
@@ -11379,7 +12861,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             return {
               ...u,
               hp: hasCorrosao(u) ? u.hp : u.maxHp,
-              def: u.baseDef ?? u.def,
             };
           }
           return u;
@@ -11458,18 +12939,18 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       let nextBoard: CardInstance[];
       if (card.templateId === 'g_rainha_liz') {
         // Rainha Liz: Concede +15 de Poder para todas unidades aliadas na mesa e marca coroa real flutuante
-        nextBoard = baseBoard.map((c) => ({ ...withAddedPowerPoints(c, 15), rainhaLizBuffed: true }));
+        nextBoard = baseBoard.map((c) => ({ ...withAddedPowerPoints(c, 15, true, card.name), rainhaLizBuffed: true }));
         addPowerPoints(card, 15);
         card.rainhaLizBuffed = true;
         if (
           (votoSilencioActive || votoSilencioRoundsRef.current > 0) &&
-          !card.conditions.has('imunidade') &&
-          !(card.immunedRounds != null && card.immunedRounds > 0)
+          !isCardImmuneToVotoSilencio(card)
         ) {
           card.votoSilencioSavedPower = card.power;
           card.peakPower = card.power;
           card.votoSilencioRoundsRemaining = Math.max(1, votoSilencioRoundsRef.current);
           card.power = 0;
+          suspendCardConditionsForVotoSilencio(card);
           syncClassPowerBonuses(card);
         }
         nextBoard.push(card);
@@ -11481,13 +12962,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       } else {
         if (
           (votoSilencioActive || votoSilencioRoundsRef.current > 0) &&
-          !card.conditions.has('imunidade') &&
-          !(card.immunedRounds != null && card.immunedRounds > 0)
+          !isCardImmuneToVotoSilencio(card)
         ) {
           card.votoSilencioSavedPower = card.power;
           card.peakPower = card.power;
           card.votoSilencioRoundsRemaining = Math.max(1, votoSilencioRoundsRef.current);
           card.power = 0;
+          suspendCardConditionsForVotoSilencio(card);
           syncClassPowerBonuses(card);
         }
         nextBoard = [...baseBoard, card];
@@ -11782,14 +13263,15 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
     // Fractais de Mana de Habilidades: valida custo apenas para Cartas de Habilidade (Reserva primeiro + Principal)
     if (enforceSkillMana && card.type === 'skill') {
-      const spendInfo = computeManaSpendBreakdown(activePlayer, card.tier, 'skill', card);
+      const ownerManaReduction = getManaCostReductionFromBoard(activePlayer.board);
+      const spendInfo = computeManaSpendBreakdown(activePlayer, card.tier, 'skill', card, ownerManaReduction);
       if (!spendInfo.canAfford) {
         if (!activePlayer.isAi) {
           sound.playDiscard();
           const currentMain = activePlayer.mana ?? 0;
           const currentMaxMain = activePlayer.maxMana ?? INITIAL_MANA_FRACTALS;
           const currentSkill = activePlayer.skillMana ?? 0;
-          const maxReserve = getMaxReserveManaForRound(round);
+          const maxReserve = getMaxReserveManaForRound(round, getEffectiveBonusMaxReserve(activePlayer));
           addLog(
             `💎 Mana insuficiente para ${card.name}: custa ${spendInfo.cost} ${
               spendInfo.cost === 1 ? 'Fractal' : 'Fractais'
@@ -11831,7 +13313,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           sound.playDiscard();
           addLog(
             activeEnemyDaniel
-              ? `📜🚫 [Sacerdote Daniel] Bloqueou novas invocações! ${activePlayer.name} atingiu o limite reduzido de ${maxAllowedSummons} invocação(ões) nesta rodada.`
+              ? `📜🚫 [Pontífice Daniel] Bloqueou novas invocações! ${activePlayer.name} atingiu o limite reduzido de ${maxAllowedSummons} invocação(ões) nesta rodada.`
               : `${activePlayer.name} já invocou ${maxAllowedSummons} cartas na mesa nesta rodada (limite ${
                   hasCraffOnBoard ? 'expandido por Craff' : 'padrão'
                 } atingido).`,
@@ -11919,7 +13401,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           let sacrifice2: CardInstance;
 
           if (isFull && boardCandidates.length > 0) {
-            const sortedBoard = [...boardCandidates].sort((a, b) => (a.hp + a.def) - (b.hp + b.def));
+            const sortedBoard = [...boardCandidates].sort((a, b) => (a.hp + (a.shieldAmount ?? 0)) - (b.hp + (b.shieldAmount ?? 0)));
             sacrifice1 = sortedBoard[0];
             const remainingCandidates = [...boardCandidates.filter((c) => c.instanceId !== sacrifice1.instanceId), ...handCandidates];
             sacrifice2 = remainingCandidates[0];
@@ -11964,7 +13446,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           return;
         } else {
           // AI discards weakest card
-          const weakest = [...activePlayer.board].sort((a, b) => (a.hp + a.def) - (b.hp + b.def))[0];
+          const weakest = [...activePlayer.board].sort((a, b) => (a.hp + (a.shieldAmount ?? 0)) - (b.hp + (b.shieldAmount ?? 0)))[0];
           setDiscardingCardAnim({ card: weakest, ownerId: 'opponent' });
           sound.playDiscard();
           const remainingBoard = activePlayer.board.filter((c) => c.instanceId !== weakest.instanceId);
@@ -12062,7 +13544,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     const caster = isPlayer ? player : opponent;
     const enemy = isPlayer ? opponent : player;
     const isInteractiveUser = !caster.isAi;
-    const spellManaCost = enforceSkillMana && !skipManaCost ? getSkillManaCost(card) : 0;
+    const casterManaReduction = getManaCostReductionFromBoard(caster.board);
+    const spellManaCost = enforceSkillMana && !skipManaCost ? getSkillManaCost(card, casterManaReduction) : 0;
 
     const finalizeSpell = (
       description: string,
@@ -12079,6 +13562,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       // Verificador da Janela de Contra-Resposta:
       // Ativa o modal/janela de contra-resposta APENAS quando o jogador adversário tiver VETO DO INDÔMITO na mão!
       const currentEnemy = isPlayer ? opponentRef.current : playerRef.current;
+      const enemyManaReduction = getManaCostReductionFromBoard(currentEnemy.board);
       const enemyHasVetoInHand = isOnlinePvp
         ? isPlayer
           ? remoteHasVetoRef.current
@@ -12089,7 +13573,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 c.name.toLowerCase().includes('veto do indômito') ||
                 c.name.toLowerCase().includes('veto do indomito')) &&
               (isTestingArena || isTierAllowedInRound(c.tier, roundRef.current, c)) &&
-              (!enforceSkillMana || canAffordManaCost(currentEnemy, c.tier, 'skill', true, c))
+              (!enforceSkillMana || canAffordManaCost(currentEnemy, c.tier, 'skill', true, c, enemyManaReduction))
           );
       const willOpenCounterWindow = !pendingSpell && enemyHasVetoInHand;
 
@@ -12113,7 +13597,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           const manaUpdate =
             spellManaCost > 0
               ? (() => {
-                  const res = deductCardManaCost(p, card.tier, 'skill', card);
+                  const res = deductCardManaCost(p, card.tier, 'skill', card, getManaCostReductionFromBoard(p.board));
                   return { mana: res.mana, skillMana: res.skillMana };
                 })()
               : {};
@@ -12129,7 +13613,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           const manaUpdate =
             spellManaCost > 0
               ? (() => {
-                  const res = deductCardManaCost(o, card.tier, 'skill', card);
+                  const res = deductCardManaCost(o, card.tier, 'skill', card, getManaCostReductionFromBoard(o.board));
                   return { mana: res.mana, skillMana: res.skillMana };
                 })()
               : {};
@@ -12161,19 +13645,18 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           setCardConditionSource(baraoWell, 'cura', 'efeito_unico_proprio', baraoWell.name);
           setCardConditionSource(baraoWell, 'roubo_de_vida', 'efeito_unico_proprio', baraoWell.name);
           baraoWell.hasLifeSteal = true;
-          baraoWell.healingAmount = 9;
           queueUnitVfx({
             type: 'barao_well_storm_ascension',
             sourceId: baraoWell.instanceId,
             ownerSide: isPlayer ? 'player' : 'opponent',
           });
           addLog(
-            `⚡ ASCENSÃO! Barão Well presenciou o uso de 2 habilidades e evoluiu para o NÍVEL 2! Efeito EXTRA: Cura (+9 de Vida por rodada) e Roubo de Vida pelo resto do combate!`,
+            `⚡ ASCENSÃO! Barão Well presenciou o uso de 2 habilidades e evoluiu para o NÍVEL 2! Efeito EXTRA: Regeneração (25% da Vida Máxima por rodada) e Roubo de Vida pelo resto do combate!`,
             'spell'
           );
           triggerLevelUpCinematic(
             baraoWell,
-            'Efeito EXTRA Despertado: Cura (+9 de Vida por rodada) e Roubo de Vida pelo resto do combate!'
+            'Efeito EXTRA Despertado: Regeneração (25% da Vida Máxima por rodada) e Roubo de Vida pelo resto do combate!'
           );
         } else {
           addLog(`⚡ Barão Well presenciou o uso de habilidade (${baraoWell.skillsUsedWhileAlive}/2 para Nível 2).`, 'info');
@@ -12463,7 +13946,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       }
     }
 
-    // Spell 2: Levantar Moral [Rápida] - Concede BRAVURA e +3 de Ataque a uma unidade apenas nesta rodada
+    // Spell 2: Levantar Moral [Rápida] - Concede BRAVURA e +5 de Ataque a uma unidade apenas nesta rodada
     else if (card.templateId === 'm_moral') {
       if (caster.board.length === 0) {
         if (isInteractiveUser) addLog(`Você precisa de pelo menos uma unidade em campo de ${caster.name} para Levantar Moral.`, 'info');
@@ -12474,17 +13957,18 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         setTargetModal({
           isOpen: true,
           title: 'Levantar Moral - Bravura e Ataque',
-          description: `Escolha uma unidade aliada de ${caster.name} para receber Bravura e +3 de Ataque:`,
+          description: `Escolha uma unidade aliada de ${caster.name} para receber Bravura e +5 de Ataque:`,
           candidates: caster.board,
           onSelect: (target) => {
             setTargetModal((prev) => ({ ...prev, isOpen: false }));
             finalizeSpell(
-              `Levantar Moral ativada: ${target.name} recebeu Bravura e +3 de Ataque!`,
+              `Levantar Moral ativada: ${target.name} recebeu Bravura e +5 de Ataque!`,
               () => {
                 triggerSkillVfx('m_moral', allySide, target.instanceId, target.name);
                 target.conditions.add('bravura');
                 setCardConditionSource(target, 'bravura', 'habilidade', card.name);
-                target.atk += 3;
+                target.atk += 5;
+                recordStatBuffSource(target, 'atk', card.name);
               },
               target.name,
               target.instanceId
@@ -12495,12 +13979,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       } else {
         const target = [...caster.board].sort((a, b) => (b.atk + b.power) - (a.atk + a.power))[0];
         finalizeSpell(
-          `${opponent.name} lançou Levantar Moral em ${target.name} (+3 Ataque e Bravura)!`,
+          `${opponent.name} lançou Levantar Moral em ${target.name} (+5 Ataque e Bravura)!`,
           () => {
             triggerSkillVfx('m_moral', allySide, target.instanceId, target.name);
             target.conditions.add('bravura');
             setCardConditionSource(target, 'bravura', 'habilidade', card.name);
-            target.atk += 3;
+            target.atk += 5;
+            recordStatBuffSource(target, 'atk', card.name);
           },
           target.name,
           target.instanceId
@@ -12508,7 +13993,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       }
     }
 
-    // Spell 3: Voto do Silêncio [Lenta] - O Poder de TODAS as unidades fica zerado por 2 rodadas, retornando ao valor original após isso
+    // Spell 3: Voto do Silêncio [Lenta] - O Poder de TODAS as unidades fica zerado e efeitos de condição ficam suspensos e bloqueados por 2 rodadas (passivas funcionam normalmente; Imunidade protege)
     else if (
       card.templateId === 'g_voto_silencio' ||
       card.templateId === 'g_voto_do_silencio' ||
@@ -12516,37 +14001,18 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       card.name.toLowerCase().includes('silencio')
     ) {
       const applyVotoDoSilencioAllBoards = () => {
-        triggerSkillVfx('g_voto_silencio', 'center', undefined, 'Todas as Unidades em Campo (2 Rodadas)');
+        triggerSkillVfx('g_voto_silencio', 'center', undefined, 'Poder Zerado & Condições Suspensas (2 Rodadas)');
         votoSilencioRoundsRef.current = 2;
         setVotoSilencioRoundsRemaining(2);
         setVotoSilencioActive(true);
-        const zeroUnitPower = (u: CardInstance): CardInstance => {
-          const isImmortalDeity =
-            ((u.templateId === 'n_o_sol' || u.name.trim().toLowerCase().startsWith('o sol')) && u.level === 2) ||
-            ((u.templateId === 'g_a_lua' || u.name.trim().toLowerCase().startsWith('a lua')) && u.level === 2);
-          if (u.conditions.has('imunidade') || (u.immunedRounds != null && u.immunedRounds > 0) || isImmortalDeity) {
-            return u;
-          }
-          const savedPower = u.votoSilencioSavedPower !== undefined ? u.votoSilencioSavedPower : u.power;
-          const updated: CardInstance = {
-            ...u,
-            votoSilencioSavedPower: savedPower,
-            peakPower: savedPower,
-            votoSilencioRoundsRemaining: 2,
-            power: 0,
-            conditions: new Set(u.conditions),
-            conditionSources: u.conditionSources ? { ...u.conditionSources } : undefined,
-          };
-          syncClassPowerBonuses(updated);
-          return updated;
-        };
+        const silenceUnitForVoto = (u: CardInstance): CardInstance => applyVotoSilencioToCard(u, 2);
         setPlayer((p) => ({
           ...p,
-          board: p.board.map(zeroUnitPower),
+          board: p.board.map(silenceUnitForVoto),
         }));
         setOpponent((o) => ({
           ...o,
-          board: o.board.map(zeroUnitPower),
+          board: o.board.map(silenceUnitForVoto),
         }));
       };
 
@@ -12555,13 +14021,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           isOpen: true,
           title: 'Confirmar Ação - Voto do Silêncio',
           description:
-            'Deseja ativar o Voto do Silêncio? O Poder e os bônus de classe derivados do Poder de TODAS as unidades em campo (aliadas e inimigas) ficarão zerados por 2 rodadas e retornarão ao valor original após isso (unidades Imunes resistem ao efeito).',
+            'Deseja ativar o Voto do Silêncio? Por 2 rodadas, o Poder de TODAS as unidades em campo ficará zerado e todos os efeitos de condição ficarão suspensos e bloqueados (passivas continuam funcionando normalmente; unidades com Imunidade resistem). Após 2 rodadas, Poder e condições suspensas retornam.',
           confirmLabel: 'Confirmar Invocação',
           cancelLabel: 'Cancelar',
           onConfirm: () => {
             setConfirmModal(null);
             finalizeSpell(
-              `🤫⚡ Voto do Silêncio ativado! O Poder de TODAS as unidades em campo (aliadas e inimigas) foi zerado (0) por 2 rodadas!`,
+              `🤫⚡ Voto do Silêncio ativado! O Poder foi zerado e os efeitos de condição foram suspensos e bloqueados por 2 rodadas (passivas mantidas; Imunidade resiste)!`,
               applyVotoDoSilencioAllBoards,
               'Todas as unidades (2 Rodadas)'
             );
@@ -12573,7 +14039,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         return;
       } else {
         finalizeSpell(
-          `🤫⚡ Voto do Silêncio ativado! O Poder de TODAS as unidades em campo (aliadas e inimigas) foi zerado (0) por 2 rodadas!`,
+          `🤫⚡ Voto do Silêncio ativado! O Poder foi zerado e os efeitos de condição foram suspensos e bloqueados por 2 rodadas (passivas mantidas; Imunidade resiste)!`,
           applyVotoDoSilencioAllBoards,
           'Todas as unidades (2 Rodadas)'
         );
@@ -12668,25 +14134,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           }
 
           if (votoSilencioActive || votoSilencioRoundsRef.current > 0) {
-            incomingCards = incomingCards.map((c) => {
-              const isImmortalDeity =
-                ((c.templateId === 'n_o_sol' || c.name.trim().toLowerCase().startsWith('o sol')) && c.level === 2) ||
-                ((c.templateId === 'g_a_lua' || c.name.trim().toLowerCase().startsWith('a lua')) && c.level === 2);
-              if (c.conditions.has('imunidade') || (c.immunedRounds != null && c.immunedRounds > 0) || isImmortalDeity) {
-                return c;
-              }
-              const clone: CardInstance = {
-                ...c,
-                votoSilencioSavedPower: c.votoSilencioSavedPower !== undefined ? c.votoSilencioSavedPower : c.power,
-                peakPower: c.votoSilencioSavedPower !== undefined ? c.votoSilencioSavedPower : c.power,
-                votoSilencioRoundsRemaining: Math.max(1, votoSilencioRoundsRef.current),
-                power: 0,
-                conditions: new Set(c.conditions),
-                conditionSources: c.conditionSources ? { ...c.conditionSources } : undefined,
-              };
-              syncClassPowerBonuses(clone);
-              return clone;
-            });
+            incomingCards = incomingCards.map((c) =>
+              applyVotoSilencioToCard(c, Math.max(1, votoSilencioRoundsRef.current))
+            );
           }
 
           const updatedBoard = [...existingBoard, ...incomingCards];
@@ -12760,31 +14210,31 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         target.silencedRounds = 2;
         target.atk = tpl ? tpl.atk : target.baseAtk;
         target.baseAtk = tpl ? tpl.atk : target.baseAtk;
-        target.baseDef = tpl ? tpl.def : target.baseDef;
-        target.def = Math.min(target.def, target.baseDef);
-        target.icePeakDefense = Math.max(target.def, target.baseDef);
-        target.icePowerDefGranted = 0;
-        target.teluricoPowerHpGranted = 0;
-        target.teluricoPowerDefGranted = 0;
-        target.neutroPowerHpGranted = 0;
+        target.unifiedExtraHpGranted = 0;
         target.neutroPowerAtkGranted = 0;
-        target.neutroPowerDefGranted = 0;
+        target.shieldAmount = 0;
         target.votoSilencioSavedPower = undefined;
         target.votoSilencioRoundsRemaining = 0;
-        target.votoSilencioTeluricoBonusRemoved = undefined;
-        target.votoSilencioTeluricoHpRemoved = undefined;
-        target.votoSilencioTeluricoDefBonusRemoved = undefined;
-        target.votoSilencioTeluricoDefRemoved = undefined;
-        target.votoSilencioGeloBonusRemoved = undefined;
-        target.votoSilencioGeloDefRemoved = undefined;
-        target.votoSilencioNeutroHpBonusRemoved = undefined;
-        target.votoSilencioNeutroHpRemoved = undefined;
+        target.votoSilencioUnifiedBonusRemoved = undefined;
+        target.votoSilencioUnifiedHpRemoved = undefined;
         target.votoSilencioNeutroAtkBonusRemoved = undefined;
         target.votoSilencioNeutroAtkRemoved = undefined;
-        target.votoSilencioNeutroDefBonusRemoved = undefined;
-        target.votoSilencioNeutroDefRemoved = undefined;
+        target.votoSilencioSuspendedShield = undefined;
+        target.votoSilencioSuspendedConditions = undefined;
+        target.votoSilencioSuspendedConditionSources = undefined;
+        target.votoSilencioSuspendedHasLifeSteal = undefined;
+        target.votoSilencioSuspendedHasDoubleAttack = undefined;
+        target.votoSilencioSuspendedAsleepState = undefined;
+        target.votoSilencioSuspendedPragaSnapshot = undefined;
 
-        if (tpl && (hasCardClass(target, 'Telúrico') || hasCardClass(target, 'Neutro'))) {
+        if (
+          tpl &&
+          (hasCardClass(target, 'Água') ||
+            hasCardClass(target, 'Gelo') ||
+            hasCardClass(target, 'Telúrico') ||
+            hasCardClass(target, 'Terra') ||
+            hasCardClass(target, 'Neutro'))
+        ) {
           target.maxHp = tpl.hp;
           target.hp = Math.min(target.hp, tpl.hp);
         }
@@ -12906,7 +14356,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       }
     }
 
-    // Spell 7: Soberania [Rápida] - Concede 15 de Ataque + 15 de Defesa a uma unidade a escolha pelo resto do combate
+    // Spell 7: Soberania [Rápida] - Concede +15 de Ataque e +15 de Vida Máxima
     else if (card.templateId === 'g_soberania' || card.name.toLowerCase().includes('soberania')) {
       if (caster.board.length === 0) {
         if (isInteractiveUser) addLog(`Você precisa de pelo menos uma unidade em campo de ${caster.name} para usar Soberania.`, 'info');
@@ -12917,17 +14367,18 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         setTargetModal({
           isOpen: true,
           title: 'Soberania - Poder Absoluto',
-          description: `Escolha uma unidade aliada de ${caster.name} para conceder +15 de Ataque e +15 de Defesa permanentemente:`,
+          description: `Escolha uma unidade aliada de ${caster.name} para conceder +15 de Ataque e +15 de Vida Máxima permanentemente:`,
           candidates: caster.board,
           onSelect: (target) => {
             setTargetModal((prev) => ({ ...prev, isOpen: false }));
             finalizeSpell(
-              `👑 Soberania ativada: ${target.name} recebeu +15 de Ataque e +15 de Defesa pelo resto do combate!`,
+              `👑 Soberania ativada: ${target.name} recebeu +15 de Ataque e +15 de Vida Máxima pelo resto do combate!`,
               () => {
                 triggerSkillVfx('g_soberania', allySide, target.instanceId, target.name);
                 target.atk += 15;
                 target.baseAtk += 15;
-                addDefensePoints(target, 15);
+                recordStatBuffSource(target, 'atk', card.name);
+                addMaxHpPoints(target, 15, card.name);
               },
               target.name,
               target.instanceId
@@ -12936,14 +14387,15 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         });
         return;
       } else {
-        const target = [...caster.board].sort((a, b) => (b.atk + b.def) - (a.atk + a.def))[0];
+        const target = [...caster.board].sort((a, b) => (b.atk + b.hp) - (a.atk + a.hp))[0];
         finalizeSpell(
-          `${opponent.name} concedeu +15 de Ataque e +15 de Defesa a ${target.name} com Soberania!`,
+          `${opponent.name} concedeu +15 de Ataque e +15 de Vida Máxima a ${target.name} com Soberania!`,
           () => {
             triggerSkillVfx('g_soberania', allySide, target.instanceId, target.name);
             target.atk += 15;
             target.baseAtk += 15;
-            addDefensePoints(target, 15);
+            recordStatBuffSource(target, 'atk', card.name);
+            addMaxHpPoints(target, 15, card.name);
           },
           target.name,
           target.instanceId
@@ -13023,7 +14475,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           setCardConditionSource(target, 'cura', 'efeito_unico_proprio', target.name);
           setCardConditionSource(target, 'roubo_de_vida', 'efeito_unico_proprio', target.name);
           target.hasLifeSteal = true;
-          target.healingAmount = 9;
           queueUnitVfx({
             type: 'barao_well_storm_ascension',
             sourceId: target.instanceId,
@@ -13040,7 +14491,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           const sharedPower = getBonusPowerValue(target);
           caster.board.forEach((ally) => {
             if (ally.instanceId !== target.instanceId && ally.hp > 0) {
-              addPowerPoints(ally, sharedPower);
+              addPowerPoints(ally, sharedPower, true, `${target.name} (Nível 2)`);
             }
             if (ally.hp > 0) {
               ally.conditions.add('furtividade');
@@ -13072,17 +14523,17 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           target.name = 'Hélio, o Arauto do Sol Cósmico';
           target.exclusiveName = 'Fúria Solar';
           target.effectDescription =
-            'Lendária [Tier 5 - Nível 2]. Caso seja a única unidade designada em um ATAQUE, DOBRA seu valor de ATAQUE. Se eliminar uma unidade defensora, se cura em 10 de Resistência (priorizando a Vida e depois a Defesa).';
+            'Lendária [Tier 5 - Nível 2]. Caso seja a única unidade designada em um ATAQUE, DOBRA seu valor de ATAQUE. Se eliminar uma unidade defensora, se cura em 10 de Vida.';
         } else if (target.templateId === 'g_lunario' || target.name.toLowerCase().includes('lunario')) {
           target.name = 'Lunario, Emissário Cósmico Supremo';
           target.exclusiveName = 'Devorador de Sonhos';
           target.effectDescription =
-            'Lendária [Tier 5 - Nível 2]. No início de cada nova rodada, consome o efeito SONO de todas as unidades na mesa (+5/+5 de Sapiência e Poder por SONO e 7 de dano à Resistência). A cada 2 rodadas gera 1 Letargia Lunar fugaz na mão. Regenera 10 de Sapiência sempre que um inimigo for afetado por SONO.';
+            'Lendária [Tier 5 - Nível 2]. No início de cada nova rodada, consome o efeito SONO de todas as unidades na mesa (+5/+5 de Sapiência e Poder por SONO e 7 de dano à Vida). A cada 2 rodadas gera 1 Letargia Lunar fugaz na mão. Regenera 10 de Sapiência sempre que um inimigo for afetado por SONO.';
         } else if (target.templateId === 'm_bonetrus' || target.name.toLowerCase().includes('bonetrus')) {
           target.name = 'Bonetrus, Soberano do Inverno';
           target.exclusiveName = 'Devastação Glacial';
           target.effectDescription =
-            'Lendária [Tier 5 - Nível 2 - Musmo]. Causa +25% de dano adicional em unidades afligidas por CONGELAR. Ao início de cada rodada conflagra uma onda de gelo nos inimigos causando 9 (+50% do valor total de defesa) como dano e aplicando CONGELAR por 1 rodada. Se designado sozinho para um ataque, causa dano a todas as unidades inimigas (100% no defensor e 50% nas restantes; ou 75% em todas se não for defendido).';
+            'Lendária [Tier 5 - Nível 2 - Musmo]. Causa +25% de dano adicional em unidades afligidas por CONGELAR. Ao início de cada rodada conflagra uma onda de gelo nos inimigos causando 9 (+25% da Vida Máxima) como dano e aplicando CONGELAR por 1 rodada. Se designado sozinho para um ataque, causa dano a todas as unidades inimigas (100% no defensor e 50% nas restantes; ou 75% em todas se não for defendido).';
         } else if (target.templateId === 'g_kaliel' || target.name.toLowerCase().includes('kaliel')) {
           target.exclusiveName = 'Comunhão Angiris';
           target.effectDescription =
@@ -13209,27 +14660,20 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         }
 
         let damage = 20;
-        if (target.conditions.has('congelado')) damage = Math.round(damage * 1.5);
-        if (target.conditions.has('tenacidade')) damage = Math.max(0, Math.round(damage * 0.65));
+        if (target.conditions.has('congelado')) damage = roundGameValue(damage * 1.5);
+        if (target.conditions.has('tenacidade')) damage = Math.max(0, roundGameValue(damage * 0.65));
         const silverRochedo = applyLunarioSilverSkinReduction(target, damage);
         damage = silverRochedo.finalDamage;
         if (silverRochedo.mitigated) {
           queueUnitVfx({ type: 'lunario_silver_skin_ward', sourceId: target.instanceId, ownerSide: enemySide });
         }
-        if (target.def >= damage) {
-          target.def -= damage;
-        } else {
-          const rem = damage - target.def;
-          target.def = 0;
-          target.hp = Math.max(0, target.hp - rem);
-        }
-        if (target.element === 'Cósmico' || target.sapience != null) target.sapience = target.hp;
-        target.atk = Math.max(0, Math.round(target.atk * 0.75));
-        target.baseAtk = Math.max(0, Math.round(target.baseAtk * 0.75));
+        applyUnifiedDamage(target, damage, false);
+        target.atk = Math.max(0, roundGameValue(target.atk * 0.75));
+        target.baseAtk = Math.max(0, roundGameValue(target.baseAtk * 0.75));
         sound.playClash();
 
         if (target.hp <= 0) {
-          addLog(`🪨 [Rochedo] Atingiu ${target.name} com ${damage} de dano à Resistência e a unidade pereceu!`, 'kill');
+          addLog(`🪨 [Rochedo] Atingiu ${target.name} com ${damage} de dano à Vida e a unidade pereceu!`, 'kill');
           const enemySetter = isPlayer ? setOpponent : setPlayer;
           enemySetter((prevEnemy) => ({
             ...prevEnemy,
@@ -13239,7 +14683,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           triggerPhilioEliminationBonus(isPlayer ? 'player' : 'opponent', 1);
         } else {
           addLog(
-            `🪨 [Rochedo] Atingiu ${target.name}: ${damage} de dano sofrido (Vida ${target.hp}/${target.maxHp}, Defesa ${target.def}) e Ataque reduzido em 25% (novo Ataque: ${target.atk})!`,
+            `🪨 [Rochedo] Atingiu ${target.name}: ${damage} de dano sofrido (Vida ${target.hp}/${target.maxHp}) e Ataque reduzido em 25% (novo Ataque: ${target.atk})!`,
             'spell'
           );
         }
@@ -13525,6 +14969,64 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       }
     }
 
+    // Spell 12B: Drenar Éter [Fugaz - Rápida - Vinculada ao Árbitro do Cósmos]
+    // Drena 2 fractais de mana do inimigo (Principal e Recarga incluídas) e adiciona à sua barra de mana!
+    else if (card.templateId === 'token_drenar_eter' || card.name.toLowerCase().includes('drenar éter') || card.name.toLowerCase().includes('drenar eter')) {
+      const casterSide: 'player' | 'opponent' = isPlayer ? 'player' : 'opponent';
+      const enemySide: 'player' | 'opponent' = isPlayer ? 'opponent' : 'player';
+      const executeEtherDrain = () => {
+        const latestCaster = isPlayer ? playerRef.current : opponentRef.current;
+        const latestEnemy = isPlayer ? opponentRef.current : playerRef.current;
+        const drain = drainEnemyManaFractals(latestCaster, latestEnemy, roundRef.current, 2);
+        const casterSetter = isPlayer ? setPlayer : setOpponent;
+        const enemySetter = isPlayer ? setOpponent : setPlayer;
+
+        enemySetter((prevEnemy) => ({
+          ...prevEnemy,
+          mana: drain.nextEnemyMana,
+          skillMana: drain.nextEnemySkillMana,
+        }));
+        casterSetter((prevCaster) => ({
+          ...prevCaster,
+          mana: drain.nextCasterMana,
+          skillMana: drain.nextCasterSkillMana,
+        }));
+
+        const arbitroSource = latestCaster.board.find((u) => isArbitroCosmosCard(u) && u.hp > 0);
+        const enemyAnchor = latestEnemy.board.find((u) => u.hp > 0);
+        queueUnitVfx({
+          type: 'arbitro_ether_drain',
+          sourceId: arbitroSource?.instanceId,
+          targetIds: enemyAnchor ? [enemyAnchor.instanceId] : undefined,
+          ownerSide: casterSide,
+          targetPlayerSide: enemySide,
+          label:
+            drain.drainedTotal > 0
+              ? `🧬✨ DRENAR ÉTER · -${drain.drainedTotal} MANA INIMIGA → +${drain.addedToCasterMain + drain.addedToCasterReserve} MANA!`
+              : '🧬✨ DRENAR ÉTER · SEM FRACTAIS INIMIGOS!',
+          metadata: { drainedFractals: drain.drainedTotal },
+        });
+
+        if (drain.drainedTotal > 0) {
+          addLog(
+            `🧬✨ [Drenar Éter] ${latestCaster.name} drenou ${drain.drainedTotal} Fractal(is) de Mana de ${latestEnemy.name} (${drain.drainedFromEnemyMain} Princ., ${drain.drainedFromEnemyReserve} Recarga) e adicionou +${drain.addedToCasterMain} Princ. / +${drain.addedToCasterReserve} Recarga!`,
+            'spell'
+          );
+        } else {
+          addLog(
+            `🧬 [Drenar Éter] ${latestEnemy.name} não possuía Fractais de Mana disponíveis para drenar.`,
+            'info'
+          );
+        }
+      };
+
+      finalizeSpell(
+        `🧬✨ ${caster.name} lançou Drenar Éter (Fugaz) sobre a barra de Mana de ${enemy.name}!`,
+        executeEtherDrain,
+        `Mana de ${enemy.name}`
+      );
+    }
+
     // Spell 13: Fagulha Estelar [Fugaz - Rápida]
     else if (card.templateId === 'token_fagulha_estelar' || card.name.toLowerCase().includes('fagulha estelar')) {
       const enemyCandidates = enemy.board.filter((c) => c.hp > 0);
@@ -13563,16 +15065,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             return;
           }
           let starDamage = 3;
-          if (target.conditions.has('congelado')) starDamage = Math.round(starDamage * 1.5);
-          if (target.conditions.has('tenacidade')) starDamage = Math.max(0, Math.round(starDamage * 0.65));
-          if (target.def >= starDamage) {
-            target.def -= starDamage;
-          } else {
-            const rem = starDamage - target.def;
-            target.def = 0;
-            target.hp = Math.max(0, target.hp - rem);
-          }
-          addLog(`⭐ [Fagulha Estelar] Estrela #${starNum} atingiu ${target.name} causando ${starDamage} de dano direto! (Vida/Def: ${target.hp}/${target.def})`, 'spell');
+          if (target.conditions.has('congelado')) starDamage = roundGameValue(starDamage * 1.5);
+          if (target.conditions.has('tenacidade')) starDamage = Math.max(0, roundGameValue(starDamage * 0.65));
+          applyUnifiedDamage(target, starDamage, false);
+          addLog(`⭐ [Fagulha Estelar] Estrela #${starNum} atingiu ${target.name} causando ${starDamage} de dano! (Vida: ${target.hp}/${target.maxHp})`, 'spell');
           if (target.hp <= 0) {
             addLog(`💀 ${target.name} foi abatido pela Fagulha Estelar!`, 'kill');
             const enemySetter = isPlayer ? setOpponent : setPlayer;
@@ -13609,7 +15105,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         });
         return;
       } else {
-        const target = [...enemyCandidates].sort((a, b) => (a.hp + a.def) - (b.hp + b.def))[0];
+        const target = [...enemyCandidates].sort((a, b) => (a.hp + (a.shieldAmount ?? 0)) - (b.hp + (b.shieldAmount ?? 0)))[0];
         finalizeSpell(
           `${opponent.name} disparou Fagulha Estelar em ${target.name}!`,
           () => fireStars(target),
@@ -13687,16 +15183,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         }
 
         const baseDamage = 9;
-        let damage = target.conditions.has('eletrificado') ? Math.round(baseDamage * 1.20) : baseDamage;
-        if (target.conditions.has('congelado')) damage = Math.round(damage * 1.5);
-        if (target.conditions.has('tenacidade')) damage = Math.max(0, Math.round(damage * 0.65));
-        if (target.def >= damage) {
-          target.def -= damage;
-        } else {
-          const rem = damage - target.def;
-          target.def = 0;
-          target.hp = Math.max(0, target.hp - rem);
-        }
+        let damage = target.conditions.has('eletrificado') ? roundGameValue(baseDamage * 1.20) : baseDamage;
+        if (target.conditions.has('congelado')) damage = roundGameValue(damage * 1.5);
+        if (target.conditions.has('tenacidade')) damage = Math.max(0, roundGameValue(damage * 0.65));
+        applyUnifiedDamage(target, damage, false);
 
         if (target.hp <= 0) {
           addLog(`🏹⚡ [Flecha Elétrica] Disparou flecha elétrica em ${target.name} causando ${damage} de dano direto!`, 'spell');
@@ -13733,8 +15223,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 }
                 return {
                   ...c,
-                  def: target.def,
                   hp: target.hp,
+                  shieldAmount: target.shieldAmount,
+                  ...(target.sapience !== undefined ? { sapience: target.sapience } : {}),
                   conditions: conds,
                   conditionSources: nextSources,
                   eletrificadoRoundsRemaining: !conds.has('imunidade') ? 1 : c.eletrificadoRoundsRemaining,
@@ -13744,7 +15235,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             }),
           }));
           addLog(
-            `🏹⚡ [Flecha Elétrica] Disparou flecha elétrica em ${target.name} causando ${damage} de dano direto e aplicando ELETRIFICADO por 1 rodada! (Vida/Def: ${target.hp}/${target.def})`,
+            `🏹⚡ [Flecha Elétrica] Disparou flecha elétrica em ${target.name} causando ${damage} de dano e aplicando ELETRIFICADO por 1 rodada! (Vida: ${target.hp}/${target.maxHp})`,
             'spell'
           );
         }
@@ -13768,7 +15259,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         });
         return;
       } else {
-        const target = [...enemyCandidates].sort((a, b) => (a.hp + a.def) - (b.hp + b.def))[0];
+        const target = [...enemyCandidates].sort((a, b) => (a.hp + (a.shieldAmount ?? 0)) - (b.hp + (b.shieldAmount ?? 0)))[0];
         finalizeSpell(
           `${opponent.name} lançou Flecha Elétrica em ${target.name}!`,
           () => applyFlecha(target),
@@ -13779,7 +15270,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     }
 
     // Spell 15: Labareda solar [Rápida - Tier 1]
-    // "Selecione uma unidade inimiga para receber 8 de dano e Torpor por 2 rodadas."
+    // "Selecione uma unidade inimiga para receber 11 de dano e Torpor por 2 rodadas."
     else if (card.templateId === 'n_labareda_solar' || card.name.toLowerCase().includes('labareda solar')) {
       const enemyCandidates = enemy.board.filter((c) => c.hp > 0);
       if (enemyCandidates.length === 0) {
@@ -13817,24 +15308,15 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           });
           addLog(`🔥🛡️ [Vilma] Barreira ígnea ativada: imune ao dano de Fogo de Labareda solar!`, 'info');
         } else {
-          let damage = 8;
-          if (target.conditions.has('congelado')) damage = Math.round(damage * 1.5);
-          if (target.conditions.has('tenacidade')) damage = Math.max(0, Math.round(damage * 0.65));
+          let damage = 11;
+          if (target.conditions.has('congelado')) damage = roundGameValue(damage * 1.5);
+          if (target.conditions.has('tenacidade')) damage = Math.max(0, roundGameValue(damage * 0.65));
           const silverFlare = applyLunarioSilverSkinReduction(target, damage);
           damage = silverFlare.finalDamage;
           if (silverFlare.mitigated) {
             queueUnitVfx({ type: 'lunario_silver_skin_ward', sourceId: target.instanceId, ownerSide: enemySide });
           }
-          if (target.def >= damage) {
-            target.def -= damage;
-          } else {
-            const rem = damage - target.def;
-            target.def = 0;
-            target.hp = Math.max(0, target.hp - rem);
-          }
-          if (target.element === 'Cósmico' || target.sapience != null) {
-            target.sapience = target.hp;
-          }
+          applyUnifiedDamage(target, damage, false);
         }
 
         target.conditions.add('entorpecer');
@@ -13844,7 +15326,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         sound.playClash();
 
         if (target.hp <= 0) {
-          addLog(`☀️🔥 [Labareda solar] Eliminou ${target.name} com 8 de dano solar!`, 'kill');
+          addLog(`☀️🔥 [Labareda solar] Eliminou ${target.name} com 11 de dano solar!`, 'kill');
           const enemySetter = isPlayer ? setOpponent : setPlayer;
           enemySetter((prevEnemy) => ({
             ...prevEnemy,
@@ -13854,7 +15336,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           triggerPhilioEliminationBonus(isPlayer ? 'player' : 'opponent', 1);
         } else {
           addLog(
-            `☀️🌀 [Labareda solar] Atingiu ${target.name} causando 8 de dano e aplicando Torpor por 2 rodadas!`,
+            `☀️🌀 [Labareda solar] Atingiu ${target.name} causando 11 de dano e aplicando Torpor por 2 rodadas!`,
             'spell'
           );
         }
@@ -13864,12 +15346,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         setTargetModal({
           isOpen: true,
           title: 'Labareda solar - Chama Desorientadora (Rápida)',
-          description: `Escolha uma unidade inimiga de ${enemy.name} para receber 8 de dano e Torpor por 2 rodadas:`,
+          description: `Escolha uma unidade inimiga de ${enemy.name} para receber 11 de dano e Torpor por 2 rodadas:`,
           candidates: enemyCandidates,
           onSelect: (target) => {
             setTargetModal((prev) => ({ ...prev, isOpen: false }));
             finalizeSpell(
-              `Labareda solar lançada sobre ${target.name} (8 de dano e Torpor por 2 rodadas)!`,
+              `Labareda solar lançada sobre ${target.name} (11 de dano e Torpor por 2 rodadas)!`,
               () => applyLabaredaSolar(target),
               target.name,
               target.instanceId
@@ -13889,7 +15371,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     }
 
     // Spell 16: Crio-gênese [Lenta - Tier 1]
-    // "Causa 3 de dano a todas as unidades inimigas e aplica Congelar por 2 rodadas."
+    // "Causa 6 de dano a todas as unidades inimigas e aplica Congelar por 2 rodadas."
     else if (card.templateId === 'm_crio_genese' || card.name.toLowerCase().includes('crio-gênese') || card.name.toLowerCase().includes('crio-genese')) {
       const aliveEnemies = enemy.board.filter((c) => c.hp > 0);
       const targetSide = isPlayer ? 'opponent' : 'player';
@@ -13942,19 +15424,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               u.conditions.delete('barreira');
               removeCardConditionSource(u, 'barreira');
             } else {
-              let dmg = 3;
-              if (u.conditions.has('congelado')) dmg = Math.round(dmg * 1.5);
-              if (u.conditions.has('tenacidade')) dmg = Math.max(0, Math.round(dmg * 0.65));
-              if (u.def >= dmg) {
-                u.def -= dmg;
-              } else {
-                const rem = dmg - u.def;
-                u.def = 0;
-                u.hp = Math.max(0, u.hp - rem);
-              }
-              if (u.element === 'Cósmico' || u.sapience != null) {
-                u.sapience = u.hp;
-              }
+              let dmg = 6;
+              if (u.conditions.has('congelado')) dmg = roundGameValue(dmg * 1.5);
+              if (u.conditions.has('tenacidade')) dmg = Math.max(0, roundGameValue(dmg * 0.65));
+              applyUnifiedDamage(u, dmg, false);
             }
 
             u.conditions.add('congelado');
@@ -13986,7 +15459,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       };
 
       finalizeSpell(
-        `❄️ Crio-gênese causou 3 de dano e aplicou Congelar por 2 rodadas em todas as unidades de ${enemy.name}!`,
+        `❄️ Crio-gênese causou 6 de dano e aplicou Congelar por 2 rodadas em todas as unidades de ${enemy.name}!`,
         applyCrioGenese,
         `Mesa de ${enemy.name}`
       );
@@ -14070,9 +15543,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         setCardConditionSource(target, 'roubo_de_vida', 'habilidade', card.name);
         target.hasLifeSteal = true;
         target.lifeStealRoundsRemaining = 1;
-        addPowerPoints(target, 10);
+        addPowerPoints(target, 10, true, card.name);
         target.tempPowerBuffAmount = (target.tempPowerBuffAmount || 0) + 10;
         target.tempPowerBuffRoundsRemaining = 1;
+        target.tempPowerBuffSource = card.name;
       };
 
       if (isInteractiveUser) {
@@ -14164,9 +15638,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         target.conditions.add('critico');
         setCardConditionSource(target, 'critico', 'habilidade', card.name);
         target.criticoRoundsRemaining = 1;
-        addPowerPoints(target, 15);
+        addPowerPoints(target, 15, true, card.name);
         target.tempPowerBuffAmount = (target.tempPowerBuffAmount || 0) + 15;
         target.tempPowerBuffRoundsRemaining = 1;
+        target.tempPowerBuffSource = card.name;
       };
 
       if (isInteractiveUser) {
@@ -14352,7 +15827,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             conditionSources: u.conditionSources ? { ...u.conditionSources } : undefined,
             extraElements: u.extraElements ? [...u.extraElements] : [],
           };
-          addClassToCard(clone, 'Divino');
+          addClassToCard(clone, 'Divino', card.name);
           return clone;
         };
         casterSetter((prev) => ({
@@ -14361,7 +15836,15 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           hand: prev.hand.map(updateUnit),
         }));
         triggerElementalBurst({ ...target, element: 'Divino' }, 'power', allySide);
-        sound.playSpell();
+        if (isDanielCard(target)) {
+          sound.playFusion();
+          addLog(
+            `✝️✨ [Pontífice Daniel · Classe Divino!] Ao receber a classe DIVINO, Pontífice Daniel assumiu sua nova arte e agora CURA todos os seus aliados individualmente a cada 2 rodadas!`,
+            'spell'
+          );
+        } else {
+          sound.playSpell();
+        }
       };
 
       if (isInteractiveUser) {
@@ -14425,7 +15908,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           element: target.element,
           hp: target.maxHp,
           atk: target.baseAtk,
-          def: target.baseDef,
           power: target.basePower,
           sapience: target.sapience,
           effectDescription: target.effectDescription,
@@ -14541,7 +16023,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               (c) =>
                 (c.templateId === 'n_veto_do_indomito' || c.name.toLowerCase().includes('veto do ind')) &&
                 (isTestingArena || isTierAllowedInRound(c.tier, roundRef.current, c)) &&
-                (!enforceSkillMana || canAffordManaCost(enemy, c.tier, 'skill', true, c))
+                (!enforceSkillMana || canAffordManaCost(enemy, c.tier, 'skill', true, c, getManaCostReductionFromBoard(enemy.board)))
             ));
       finalizeSpell(
         `🕊️ Reencarnação ativada por ${caster.name}: efeito RETORNAR concedido!`,
@@ -14556,7 +16038,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       );
     }
 
-    // PATCH 1.4 — Spells 26..29: Concessão de Classe em Mesa (Toque Ígneo, Força da Natureza, Estático, Nevasca)
+    // PATCH 1.4 — Spells 26..29: Concessão de Classe em Mesa (Toque Ígneo, Força da Natureza, Voltáico, Nevasca)
     else if (
       card.templateId === 'g_toque_igneo' ||
       card.templateId === 'n_forca_natureza' ||
@@ -14601,7 +16083,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               conditionSources: u.conditionSources ? { ...u.conditionSources } : undefined,
               extraElements: u.extraElements ? [...u.extraElements] : [],
             };
-            addClassToCard(clone, targetClass);
+            addClassToCard(clone, targetClass, card.name);
             updatedClassesLabel = getCardClasses(clone).join(' + ');
             return clone;
           }),
@@ -14673,7 +16155,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               conditionSources: u.conditionSources ? { ...u.conditionSources } : undefined,
               extraElements: u.extraElements ? [...u.extraElements] : [],
             };
-            addClassToCard(clone, targetClass);
+            addClassToCard(clone, targetClass, card.name);
             updatedClassesLabel = getCardClasses(clone).join(' + ');
             return clone;
           }),
@@ -14741,16 +16223,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           addLog(`🛡️✨ [Barreira Quebrada] A Barreira de ${target.name} absorveu o dano de Centelha!`, 'spell');
         } else {
           let dmg = target.conditions.has('atordoado') ? 30 : 15;
-          if (target.conditions.has('congelado')) dmg = Math.round(dmg * 1.5);
-          if (target.conditions.has('tenacidade')) dmg = Math.max(0, Math.round(dmg * 0.65));
-          if (target.def >= dmg) {
-            target.def -= dmg;
-          } else {
-            const rem = dmg - target.def;
-            target.def = 0;
-            target.hp = Math.max(0, target.hp - rem);
-          }
-          if (target.sapience != null) target.sapience = target.hp;
+          if (target.conditions.has('congelado')) dmg = roundGameValue(dmg * 1.5);
+          if (target.conditions.has('tenacidade')) dmg = Math.max(0, roundGameValue(dmg * 0.65));
+          applyUnifiedDamage(target, dmg, false);
         }
 
         target.conditions.add('entorpecer');
@@ -14769,17 +16244,18 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               board: prev.board.map((u) => (u.instanceId === target.instanceId ? target : u)),
             }));
             triggerBorPhoenixVfx(target.instanceId, enemySide, 420);
-            addLog(`🔥 [O Mesofênix] General Bor foi abatido por Centelha mas renasceu com +50% em todos os atributos, Cura e Bravura!`, 'spell');
+            addLog(`🔥 [O Mesofênix] General Bor foi abatido por Centelha mas renasceu com +50% em todos os atributos, Regeneração e Bravura!`, 'spell');
           } else if (target.conditions.has('ressurreicao')) {
             target.conditions.delete('ressurreicao');
             removeCardConditionSource(target, 'ressurreicao');
             target.permanentRessurreicao = false;
             target.hp = target.maxHp;
             target.atk = target.baseAtk;
-            target.def = target.baseDef;
-            target.icePeakDefense = target.baseDef;
             target.power = target.basePower;
             target.peakPower = target.basePower;
+            target.shieldAmount = 0;
+            target.conditions.delete('escudo');
+            removeCardConditionSource(target, 'escudo');
             syncClassPowerBonuses(target);
             enemySetter((prev) => ({
               ...prev,
@@ -14802,7 +16278,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         } else {
           if (!blockedByBarrier) {
             addLog(
-              `✨⚡ [Centelha] Atingiu ${target.name} (Vida ${target.hp}/${target.maxHp}, Def ${target.def}) e aplicou TORPOR por 2 rodadas!`,
+              `✨⚡ [Centelha] Atingiu ${target.name} (Vida ${target.hp}/${target.maxHp}) e aplicou TORPOR por 2 rodadas!`,
               'spell'
             );
           }
@@ -14810,13 +16286,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             ...prevEnemy,
             board: prevEnemy.board.map((u) => {
               if (u.instanceId !== target.instanceId) return u;
-              const conds = new Set(u.conditions);
+              const conds = new Set(target.conditions);
               if (blockedByBarrier) conds.delete('barreira');
               conds.add('entorpecer');
               return {
                 ...u,
                 hp: target.hp,
-                def: target.def,
+                shieldAmount: target.shieldAmount,
                 ...(target.sapience !== undefined ? { sapience: target.sapience } : {}),
                 conditions: conds,
                 conditionSources: target.conditionSources ? { ...target.conditionSources } : u.conditionSources,
@@ -14871,10 +16347,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
       const applyFilhoDaLuz = (target: CardInstance) => {
         triggerSkillVfx('token_filho_da_luz', allySide, target.instanceId, target.name);
-        const restoredDef = Math.max(target.def, target.baseDef ?? target.def, target.icePeakDefense ?? 0);
         const restoredHp = hasCorrosao(target) ? target.hp : target.maxHp;
         if (hasCorrosao(target)) {
-          addLog(`🧪🚫 [Corrosão] A cura de Vida de Filho da Luz sobre ${target.name} foi cortada pela Corrosão (apenas a Defesa foi restaurada)!`, 'info');
+          addLog(`🧪🚫 [Corrosão] A cura de Vida de Filho da Luz sobre ${target.name} foi bloqueada pela Corrosão!`, 'info');
         }
         const isSecretCavaleiro =
           (target.templateId === 'm_cavaleiro_sem_nome' || target.name.toLowerCase().includes('cavaleiro sem nome')) &&
@@ -14885,7 +16360,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           const cavaleiroTpl = CARD_TEMPLATES.find((t) => t.id === 'm_cavaleiro_sem_nome');
           const hpDelta = falezielTpl ? falezielTpl.hp - (cavaleiroTpl?.hp ?? falezielTpl.hp) : 0;
           const atkDelta = falezielTpl ? falezielTpl.atk - (cavaleiroTpl?.atk ?? falezielTpl.atk) : 0;
-          const defDelta = falezielTpl ? falezielTpl.def - (cavaleiroTpl?.def ?? falezielTpl.def) : 0;
           const powerDelta = falezielTpl ? falezielTpl.power - (cavaleiroTpl?.power ?? falezielTpl.power) : 0;
           const falezielName = falezielTpl?.name || 'Faleziel, o Arcanjo';
           const currentAlliesOnBoard = (isPlayer ? playerRef.current.board : opponentRef.current.board).filter((u) => u.hp > 0);
@@ -14926,8 +16400,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                           hp: nextMaxHp,
                           atk: Math.max(0, u.atk + atkDelta),
                           baseAtk: Math.max(0, u.baseAtk + atkDelta),
-                          def: Math.max(restoredDef, (u.baseDef ?? restoredDef) + defDelta),
-                          baseDef: Math.max(0, (u.baseDef ?? u.def) + defDelta),
                           conditions: conds,
                           tenacidadeRoundsRemaining: undefined,
                           conditionSources: withConditionSource(u.conditionSources, 'tenacidade', 'passiva_propria', falezielName),
@@ -14967,7 +16439,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     }))
                   );
                   addLog(
-                    `🪽✨ [SEGREDO REVELADO!] Filho da Luz despertou a verdadeira identidade do Cavaleiro sem Nome: ${falezielName.toUpperCase()}! Resistência restaurada, Aliança Angiris ativada e TENACIDADE PERMANENTE concedida a todos os aliados na mesa!`,
+                    `🪽✨ [SEGREDO REVELADO!] Filho da Luz despertou a verdadeira identidade do Cavaleiro sem Nome: ${falezielName.toUpperCase()}! Vida restaurada, Aliança Angiris ativada e TENACIDADE PERMANENTE concedida a todos os aliados na mesa!`,
                     'spell'
                   );
                   if (hasCelestialCouncilVictory(updatedBoardSnap)) {
@@ -14998,13 +16470,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 ...u,
                 name: redeemedName,
                 hp: restoredHp,
-                def: restoredDef,
                 isArchangel: true,
                 isRedeemedAtlaziel: true,
                 extraElements: nextExtraElements,
                 conditionPill: 'torpor',
                 effectDescription:
-                  'Ao se redimir emite a primeira onda cegante de TORPOR em todos os inimigos por 1 rodada. A cada início de rodadas de DEFESA, Atlaziel emite uma rajada de luz divina ofuscante que aplica TORPOR em todos os inimigos por 1 rodada. Ao fim de rodadas de DEFESA, unidades inimigas afetadas por TORPOR causado por Atlaziel explodem causando 11 de dano à Resistência.',
+                  'Ao se redimir emite a primeira onda cegante de TORPOR em todos os inimigos por 1 rodada. A cada início de rodadas de DEFESA, Atlaziel emite uma rajada de luz divina ofuscante que aplica TORPOR em todos os inimigos por 1 rodada. Ao fim de rodadas de DEFESA, unidades inimigas afetadas por TORPOR causado por Atlaziel explodem causando 11 de dano à Vida.',
                 ...(u.sapience != null ? { sapience: restoredHp } : {}),
               };
             });
@@ -15091,14 +16562,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 ? {
                     ...u,
                     hp: restoredHp,
-                    def: restoredDef,
                     ...(u.sapience != null ? { sapience: restoredHp } : {}),
                   }
                 : u
             ),
           }));
           addLog(
-            `🪽✨ [Filho da Luz] Restaurou 100% da Resistência de ${target.name} (Vida ${restoredHp}/${target.maxHp}, Defesa ${restoredDef})!`,
+            `🪽✨ [Filho da Luz] Restaurou 100% da Vida de ${target.name} (Vida ${restoredHp}/${target.maxHp})!`,
             'spell'
           );
         }
@@ -15108,12 +16578,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         setTargetModal({
           isOpen: true,
           title: 'Filho da Luz - Restauração Divina (Rápida)',
-          description: `Escolha uma unidade aliada de ${caster.name} para restaurar totalmente sua Vida e Defesa:`,
+          description: `Escolha uma unidade aliada de ${caster.name} para restaurar totalmente sua Vida:`,
           candidates: aliveAllies,
           onSelect: (target) => {
             setTargetModal((prev) => ({ ...prev, isOpen: false }));
             finalizeSpell(
-              `🪽 Filho da Luz iluminou ${target.name}, restaurando totalmente sua Resistência!`,
+              `🪽 Filho da Luz iluminou ${target.name}, restaurando totalmente sua Vida!`,
               () => applyFilhoDaLuz(target),
               target.name,
               target.instanceId
@@ -15127,7 +16597,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           (a) => (a.templateId === 'm_atlaziel' || a.name.toLowerCase().includes('atlaziel')) && !a.isArchangel
         );
         const mostDamaged = [...aliveAllies].sort(
-          (a, b) => (b.maxHp - b.hp + Math.max(0, b.baseDef - b.def)) - (a.maxHp - a.hp + Math.max(0, a.baseDef - a.def))
+          (a, b) => (b.maxHp - b.hp) - (a.maxHp - a.hp)
         )[0];
         const target = cavaleiro || atlazielUnawakened || mostDamaged;
         finalizeSpell(
@@ -15140,16 +16610,28 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     }
 
     // PATCH 1.4.1 — Spell 34: Destino Fatal [Rápida - Tier 3 - Musmo]
-    // "Seleciona uma unidade em campo (aliada ou inimiga) e aplica EXECUTAR."
-    // Executa instantaneamente ignorando Vida e Defesa, respeitando Imunidade e permitindo Ressurreição.
+    // "Seleciona uma unidade de Tier 3 ou menor em campo (aliada ou inimiga) e aplica EXECUTAR."
+    // Jamais pode ser usada em unidades de Tier 4 ou Tier 5. Respeita Imunidade e permite Ressurreição.
     else if (card.templateId === 'm_destino_fatal' || card.name.toLowerCase().includes('destino fatal')) {
-      const allBoardUnits = [...caster.board, ...enemy.board].filter((c) => c.hp > 0);
+      const allBoardUnits = [...caster.board, ...enemy.board].filter((c) => c.hp > 0 && c.tier <= 3);
       if (allBoardUnits.length === 0) {
-        if (isInteractiveUser) addLog(`Não há unidades em campo para aplicar Destino Fatal.`, 'info');
+        if (isInteractiveUser) {
+          addLog(
+            `💀 Destino Fatal só pode executar unidades de Tier 3 ou menor (não há alvos válidos em campo; unidades de Tier 4 e Tier 5 não podem ser selecionadas).`,
+            'info'
+          );
+        }
         return;
       }
 
       const applyExecutar = (target: CardInstance) => {
+        if (target.tier > 3) {
+          addLog(
+            `🛡️ [Destino Fatal] ${target.name} (Tier ${target.tier}) está acima do limite — Destino Fatal executa apenas unidades de Tier 3 ou menor!`,
+            'spell'
+          );
+          return;
+        }
         const wasOnEnemyBoard = enemy.board.some((c) => c.instanceId === target.instanceId);
         const ownerSide: 'player' | 'opponent' = wasOnEnemyBoard
           ? (isPlayer ? 'opponent' : 'player')
@@ -15163,6 +16645,16 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           addLog(`🌟 [IMUNIDADE] ${target.name} resistiu à sentença de EXECUTAR de Destino Fatal!`, 'spell');
           return;
         }
+        if (hasActiveBerserker(target)) {
+          target.hp = 1;
+          if (target.sapience != null) target.sapience = 1;
+          ownerSetter((prev) => ({
+            ...prev,
+            board: prev.board.map((u) => (u.instanceId === target.instanceId ? { ...target, conditions: new Set(target.conditions) } : u)),
+          }));
+          addLog(`💢🛡️ [BERSERKER] ${target.name} é imortal enquanto Berserker estiver ativo e sobreviveu a Destino Fatal com 1 de Vida!`, 'spell');
+          return;
+        }
 
         // General Bor Mesofênix (prioridade obrigatória caso ainda não tenha revivido e não silenciado)
         if (target.templateId === 'g_bor' && !ownerRefSnapshot.borRevivedOnce && target.silencedRounds === 0) {
@@ -15173,7 +16665,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             board: prev.board.map((u) => (u.instanceId === target.instanceId ? target : u)),
           }));
           triggerBorPhoenixVfx(target.instanceId, ownerSide, 420);
-          addLog(`🔥 [O Mesofênix] General Bor foi executado por Destino Fatal, mas renasceu com +50% em todos os atributos, Cura e Bravura permanentes!`, 'spell');
+          addLog(`🔥 [O Mesofênix] General Bor foi executado por Destino Fatal, mas renasceu com +50% em todos os atributos, Regeneração e Bravura permanentes!`, 'spell');
           return;
         }
 
@@ -15184,10 +16676,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           target.permanentRessurreicao = false;
           target.hp = target.maxHp;
           target.atk = target.baseAtk;
-          target.def = target.baseDef;
-          target.icePeakDefense = target.baseDef;
           target.power = target.basePower;
           target.peakPower = target.basePower;
+          target.shieldAmount = 0;
+          target.conditions.delete('escudo');
+          removeCardConditionSource(target, 'escudo');
           syncClassPowerBonuses(target);
           ownerSetter((prev) => ({
             ...prev,
@@ -15214,7 +16707,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         const executedUnit: CardInstance = {
           ...target,
           hp: 0,
-          def: 0,
           conditions: new Set(target.conditions),
         };
 
@@ -15229,14 +16721,14 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         if (wasOnEnemyBoard) {
           triggerPhilioEliminationBonus(isPlayer ? 'player' : 'opponent', 1, [target.instanceId]);
         }
-        addLog(`💀⚔️ [EXECUTAR] ${target.name} foi executado instantaneamente por Destino Fatal (ignorando Vida e Defesa)!`, 'kill');
+        addLog(`💀⚔️ [EXECUTAR] ${target.name} (Tier ${target.tier}) foi executado instantaneamente por Destino Fatal (ignorando Vida e Escudo)!`, 'kill');
       };
 
       if (isInteractiveUser) {
         setTargetModal({
           isOpen: true,
-          title: 'Destino Fatal - EXECUTAR (Rápida)',
-          description: `Selecione qualquer unidade em campo (aliada ou inimiga) para aplicar EXECUTAR (ignora Vida e Defesa, respeita Imunidade e permite Ressurreição):`,
+          title: 'Destino Fatal - EXECUTAR (Tier 3 ou menor)',
+          description: `Selecione uma unidade de Tier 3 ou menor em campo (aliada ou inimiga) para aplicar EXECUTAR. Unidades de Tier 4 e Tier 5 não podem ser selecionadas:`,
           candidates: allBoardUnits,
           onSelect: (target) => {
             setTargetModal((prev) => ({ ...prev, isOpen: false }));
@@ -15250,10 +16742,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         });
         return;
       } else {
-        const enemyPool = enemy.board.filter((c) => c.hp > 0 && !c.conditions.has('imunidade'));
-        const fallbackPool = enemy.board.filter((c) => c.hp > 0);
-        const pool = enemyPool.length > 0 ? enemyPool : (fallbackPool.length > 0 ? fallbackPool : allBoardUnits);
-        const target = [...pool].sort((a, b) => (b.hp + b.def + b.power) - (a.hp + a.def + a.power))[0];
+        const enemyTierValid = enemy.board.filter((c) => c.hp > 0 && c.tier <= 3);
+        const enemyPool = enemyTierValid.filter((c) => !c.conditions.has('imunidade'));
+        const pool = enemyPool.length > 0 ? enemyPool : (enemyTierValid.length > 0 ? enemyTierValid : allBoardUnits);
+        if (pool.length === 0) return;
+        const target = [...pool].sort((a, b) => (b.hp + b.power) - (a.hp + a.power))[0];
         finalizeSpell(
           `${caster.name} lançou Destino Fatal para EXECUTAR ${target.name}!`,
           () => applyExecutar(target),
@@ -15277,7 +16770,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       }
       const attackingBoard = isPlayerUnit ? player.board : opponent.board;
       const targetCard = attackingBoard.find((c) => c.instanceId === cardId);
-      if (targetCard?.templateId === 'm_lamina_inverno' || targetCard?.conditions.has('imovel')) {
+      if (isUnitImmobile(targetCard)) {
         sound.playDiscard();
         addLog(`🗿 ${targetCard?.name || 'Esta unidade'} possui o status IMÓVEL e não pode ser designada para ataque nem defesa!`, 'info');
         return sameSidePrev;
@@ -15336,8 +16829,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         c.hp > 0 &&
         !c.conditions.has('atordoado') &&
         !c.conditions.has('dormindo') &&
-        !c.conditions.has('imovel') &&
-        c.templateId !== 'm_lamina_inverno'
+        !isUnitBlockedFromDefending(c)
     );
 
     if (enfrentarAttackers.length > 0 && eligibleDefenders.length > 0) {
@@ -15456,7 +16948,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         c.maxHp += 1;
         c.atk += 1;
         c.baseAtk += 1;
-        addDefensePoints(c, 1);
         addPowerPoints(c, 1);
       });
       const setter = isPlayer ? setPlayer : setOpponent;
@@ -15475,7 +16966,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             conditions: new Set(c.conditions),
             conditionSources: c.conditionSources ? { ...c.conditionSources } : undefined,
           };
-          addDefensePoints(updatedAlly, 1);
           addPowerPoints(updatedAlly, 1);
           return updatedAlly;
         }),
@@ -15609,6 +17099,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       );
     }
 
+    // Torre de Óder executa seu Raio Laser mágico somente quando o ataque de fato ocorrer (após o defensor confirmar a defesa em resolveCombat).
+    const liveDefendingBoard = defendingPlayer.board;
+    const effectiveForcedBlocks = forcedBlocks;
+
     if (attackingPlayer.canAttackOnDefense) {
       const setter = isPlayer ? setPlayer : setOpponent;
       setter((prev) => ({ ...prev, canAttackOnDefense: false }));
@@ -15616,8 +17110,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
     setDeclaredAttackers(attackingCards);
     setSelectedAttackerIds([]);
-    setAssignedBlocks(forcedBlocks);
-    setEnfrentarLockedBlocks(forcedBlocks);
+    setAssignedBlocks(effectiveForcedBlocks);
+    setEnfrentarLockedBlocks(effectiveForcedBlocks);
     setIsDefendingPhase(true);
     if (isPlayer) {
       setPlayerAttackCompletedCount((c) => c + 1);
@@ -15630,22 +17124,21 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     );
 
     // Verifica se ainda existe algum defensor inimigo livre capaz de bloquear algum atacante sem bloqueio forçado
-    const forcedDefenderIds = new Set(Object.values(forcedBlocks));
-    const remainingFreeDefenders = defendingPlayer.board.filter(
+    const forcedDefenderIds = new Set(Object.values(effectiveForcedBlocks));
+    const remainingFreeDefenders = liveDefendingBoard.filter(
       (c) =>
         c.hp > 0 &&
         !forcedDefenderIds.has(c.instanceId) &&
         !c.conditions.has('atordoado') &&
         !c.conditions.has('dormindo') &&
-        !c.conditions.has('imovel') &&
-        c.templateId !== 'm_lamina_inverno'
+        !isUnitBlockedFromDefending(c)
     );
-    const hasUnblockedAttacker = attackingCards.some((atk) => !forcedBlocks[atk.instanceId]);
+    const hasUnblockedAttacker = attackingCards.some((atk) => !effectiveForcedBlocks[atk.instanceId]);
     const canDefenderAssignAnyMoreBlocks =
       hasUnblockedAttacker &&
       remainingFreeDefenders.some((def) =>
         attackingCards.some((atk) => {
-          if (forcedBlocks[atk.instanceId]) return false;
+          if (effectiveForcedBlocks[atk.instanceId]) return false;
           if (atk.conditions.has('etereo') && !def.conditions.has('etereo')) return false;
           if (atk.conditions.has('furtividade') && !def.conditions.has('furtividade')) return false;
           return true;
@@ -15655,14 +17148,14 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     if (!canDefenderAssignAnyMoreBlocks) {
       // Nenhum defensor livre apto restante: resolve o combate imediatamente (unidades livres atingem a vida diretamente!)
       setTimeout(() => {
-        resolveCombat(attackingCards, forcedBlocks, combatAttackerId, forcedBlocks);
+        resolveCombat(attackingCards, effectiveForcedBlocks, combatAttackerId, effectiveForcedBlocks);
       }, 450);
     } else if (defendingPlayer.isAi) {
       setTimeout(() => {
-        let aiBlocks = decideAiDefense(attackingCards, defendingPlayer.board, forcedBlocks);
+        let aiBlocks = decideAiDefense(attackingCards, liveDefendingBoard, effectiveForcedBlocks);
         // Tutorial: facilitate real combat while ensuring player steadily damages the Instructor
         if (isTutorialMode) {
-          const lockedKeys = new Set(Object.keys(forcedBlocks));
+          const lockedKeys = new Set(Object.keys(effectiveForcedBlocks));
           const maxTutorBlocks = attackingCards.length >= 2 ? 1 : 0;
           const trimmed: Record<string, string> = {};
           let count = 0;
@@ -15675,7 +17168,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           aiBlocks = trimmed;
         }
         setAssignedBlocks(aiBlocks);
-        resolveCombat(attackingCards, aiBlocks, combatAttackerId, forcedBlocks);
+        resolveCombat(attackingCards, aiBlocks, combatAttackerId, effectiveForcedBlocks);
       }, 1200);
     } else {
       isAttackTransitioningRef.current = false;
@@ -15691,9 +17184,14 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     }
     const defendingBoard = activeCombatAttackerRole === 'player' ? opponent.board : player.board;
     const defCard = defendingBoard.find((c) => c.instanceId === defenderId);
-    if (defCard?.templateId === 'm_lamina_inverno' || defCard?.conditions.has('imovel')) {
+    if (isUnitImmobile(defCard)) {
       sound.playDiscard();
       addLog(`🗿 ${defCard?.name || 'Esta unidade'} possui o status IMÓVEL e não pode ser designada para ataque nem defesa!`, 'info');
+      return;
+    }
+    if (isUnitBlockedFromDefending(defCard)) {
+      sound.playDiscard();
+      addLog(`⚡ ${defCard?.name || 'Syn'} não pode defender ataques!`, 'info');
       return;
     }
     if (defCard?.conditions.has('atordoado') || defCard?.conditions.has('dormindo')) {
@@ -15775,12 +17273,229 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     handleDefenseTimeoutRef.current = handleDefenseTimeout;
   }, [handleDefenseTimeout]);
 
-  // Execute full combat resolution
+  // Execute full combat resolution (with Torre de Óder pre-clash arcane laser right after defense confirmation)
   const resolveCombat = (
     attackers: CardInstance[],
     blocks: Record<string, string>,
     attackingPlayerId: 'player' | 'opponent',
     forcedBlocksOverride?: Record<string, string>
+  ) => {
+    if (isResolvingCombatRef.current) return;
+    isResolvingCombatRef.current = true;
+    setIsDefendingPhase(false);
+
+    const isPlayerAttacking = attackingPlayerId === 'player';
+    const latestPlayerSnap = playerRef.current;
+    const latestOpponentSnap = opponentRef.current;
+    const cloneCardForCombat = (c: CardInstance): CardInstance => ({
+      ...c,
+      conditions: new Set(c.conditions),
+      extraElements: c.extraElements ? [...c.extraElements] : undefined,
+      conditionSources: c.conditionSources ? { ...c.conditionSources } : undefined,
+      packCardIds: c.packCardIds ? [...c.packCardIds] : undefined,
+      imprisonedUnit: c.imprisonedUnit ? cloneCardForCombat(c.imprisonedUnit) : undefined,
+    });
+
+    const initialAttackerBoard = (isPlayerAttacking ? latestPlayerSnap.board : latestOpponentSnap.board).map(cloneCardForCombat);
+    const initialDefenderBoard = (isPlayerAttacking ? latestOpponentSnap.board : latestPlayerSnap.board).map(cloneCardForCombat);
+    const activeOders = initialAttackerBoard.filter(
+      (c) => isOderCard(c) && c.hp > 0 && c.silencedRounds === 0
+    );
+
+    if (activeOders.length > 0 && initialDefenderBoard.some((u) => u.hp > 0)) {
+      const defenderSide: 'player' | 'opponent' = isPlayerAttacking ? 'opponent' : 'player';
+      const defSetter = isPlayerAttacking ? setOpponent : setPlayer;
+      const defenderTenacidade = Boolean(
+        isPlayerAttacking ? latestOpponentSnap.tenacidadeActive : latestPlayerSnap.tenacidadeActive
+      );
+
+      // Dispara a nova animação do Raio Laser Arcano de Torre de Óder cortando cada unidade inimiga uma a uma ANTES dos aliados atacarem!
+      const visualTargets = initialDefenderBoard.filter((u) => u.hp > 0);
+      activeOders.forEach((oder) => {
+        const previewLaserDmg = 7 + roundGameValue(getEffectivePower(oder, votoSilencioActive) * 0.60);
+        sound.playSpell();
+        queueUnitVfx({
+          type: 'oder_arcane_laser',
+          sourceId: oder.instanceId,
+          targetIds: visualTargets.map((t) => t.instanceId),
+          ownerSide: attackingPlayerId,
+          label: `🔮 RAIO LASER DA TORRE DE ÓDER (-${previewLaserDmg} EM TODOS OS INIMIGOS)!`,
+        });
+      });
+
+      window.setTimeout(() => {
+        let nextEnemyBoard = initialDefenderBoard.map(cloneCardForCombat);
+        const killedByOder: CardInstance[] = [];
+
+        activeOders.forEach((oder) => {
+          const laserDmg = 7 + roundGameValue(getEffectivePower(oder, votoSilencioActive) * 0.60);
+          const livingTargets = nextEnemyBoard.filter((u) => u.hp > 0);
+          if (livingTargets.length === 0) return;
+
+          const hitLogs: string[] = [];
+          const survivorsAfterLaser: CardInstance[] = [];
+
+          nextEnemyBoard.forEach((u) => {
+            if (u.hp <= 0) return;
+            if (
+              u.conditions.has('imunidade') ||
+              isOSolLevel2Immortal(u) ||
+              isALuaLevel2Supreme(u)
+            ) {
+              survivorsAfterLaser.push(u);
+              hitLogs.push(`${u.name} (Imune)`);
+              return;
+            }
+            if (isZaelImmuneToMagicOrCosmic(u) || isKadegronMagicImmune(u)) {
+              survivorsAfterLaser.push(u);
+              if (isZaelImmuneToMagicOrCosmic(u)) {
+                queueUnitVfx({
+                  type: 'zael_magic_cosmic_ward',
+                  sourceId: u.instanceId,
+                  targetIds: [u.instanceId],
+                  ownerSide: defenderSide,
+                });
+              }
+              hitLogs.push(`${u.name} (Imune a Mágico)`);
+              return;
+            }
+            let dmg = laserDmg;
+            if (u.conditions.has('congelado')) dmg = roundGameValue(dmg * 1.50);
+            if (defenderTenacidade || u.conditions.has('tenacidade')) dmg = roundGameValue(dmg * 0.65);
+            if (hasAliancaAngiris(u, nextEnemyBoard)) dmg = roundGameValue(dmg * 0.50);
+            dmg = applyLunarioSilverSkinReduction(u, dmg).finalDamage;
+
+            if (u.conditions.has('barreira')) {
+              u.conditions.delete('barreira');
+              removeCardConditionSource(u, 'barreira');
+              survivorsAfterLaser.push(u);
+              hitLogs.push(`${u.name} (Barreira quebrada)`);
+              return;
+            }
+            const dmgRes = applyUnifiedDamage(u, dmg, false);
+            hitLogs.push(`${u.name} (-${dmgRes.shieldAbsorbed + dmgRes.hpDamage})`);
+            if (u.hp > 0) {
+              survivorsAfterLaser.push(u);
+            } else {
+              killedByOder.push({ ...u, hp: 0 });
+            }
+          });
+
+          nextEnemyBoard = survivorsAfterLaser;
+          addLog(
+            `🔮 [Torre de Óder - Raio Laser] Antes dos aliados atacarem, Torre de Óder cortou todos os inimigos com seu laser mágico (7 + 60% Poder = ${laserDmg}): ${hitLogs.join(', ')}!`,
+            'spell'
+          );
+        });
+
+        // Se algum Hylz inimigo morreu para o laser da Torre de Óder, dispara Supernova purificadora para os sobreviventes!
+        const deadEnemyHylz = killedByOder.filter((u) => isHylzCard(u) && u.silencedRounds === 0);
+        if (deadEnemyHylz.length > 0 && nextEnemyBoard.length > 0) {
+          deadEnemyHylz.forEach((hylz) => {
+            const healAmt = Math.max(1, roundGameValue((hylz.maxHp || 22) * 0.60));
+            const healedIds: string[] = [];
+            nextEnemyBoard.forEach((ally) => {
+              if (ally.hp <= 0 || hasCorrosao(ally)) return;
+              const before = ally.hp;
+              ally.hp = Math.min(ally.maxHp, ally.hp + healAmt);
+              if (ally.sapience != null) ally.sapience = ally.hp;
+              if (ally.hp > before) healedIds.push(ally.instanceId);
+            });
+            if (healedIds.length > 0) {
+              queueUnitVfx({
+                type: 'o_sol_heal_helio',
+                sourceId: hylz.instanceId,
+                targetIds: healedIds,
+                ownerSide: defenderSide,
+                label: `🔥✨ SUPERNOVA DE HYLZ (+${healAmt} CURA)!`,
+              });
+              addLog(`🔥✨ [Hylz - Supernova Purificadora] Curou aliados em +${healAmt} após cair para o Raio Laser da Torre de Óder!`, 'spell');
+            }
+          });
+        }
+
+        // Remove defensores abatidos pelo laser dos bloqueios -> atacantes antes bloqueados ficam livres e causam dano direto!
+        const aliveEnemyIds = new Set(nextEnemyBoard.map((u) => u.instanceId));
+        const nextEffectiveBlocks: Record<string, string> = {};
+        const freedAttackerNames: string[] = [];
+        Object.entries(blocks).forEach(([atkId, defId]) => {
+          if (aliveEnemyIds.has(defId)) {
+            nextEffectiveBlocks[atkId] = defId;
+          } else {
+            const freedAtk = attackers.find((a) => a.instanceId === atkId);
+            if (freedAtk) freedAttackerNames.push(freedAtk.name);
+          }
+        });
+        const baseForced = forcedBlocksOverride ?? enfrentarLockedBlocks;
+        const nextForcedBlocks: Record<string, string> = {};
+        Object.entries(baseForced).forEach(([atkId, defId]) => {
+          if (aliveEnemyIds.has(defId)) nextForcedBlocks[atkId] = defId;
+        });
+
+        if (freedAttackerNames.length > 0) {
+          addLog(
+            `⚡ [Caminho Livre!] O Raio Laser da Torre de Óder eliminou o defensor — ${freedAttackerNames.join(', ')} agora está livre e causará dano direto ao jogador inimigo!`,
+            'attack'
+          );
+        }
+
+        if (killedByOder.length > 0) {
+          triggerPhilioEliminationBonus(
+            attackingPlayerId,
+            killedByOder.length,
+            killedByOder.map((u) => u.instanceId)
+          );
+        }
+
+        defSetter((prev) => ({
+          ...prev,
+          board: nextEnemyBoard,
+          graveyard: [...prev.graveyard, ...killedByOder],
+        }));
+
+        // Verifica se O REI (Passiva Secreta Xadrez) foi abatido pelo Raio Laser da Torre de Óder -> vitória imediata!
+        const activeXadrezNow = activeXadrezStateRef.current;
+        if (
+          activeXadrezNow &&
+          roundRef.current === activeXadrezNow.activatedRound &&
+          activeXadrezNow.targetSide === defenderSide &&
+          killedByOder.some((u) => u.instanceId === activeXadrezNow.kingInstanceId)
+        ) {
+          isResolvingCombatRef.current = false;
+          isAttackTransitioningRef.current = false;
+          setIsAttackTransitioning(false);
+          setAssignedBlocks({});
+          setEnfrentarLockedBlocks({});
+          setDeclaredAttackers([]);
+          const winner = activeXadrezNow.ownerSide;
+          const kingName = activeXadrezNow.kingName;
+          activeXadrezStateRef.current = null;
+          setActiveXadrezState(null);
+          addLog(
+            `♟️👑 [XEQUE-MATE · VITÓRIA IMEDIATA!] O Raio Laser da Torre de Óder abateu O REI (${kingName})! Vitória imediata pela Passiva Secreta XADREZ!`,
+            'kill'
+          );
+          triggerFinishingCannon(
+            winner,
+            `♟️👑 XEQUE-MATE! O REI (${kingName}) foi abatido pelo Raio Laser da Torre de Óder (Passiva Secreta XADREZ) — Vitória Imediata!`
+          );
+          return;
+        }
+
+        executeCombatClashes(attackers, nextEffectiveBlocks, attackingPlayerId, nextForcedBlocks, nextEnemyBoard);
+      }, 980);
+      return;
+    }
+
+    executeCombatClashes(attackers, blocks, attackingPlayerId, forcedBlocksOverride);
+  };
+
+  const executeCombatClashes = (
+    attackers: CardInstance[],
+    blocks: Record<string, string>,
+    attackingPlayerId: 'player' | 'opponent',
+    forcedBlocksOverride?: Record<string, string>,
+    preMutatedDefenderBoard?: CardInstance[]
   ) => {
     const isPlayerAttacking = attackingPlayerId === 'player';
     const latestPlayer = playerRef.current;
@@ -15795,7 +17510,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       imprisonedUnit: c.imprisonedUnit ? cloneCardForCombat(c.imprisonedUnit) : undefined,
     });
     const attackerBoard = (isPlayerAttacking ? latestPlayer.board : latestOpponent.board).map(cloneCardForCombat);
-    const defenderBoard = (isPlayerAttacking ? latestOpponent.board : latestPlayer.board).map(cloneCardForCombat);
+    const defenderBoard = (preMutatedDefenderBoard ?? (isPlayerAttacking ? latestOpponent.board : latestPlayer.board)).map(cloneCardForCombat);
 
     // Sync any attack-declaration temporary buffs (e.g. Rei Mauricio / Barão Well) present on `attackers`
     attackers.forEach((atkCard) => {
@@ -15811,6 +17526,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
     const results: CombatResultDetail[] = [];
     let directDamageTotal = 0;
+    let finnBonusPlayerHp = 0;
+    let finnBonusOpponentHp = 0;
 
     const isAttackerSolo = attackers.length === 1;
     // Check if O Sol (Nível 2 - O Absoluto) is present in this attack declaration (alone or full board)
@@ -15890,6 +17607,82 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             targetIds: [trig.targetId],
             ownerSide: trigSide,
           });
+        });
+      }
+
+      // Passiva Fúria do Dragão: dispara animação elemental de rugido de fúria ao eliminar unidade (atacando ou defendendo)
+      if (res.dragonFuryTriggers && res.dragonFuryTriggers.length > 0) {
+        const defSide: 'player' | 'opponent' = attackingPlayerId === 'player' ? 'opponent' : 'player';
+        res.dragonFuryTriggers.forEach((trig) => {
+          const trigSide = trig.side === 'attacker' ? attackingPlayerId : defSide;
+          queueUnitVfx({
+            type: 'dragon_fury_roar',
+            sourceId: trig.dragonId,
+            targetIds: [trig.dragonId],
+            ownerSide: trigSide,
+            label: `🐉💢 FÚRIA DO DRAGÃO · ${trig.dragonName} (+5 PODER · BERSERKER)!`,
+            metadata: {
+              dragonElement: trig.element,
+              dragonName: trig.dragonName,
+            },
+          });
+          addLog(
+            `🐉💢 [Fúria do Dragão] ${trig.dragonName} rugiu em fúria após eliminar ${trig.victimName}! Recebeu +5 Poder permanente e ativou BERSERKER até o fim da próxima rodada!`,
+            'spell'
+          );
+        });
+      }
+
+      // Calimar (Gelo): Ao eliminar unidades inimigas gera +1 fractal de mana; se a mana estiver cheia, compra 1 carta!
+      if (res.calimarKillTriggers && res.calimarKillTriggers.length > 0) {
+        const defSide: 'player' | 'opponent' = attackingPlayerId === 'player' ? 'opponent' : 'player';
+        res.calimarKillTriggers.forEach((trig) => {
+          const trigSide = trig.side === 'attacker' ? attackingPlayerId : defSide;
+          const trigSetter = trigSide === 'player' ? setPlayer : setOpponent;
+          const calimarOutcome: { kind: 'mana' | 'draw' | 'none'; drawnName: string } = {
+            kind: 'none',
+            drawnName: '',
+          };
+          trigSetter((prev) => {
+            const curMana = prev.mana ?? 0;
+            const curMax = prev.maxMana ?? INITIAL_MANA_FRACTALS;
+            if (curMana < curMax) {
+              calimarOutcome.kind = 'mana';
+              return { ...prev, mana: Math.min(curMax, curMana + 1) };
+            }
+            if (prev.deck.length > 0 && prev.hand.length < getMaxHandSize(prev.board)) {
+              const drawnRes = isManaMode
+                ? { card: prev.deck[0] ?? null, remainingDeck: prev.deck.slice(1) }
+                : drawCardCurve(prev.deck, roundRef.current);
+              if (drawnRes.card) {
+                calimarOutcome.kind = 'draw';
+                calimarOutcome.drawnName = drawnRes.card.name;
+                return {
+                  ...prev,
+                  deck: drawnRes.remainingDeck,
+                  hand: [...prev.hand, drawnRes.card],
+                  totalCardsDrawnMatch: (prev.totalCardsDrawnMatch || 0) + 1,
+                };
+              }
+            }
+            return prev;
+          });
+          setTimeout(() => {
+            if (calimarOutcome.kind === 'mana') {
+              sound.playManaRefill(1);
+              addLog(
+                `❄️💎 [${trig.unitName}] Eliminou um inimigo e gerou +1 Fractal de Mana!`,
+                'spell'
+              );
+            } else if (calimarOutcome.kind === 'draw') {
+              sound.playDraw();
+              recordCardsDrawn(1);
+              addLog(
+                `❄️🃏 [${trig.unitName}] Eliminou um inimigo com a Mana cheia e comprou ${calimarOutcome.drawnName}!`,
+                'spell'
+              );
+            }
+          }, 0);
         });
       }
 
@@ -15995,7 +17788,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         }
       }
 
-      // (Sacerdote Daniel agora possui aura de +3 limite de mão e -1 invocação inimiga por rodada)
+      // (Pontífice Daniel agora possui aura de +3 limite de mão e -1 invocação inimiga por rodada)
 
       if (res.directPlayerDamage > 0) {
         directDamageTotal += res.directPlayerDamage;
@@ -16008,6 +17801,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           !currentAtkInstance.finnBuffedPlayerHpOnce
         ) {
           currentAtkInstance.finnBuffedPlayerHpOnce = true;
+          if (isPlayerAttacking) {
+            finnBonusPlayerHp += 1;
+          } else {
+            finnBonusOpponentHp += 1;
+          }
           const friendlyState = isPlayerAttacking ? player : opponent;
           const friendlySetter = isPlayerAttacking ? setPlayer : setOpponent;
           friendlySetter((prev) => ({
@@ -16024,7 +17822,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             ownerSide: attackingPlayerId,
           });
           addLog(
-            `🧚🌿 [Finn, o Fada] Atingiu a vida do jogador inimigo pela 1ª vez e concedeu permanentemente +1 à Vida Máxima e +1 de Vida atual para ${friendlyState.name} (barra extra feérica)!`,
+            `🧚🌿 [Finn, o Fada] Atingiu a vida do jogador inimigo pela 1ª vez e concedeu permanentemente +1 à Vida Máxima e +1 ponto de Vida extra para ${friendlyState.name} (igual a Mipo)!`,
             'spell'
           );
         }
@@ -16054,7 +17852,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         c.hp = 999999;
         c.maxHp = 999999;
         c.atk = 999999;
-        c.def = 999999;
         c.power = 999999;
         c.conditions.add('imunidade');
         setCardConditionSource(c, 'imunidade', 'efeito_unico_proprio', c.name);
@@ -16088,19 +17885,19 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             r.attackerResurrected = true;
             r.attackerBorPhoenix = true;
             r.attackerDied = false;
-            r.description += ` 🔥 O MESOFÊNIX! General Bor renasceu com +50% em todos os atributos, Cura e Bravura permanentes!`;
+            r.description += ` 🔥 O MESOFÊNIX! General Bor renasceu com +50% em todos os atributos, Regeneração e Bravura permanentes!`;
           }
           if (role === 'defender' && r.defenderCard?.instanceId === c.instanceId) {
             r.defenderResurrected = true;
             r.defenderBorPhoenix = true;
             r.defenderDied = false;
-            r.description += ` 🔥 O MESOFÊNIX! General Bor renasceu com +50% em todos os atributos, Cura e Bravura permanentes!`;
+            r.description += ` 🔥 O MESOFÊNIX! General Bor renasceu com +50% em todos os atributos, Regeneração e Bravura permanentes!`;
           }
         });
         const borSide: 'player' | 'opponent' =
           role === 'attacker' ? attackingPlayerId : attackingPlayerId === 'player' ? 'opponent' : 'player';
         combatBorPhoenixEvents.push({ unitId: c.instanceId, side: borSide });
-        addLog(`🔥 O MESOFÊNIX! General Bor renasceu das cinzas com +50% em todos os seus atributos, Cura e Bravura permanentes pelo resto do combate!`, 'spell');
+        addLog(`🔥 O MESOFÊNIX! General Bor renasceu das cinzas com +50% em todos os seus atributos, Regeneração e Bravura permanentes pelo resto do combate!`, 'spell');
         return true; // Survived via Mesofênix!
       }
 
@@ -16111,46 +17908,53 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         removeCardConditionSource(c, 'ressurreicao');
         c.permanentRessurreicao = false;
         // Restore to original base stats
+        const resTpl = CARD_TEMPLATES.find((t) => t.id === c.templateId);
+        if (resTpl) {
+          c.maxHp = resTpl.hp;
+        }
         c.hp = c.maxHp;
         c.atk = c.baseAtk;
-        c.def = c.baseDef;
-        c.icePeakDefense = c.baseDef;
         c.power = c.basePower;
         c.peakPower = c.basePower;
-        c.icePowerDefGranted = hasCardClass(c, 'Gelo') ? Math.floor(c.basePower * 0.5) : 0;
-        c.teluricoPowerHpGranted = hasCardClass(c, 'Telúrico') ? Math.floor(c.basePower * 0.5) : 0;
-        c.teluricoPowerDefGranted = hasCardClass(c, 'Telúrico') ? Math.floor(c.basePower * 0.5) : 0;
-        c.neutroPowerHpGranted = hasCardClass(c, 'Neutro') ? Math.floor(c.basePower) : 0;
-        c.neutroPowerAtkGranted = hasCardClass(c, 'Neutro') ? Math.floor(c.basePower) : 0;
-        c.neutroPowerDefGranted = hasCardClass(c, 'Neutro') ? Math.floor(c.basePower) : 0;
+        c.unifiedExtraHpGranted = 0;
+        c.neutroPowerAtkGranted = 0;
+        c.shieldAmount = 0;
+        c.conditions.delete('escudo');
+        removeCardConditionSource(c, 'escudo');
         c.votoSilencioSavedPower = undefined;
         c.votoSilencioRoundsRemaining = 0;
-        c.votoSilencioTeluricoBonusRemoved = undefined;
-        c.votoSilencioTeluricoHpRemoved = undefined;
-        c.votoSilencioTeluricoDefBonusRemoved = undefined;
-        c.votoSilencioTeluricoDefRemoved = undefined;
-        c.votoSilencioGeloBonusRemoved = undefined;
-        c.votoSilencioGeloDefRemoved = undefined;
-        c.votoSilencioNeutroHpBonusRemoved = undefined;
-        c.votoSilencioNeutroHpRemoved = undefined;
+        c.votoSilencioUnifiedBonusRemoved = undefined;
+        c.votoSilencioUnifiedHpRemoved = undefined;
         c.votoSilencioNeutroAtkBonusRemoved = undefined;
         c.votoSilencioNeutroAtkRemoved = undefined;
-        c.votoSilencioNeutroDefBonusRemoved = undefined;
-        c.votoSilencioNeutroDefRemoved = undefined;
+        c.votoSilencioSuspendedShield = undefined;
+        c.votoSilencioSuspendedConditions = undefined;
+        c.votoSilencioSuspendedConditionSources = undefined;
+        c.votoSilencioSuspendedHasLifeSteal = undefined;
+        c.votoSilencioSuspendedHasDoubleAttack = undefined;
+        c.votoSilencioSuspendedAsleepState = undefined;
+        c.votoSilencioSuspendedPragaSnapshot = undefined;
+        syncClassPowerBonuses(c);
+        if (c.element === 'Cósmico' || c.sapience != null) {
+          c.sapience = c.hp;
+        }
         c.conditions.delete('atordoado');
         c.conditions.delete('dormindo');
         c.conditions.delete('corrosao');
         c.conditions.delete('sangramento');
         c.conditions.delete('enfraquecido');
+        c.conditions.delete('berserker');
         c.corrosaoRoundsRemaining = 0;
         c.sangramentoRoundsRemaining = 0;
         c.sangramentoMarks = 0;
         c.enfraquecidoRoundsRemaining = 0;
+        c.berserkerRoundsRemaining = 0;
         removeCardConditionSource(c, 'atordoado');
         removeCardConditionSource(c, 'dormindo');
         removeCardConditionSource(c, 'corrosao');
         removeCardConditionSource(c, 'sangramento');
         removeCardConditionSource(c, 'enfraquecido');
+        removeCardConditionSource(c, 'berserker');
 
         // Mark on combat results
         results.forEach((r) => {
@@ -16290,9 +18094,39 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             label: `❄️💥 ONDA GÉLIDA DE KORE (-${res.damageDealt} + CONGELAR)!`,
           });
           addLog(
-            `❄️💀 [Kore - Eco Criogênico] Ao morrer, Kore congelou todos os inimigos e causou ${res.damageDealt} de dano (75% da Defesa)!${
+            `❄️💀 [Kore - Eco Criogênico] Ao morrer, Kore congelou todos os inimigos e causou ${res.damageDealt} de dano (50% da Vida Máxima)!${
               res.killedNames.length > 0 ? ` Eliminou: ${res.killedNames.join(', ')}!` : ''
             }`,
+            'spell'
+          );
+        }
+      }
+      // Hylz (Fogo): Ao morrer em combate, detona supernova de chamas purificadoras curando aliados em 60% da Vida Máx. de Hylz
+      if (isHylzCard(c) && c.silencedRounds === 0 && !c.conditions.has('obliteracao')) {
+        const healAmt = Math.max(1, roundGameValue((c.maxHp || 22) * 0.60));
+        const healedNames: string[] = [];
+        const healedIds: string[] = [];
+        survivingAttackers.forEach((ally) => {
+          if (ally.hp <= 0 || hasCorrosao(ally)) return;
+          const before = ally.hp;
+          ally.hp = Math.min(ally.maxHp, ally.hp + healAmt);
+          if (ally.sapience != null) ally.sapience = ally.hp;
+          if (ally.hp > before) {
+            healedNames.push(`${ally.name} (+${ally.hp - before})`);
+            healedIds.push(ally.instanceId);
+          }
+        });
+        if (healedIds.length > 0) {
+          sound.playSpell();
+          queueUnitVfx({
+            type: 'o_sol_heal_helio',
+            sourceId: c.instanceId,
+            targetIds: healedIds,
+            ownerSide: attackingPlayerId,
+            label: `🔥✨ SUPERNOVA DE HYLZ (+${healAmt} CURA)!`,
+          });
+          addLog(
+            `🔥✨ [Hylz - Supernova Purificadora] Ao morrer, Hylz detonou chamas purificadoras curando aliados (60% de sua Vida Máx. = ${healAmt}): ${healedNames.join(', ')}!`,
             'spell'
           );
         }
@@ -16367,9 +18201,39 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             label: `❄️💥 ONDA GÉLIDA DE KORE (-${res.damageDealt} + CONGELAR)!`,
           });
           addLog(
-            `❄️💀 [Kore - Eco Criogênico] Ao morrer, Kore congelou todos os inimigos e causou ${res.damageDealt} de dano (75% da Defesa)!${
+            `❄️💀 [Kore - Eco Criogênico] Ao morrer, Kore congelou todos os inimigos e causou ${res.damageDealt} de dano (50% da Vida Máxima)!${
               res.killedNames.length > 0 ? ` Eliminou: ${res.killedNames.join(', ')}!` : ''
             }`,
+            'spell'
+          );
+        }
+      }
+      // Hylz defensor: Ao morrer em combate, detona supernova de chamas purificadoras curando aliados em 60% da Vida Máx. de Hylz
+      if (isHylzCard(c) && c.silencedRounds === 0 && !c.conditions.has('obliteracao')) {
+        const healAmt = Math.max(1, roundGameValue((c.maxHp || 22) * 0.60));
+        const healedNames: string[] = [];
+        const healedIds: string[] = [];
+        survivingDefenders.forEach((ally) => {
+          if (ally.hp <= 0 || hasCorrosao(ally)) return;
+          const before = ally.hp;
+          ally.hp = Math.min(ally.maxHp, ally.hp + healAmt);
+          if (ally.sapience != null) ally.sapience = ally.hp;
+          if (ally.hp > before) {
+            healedNames.push(`${ally.name} (+${ally.hp - before})`);
+            healedIds.push(ally.instanceId);
+          }
+        });
+        if (healedIds.length > 0) {
+          sound.playSpell();
+          queueUnitVfx({
+            type: 'o_sol_heal_helio',
+            sourceId: c.instanceId,
+            targetIds: healedIds,
+            ownerSide: defendingPlayerId,
+            label: `🔥✨ SUPERNOVA DE HYLZ (+${healAmt} CURA)!`,
+          });
+          addLog(
+            `🔥✨ [Hylz - Supernova Purificadora] Ao morrer, Hylz detonou chamas purificadoras curando aliados (60% de sua Vida Máx. = ${healAmt}): ${healedNames.join(', ')}!`,
             'spell'
           );
         }
@@ -16403,16 +18267,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           'spell'
         );
         survivingDefenders.forEach((targetEnemy) => {
-          let dmg = targetEnemy.conditions.has('eletrificado') ? Math.round(6 * 1.20) : 6;
-          if (targetEnemy.conditions.has('congelado')) dmg = Math.round(dmg * 1.5);
-          if (targetEnemy.conditions.has('tenacidade')) dmg = Math.max(0, Math.round(dmg * 0.65));
-          if (targetEnemy.def >= dmg) {
-            targetEnemy.def -= dmg;
-          } else {
-            const rem = dmg - targetEnemy.def;
-            targetEnemy.def = 0;
-            targetEnemy.hp = Math.max(0, targetEnemy.hp - rem);
-          }
+          let dmg = targetEnemy.conditions.has('eletrificado') ? roundGameValue(6 * 1.20) : 6;
+          if (targetEnemy.conditions.has('congelado')) dmg = roundGameValue(dmg * 1.5);
+          if (targetEnemy.conditions.has('tenacidade')) dmg = Math.max(0, roundGameValue(dmg * 0.65));
+          applyUnifiedDamage(targetEnemy, dmg, false);
         });
       }
 
@@ -16431,16 +18289,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           'spell'
         );
         survivingAttackers.forEach((targetEnemy) => {
-          let dmg = targetEnemy.conditions.has('eletrificado') ? Math.round(6 * 1.20) : 6;
-          if (targetEnemy.conditions.has('congelado')) dmg = Math.round(dmg * 1.5);
-          if (targetEnemy.conditions.has('tenacidade')) dmg = Math.max(0, Math.round(dmg * 0.65));
-          if (targetEnemy.def >= dmg) {
-            targetEnemy.def -= dmg;
-          } else {
-            const rem = dmg - targetEnemy.def;
-            targetEnemy.def = 0;
-            targetEnemy.hp = Math.max(0, targetEnemy.hp - rem);
-          }
+          let dmg = targetEnemy.conditions.has('eletrificado') ? roundGameValue(6 * 1.20) : 6;
+          if (targetEnemy.conditions.has('congelado')) dmg = roundGameValue(dmg * 1.5);
+          if (targetEnemy.conditions.has('tenacidade')) dmg = Math.max(0, roundGameValue(dmg * 0.65));
+          applyUnifiedDamage(targetEnemy, dmg, false);
         });
       }
     });
@@ -16565,7 +18417,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           );
           triggerLevelUpCinematic(
             currentAtkInstance,
-            'Efeito Exclusivo Despertado: Ao abater qualquer inimigo em combate, absorve permanentemente todos os atributos (Vida, Ataque, Defesa e Poder) e condições da vítima, somando 50% do Poder absorvido ao seu Ataque!'
+            'Efeito Exclusivo Despertado: Ao abater qualquer inimigo em combate, absorve permanentemente todos os atributos (Vida, Ataque e Poder) e condições da vítima, somando 50% do Poder absorvido ao seu Ataque!'
           );
         } else if (currentAtkInstance.level !== 2) {
           addLog(`⚔️ ${currentAtkInstance.name} concluiu o ataque [${currentAtkInstance.attackCount}/2 ataques para Nível 2]!`, 'info');
@@ -16593,7 +18445,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         const sharedPower = getBonusPowerValue(licia);
         finalSurvivingAttackers.forEach((ally) => {
           if (ally.instanceId !== licia.instanceId) {
-            addPowerPoints(ally, sharedPower);
+            addPowerPoints(ally, sharedPower, true, `${licia.name} (Nível 2)`);
             setCardConditionSource(ally, 'furtividade', 'unidade_compartilhada', licia.name);
           }
           ally.conditions.add('furtividade');
@@ -16632,12 +18484,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         soleAttacker.name = 'Hélio, o Arauto do Sol Cósmico';
         soleAttacker.exclusiveName = 'Fúria Solar';
         soleAttacker.effectDescription =
-          'Lendária [Tier 5 - Nível 2]. Caso seja a única unidade designada em um ATAQUE, DOBRA seu valor de ATAQUE. Se eliminar uma unidade defensora, se cura em 10 de Resistência (priorizando a Vida e depois a Defesa).';
+          'Lendária [Tier 5 - Nível 2]. Caso seja a única unidade designada em um ATAQUE, DOBRA seu valor de ATAQUE. Se eliminar uma unidade defensora, se cura em 10 de Vida.';
         sound.playFusion();
         addLog(`☀️👑 ASCENSÃO SOLAR! Hélio realizou uma rodada de ataque sozinho e subiu para o NÍVEL 2!`, 'spell');
         triggerLevelUpCinematic(
           soleAttacker,
-          'Efeito EXTRA Despertado: Dobra o Ataque se atacar sozinho e se cura em 10 de Resistência ao eliminar defensores!'
+          'Efeito EXTRA Despertado: Dobra o Ataque se atacar sozinho e se cura em 10 de Vida ao eliminar defensores!'
         );
       }
     }
@@ -16719,22 +18571,22 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       collectCombatGangnyrDoubleAttack(finalOpponentBoard, 'opponent');
     }
 
-    // Calculate next leader HPs and win/loss conditions (including Corte das Fadas miracle save)
-    let nextPlayerHp = latestPlayer.hp;
-    let nextOpponentHp = latestOpponent.hp;
+    // Calculate next leader HPs and win/loss conditions (including Corte das Fadas miracle save & Finn +1 HP bonus)
+    let nextPlayerHp = latestPlayer.hp + finnBonusPlayerHp;
+    let nextOpponentHp = latestOpponent.hp + finnBonusOpponentHp;
     let gameOverTrigger: 'player' | 'opponent' | undefined = undefined;
     let gameOverReason: string | undefined = undefined;
 
     if (isPlayerAttacking) {
-      nextOpponentHp = Math.max(0, latestOpponent.hp - directDamageTotal);
+      nextOpponentHp = Math.max(0, latestOpponent.hp + finnBonusOpponentHp - directDamageTotal);
       if (nextOpponentHp <= 0) {
         if (!latestOpponent.corteDasFadasUsed && hasCorteDasFadas(finalOpponentBoard)) {
           nextOpponentHp = 2;
           const fadaIds: string[] = [];
           finalOpponentBoard.forEach((u) => {
             if (isFairyCard(u) && u.hp > 0) {
-              const bonusPwr = Math.max(1, Math.round(u.power * 0.75));
-              addPowerPoints(u, bonusPwr);
+              const bonusPwr = Math.max(1, roundGameValue(u.power * 0.75));
+              addPowerPoints(u, bonusPwr, true, 'Corte das Fadas');
               fadaIds.push(u.instanceId);
             }
           });
@@ -16778,15 +18630,15 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         gameOverReason = 'Seu baralho esgotou e sua última unidade foi derrotada sem reforços na mão!';
       }
     } else {
-      nextPlayerHp = Math.max(0, latestPlayer.hp - directDamageTotal);
+      nextPlayerHp = Math.max(0, latestPlayer.hp + finnBonusPlayerHp - directDamageTotal);
       if (nextPlayerHp <= 0) {
         if (!latestPlayer.corteDasFadasUsed && hasCorteDasFadas(finalPlayerBoard)) {
           nextPlayerHp = 2;
           const fadaIds: string[] = [];
           finalPlayerBoard.forEach((u) => {
             if (isFairyCard(u) && u.hp > 0) {
-              const bonusPwr = Math.max(1, Math.round(u.power * 0.75));
-              addPowerPoints(u, bonusPwr);
+              const bonusPwr = Math.max(1, roundGameValue(u.power * 0.75));
+              addPowerPoints(u, bonusPwr, true, 'Corte das Fadas');
               fadaIds.push(u.instanceId);
             }
           });
@@ -16868,6 +18720,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       }
     });
 
+    isResolvingCombatRef.current = false;
     isAttackTransitioningRef.current = false;
     setIsAttackTransitioning(false);
     setIsDefendingPhase(false);
@@ -17084,7 +18937,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             targetIds: [r.defenderCard.instanceId],
             ownerSide: atkSide,
             label: st
-              ? `👑✨ SANIEL · ABSORÇÃO (+${st.hp}HP +${st.atk}ATK +${st.def}DEF +${st.power}POD)`
+              ? `👑✨ SANIEL · ABSORÇÃO (+${st.hp}HP +${st.atk}ATK +${st.power}POD)`
               : '👑✨ SANIEL · ABSORÇÃO TOTAL DE ATRIBUTOS!',
             metadata: st ? { sanielStats: st } : undefined,
           });
@@ -17251,31 +19104,21 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   board: prev.board.map((u) => {
                     if (u.instanceId !== defenderCard.instanceId) return u;
                     if (u.conditions.has('imunidade')) return u;
-                    const nextConds = new Set(u.conditions);
-                    let nextSources = u.conditionSources;
-                    let nextDef = u.def;
-                    let nextHp = u.hp;
-                    if (nextConds.has('barreira') && boltDmg === 0) {
-                      nextConds.delete('barreira');
-                      nextSources = withoutConditionSource(nextSources, 'barreira');
-                    } else if (boltDmg > 0) {
-                      const effDef = getEffectiveDefense(u, votoActiveSnapshot);
-                      const defAbs = Math.min(effDef, boltDmg);
-                      nextDef = Math.max(0, u.def - defAbs);
-                      const hpDmg = boltDmg - defAbs;
-                      nextHp = Math.max(0, u.hp - hpDmg);
-                    }
-                    nextConds.add('eletrificado');
-                    nextSources = withConditionSource(nextSources, 'eletrificado', 'unidade_inimiga', attackerCard.name);
-                    return {
+                    const clone: CardInstance = {
                       ...u,
-                      def: nextDef,
-                      hp: nextHp,
-                      ...(u.element === 'Cósmico' || u.sapience != null ? { sapience: nextHp } : {}),
-                      conditions: nextConds,
-                      eletrificadoRoundsRemaining: Math.max(u.eletrificadoRoundsRemaining || 0, 1),
-                      conditionSources: nextSources,
+                      conditions: new Set(u.conditions),
+                      conditionSources: u.conditionSources ? { ...u.conditionSources } : undefined,
                     };
+                    if (clone.conditions.has('barreira') && boltDmg === 0) {
+                      clone.conditions.delete('barreira');
+                      removeCardConditionSource(clone, 'barreira');
+                    } else if (boltDmg > 0) {
+                      applyUnifiedDamage(clone, boltDmg, false);
+                    }
+                    clone.conditions.add('eletrificado');
+                    setCardConditionSource(clone, 'eletrificado', 'unidade_inimiga', attackerCard.name);
+                    clone.eletrificadoRoundsRemaining = Math.max(clone.eletrificadoRoundsRemaining || 0, 1);
+                    return clone;
                   }),
                 }));
                 sound.playClash();
@@ -17347,6 +19190,31 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     }
 
     const advanceTurnAfterCombat = () => {
+      // Verifica Vitória Imediata da Passiva Secreta XADREZ antes de avançar turno/rodada
+      const activeXadrezNow = activeXadrezStateRef.current;
+      if (activeXadrezNow && roundRef.current === activeXadrezNow.activatedRound && !gameOverWinner) {
+        const targetBoardAfterCombat =
+          activeXadrezNow.targetSide === 'player' ? anim.finalPlayerBoard : anim.finalOpponentBoard;
+        const kingSurvivedCombat = targetBoardAfterCombat.some(
+          (u) => u.instanceId === activeXadrezNow.kingInstanceId && u.hp > 0
+        );
+        if (!kingSurvivedCombat) {
+          const winner = activeXadrezNow.ownerSide;
+          const kingName = activeXadrezNow.kingName;
+          activeXadrezStateRef.current = null;
+          setActiveXadrezState(null);
+          addLog(
+            `♟️👑 [XEQUE-MATE · VITÓRIA IMEDIATA!] O REI (${kingName}) foi abatido em combate! Vitória imediata pela Passiva Secreta XADREZ!`,
+            'kill'
+          );
+          triggerFinishingCannon(
+            winner,
+            `♟️👑 XEQUE-MATE! O REI (${kingName}) foi abatido pela Passiva Secreta XADREZ — Vitória Imediata!`
+          );
+          return;
+        }
+      }
+
       if (anim.gameOverTrigger && anim.gameOverReason) {
         triggerFinishingCannon(anim.gameOverTrigger, anim.gameOverReason);
       } else if (!gameOverWinner) {
@@ -17629,11 +19497,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       const aiTimer = setTimeout(() => {
         if (pendingSpell && pendingSpell.casterId === 'player') {
           // AI is in the Counter-Response Window!
+          const oppManaReduction = getManaCostReductionFromBoard(opponent.board);
           const vetoCard = opponent.hand.find(
             (c) =>
               c.templateId === 'n_veto_do_indomito' &&
               isTierAllowedInRound(c.tier, round, c) &&
-              (!enforceSkillMana || canAffordManaCost(opponent, c.tier, 'skill', true, c))
+              (!enforceSkillMana || canAffordManaCost(opponent, c.tier, 'skill', true, c, oppManaReduction))
           );
           if (vetoCard) {
             handlePlayCard(vetoCard, 'opponent');
@@ -17645,7 +19514,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               c.templateId !== 'n_veto_do_indomito' &&
               (c.speed === 'rapida' || c.isFugaz) &&
               isTierAllowedInRound(c.tier, round, c) &&
-              (!enforceSkillMana || canAffordManaCost(opponent, c.tier, 'skill', true, c))
+              (!enforceSkillMana || canAffordManaCost(opponent, c.tier, 'skill', true, c, oppManaReduction))
           );
           const validFastSpell = fastSpells.find((sp) => {
             if (
@@ -17683,8 +19552,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             (u) =>
               !u.conditions.has('atordoado') &&
               !u.conditions.has('dormindo') &&
-              !u.conditions.has('imovel') &&
-              u.templateId !== 'm_lamina_inverno' &&
+              !isUnitImmobile(u) &&
               u.templateId !== 'n_pedrinha'
           );
           const isInstructorAttacker = attackerRole === 'opponent' && !hasAttackedThisRound;
@@ -17761,7 +19629,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               c.maxHp += 1;
               c.atk += 1;
               c.baseAtk += 1;
-              addDefensePoints(c, 1);
               addPowerPoints(c, 1);
             });
             sound.playSpell();
@@ -17822,7 +19689,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           // Check AI attackers with Enfrentar
           const aiForcedBlocks: Record<string, string> = {};
           const availablePlayerDefs = player.board.filter(
-            (c) => !c.conditions.has('atordoado') && !c.conditions.has('imovel') && c.templateId !== 'm_lamina_inverno'
+            (c) => !c.conditions.has('atordoado') && !isUnitBlockedFromDefending(c)
           );
           attackingCards.forEach((c) => {
             if (c.conditions.has('enfrentar') && availablePlayerDefs.length > 0) {
@@ -17901,6 +19768,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               'spell'
             );
           }
+
+          // Torre de Óder (IA) dispara seu Raio Laser mágico somente após o jogador confirmar a defesa em resolveCombat.
 
           setDeclaredAttackers(attackingCards);
           setAssignedBlocks(aiForcedBlocks);
@@ -18005,7 +19874,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
     setPlayer({
       id: 'player',
-      name: isTutorialMode ? 'Aprendiz (Você)' : isTestingArena ? 'Duelista de Testes' : 'Você (Duelista)',
+      name: isTutorialMode
+        ? 'Aprendiz (Você)'
+        : isTestingArena
+        ? 'Duelista de Testes'
+        : 'Você (Duelista)',
       isAi: false,
       hp: isTestingArena ? 30 : 5,
       maxHp: isTestingArena ? 30 : 5,
@@ -18102,6 +19975,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     setEnfrentarLockedBlocks({});
     setIsDefendingPhase(false);
     setCombatResults(null);
+    isResolvingCombatRef.current = false;
+    xadrezUsedInMatchRef.current = false;
+    activeXadrezStateRef.current = null;
+    setActiveXadrezState(null);
     celestialVictoryTriggeredRef.current = false;
     setCelestialVictoryAnim(null);
     onlineMatchRecordedRef.current = false;
@@ -18826,35 +20703,45 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   const handleTestingFillMaxMana = () => {
     const r = roundRef.current;
     setPlayer((p) => {
-      const caps = getSkillManaCapsForRound(r, p.bonusMaxMana ?? 0);
+      const caps = getSkillManaCapsForRound(r, p.bonusMaxMana ?? 0, getEffectiveBonusMaxReserve(p));
       const fullMain = Math.max(MAX_MANA_FRACTALS, caps.maxMain);
-      return { ...p, mana: fullMain, maxMana: fullMain, skillMana: MAX_SKILL_MANA };
+      const fullReserve = Math.max(MAX_SKILL_MANA, caps.maxReserve);
+      return { ...p, mana: fullMain, maxMana: fullMain, skillMana: fullReserve };
     });
     setOpponent((o) => {
-      const caps = getSkillManaCapsForRound(r, o.bonusMaxMana ?? 0);
+      const caps = getSkillManaCapsForRound(r, o.bonusMaxMana ?? 0, getEffectiveBonusMaxReserve(o));
       const fullMain = Math.max(MAX_MANA_FRACTALS, caps.maxMain);
-      return { ...o, mana: fullMain, maxMana: fullMain, skillMana: MAX_SKILL_MANA };
+      const fullReserve = Math.max(MAX_SKILL_MANA, caps.maxReserve);
+      return { ...o, mana: fullMain, maxMana: fullMain, skillMana: fullReserve };
     });
     sound.playManaRefill(MAX_MANA_FRACTALS);
-    addLog(`💎 [Arena de Testes] Mana cheia (${MAX_MANA_FRACTALS} Principais + ${MAX_SKILL_MANA} Reserva = 5 Fractais)!`, 'info');
+    addLog(`💎 [Arena de Testes] Mana cheia (Principais + Reserva preenchidas ao máximo)!`, 'info');
   };
 
   const handleTestingAddSkillMana = () => {
-    setPlayer((p) => ({ ...p, skillMana: MAX_SKILL_MANA }));
-    setOpponent((o) => ({ ...o, skillMana: MAX_SKILL_MANA }));
+    const r = roundRef.current;
+    setPlayer((p) => {
+      const cap = Math.max(MAX_SKILL_MANA, getMaxReserveManaForRound(r, getEffectiveBonusMaxReserve(p)));
+      return { ...p, skillMana: cap };
+    });
+    setOpponent((o) => {
+      const cap = Math.max(MAX_SKILL_MANA, getMaxReserveManaForRound(r, getEffectiveBonusMaxReserve(o)));
+      return { ...o, skillMana: cap };
+    });
     sound.playManaRefill(MAX_SKILL_MANA);
-    addLog(`✨ [Arena de Testes] Reserva de Habilidade preenchida para ${MAX_SKILL_MANA}/${MAX_SKILL_MANA}!`, 'info');
+    addLog(`✨ [Arena de Testes] Reserva de Habilidade preenchida ao máximo!`, 'info');
   };
 
   const handleTestingResetMana = () => {
     const r = roundRef.current;
-    const baseCaps = getSkillManaCapsForRound(r, 0);
+    const baseCaps = getSkillManaCapsForRound(r, 0, 0);
     setPlayer((p) => ({
       ...p,
       mana: baseCaps.maxMain,
       maxMana: baseCaps.maxMain,
       skillMana: 0,
       bonusMaxMana: 0,
+      bonusMaxReserve: 0,
     }));
     setOpponent((o) => ({
       ...o,
@@ -18862,6 +20749,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       maxMana: baseCaps.maxMain,
       skillMana: 0,
       bonusMaxMana: 0,
+      bonusMaxReserve: 0,
     }));
     sound.playTick();
     addLog(`💎 [Arena de Testes] Fractais redefinidos para a Rodada ${r}: ${baseCaps.maxMain} Principal · 0/${baseCaps.maxReserve} Reserva.`, 'info');
@@ -18894,7 +20782,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       board: createDummyTargetCards(),
     }));
     sound.playSummon();
-    addLog('🎯 [Arena de Testes] Bonecos Alvo restaurados com 10 Vida, 5 Atk e 5 Def!', 'info');
+    addLog(
+      '🎯 [Arena de Testes] Bonecos Alvo restaurados com 100 Vida e 5 Ataque!',
+      'info'
+    );
   };
 
   const handleTestingSummonDummy = () => {
@@ -18938,6 +20829,149 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     }));
     sound.playDiscard();
     addLog(`🧪 [Arena de Testes] A mão de ${opponent.name} foi limpa!`, 'info');
+  };
+
+  // =========================================================================
+  // GRIMÓRIO SANDBOX · AÇÕES DE TESTE DE COMBATE (CURA, REGEN, ESCUDO, DANO)
+  // =========================================================================
+  const handleApplySandboxCura = (side: 'player' | 'opponent', instanceId: string) => {
+    const setter = side === 'player' ? setPlayer : setOpponent;
+    setter((prev) => ({
+      ...prev,
+      board: prev.board.map((c) => {
+        if (c.instanceId !== instanceId || c.hp <= 0) return c;
+        if (hasCorrosao(c)) {
+          addLog(`🧪🚫 [Corrosão] Cura (60%) bloqueada em ${c.name}!`, 'info');
+          return c;
+        }
+        const healAmt = computeInstantCuraAmount(c);
+        const nextHp = Math.min(c.maxHp, c.hp + healAmt);
+        const clone: CardInstance = {
+          ...c,
+          hp: nextHp,
+          ...(c.sapience != null ? { sapience: nextHp } : {}),
+          conditions: new Set(c.conditions),
+          conditionSources: c.conditionSources ? { ...c.conditionSources } : undefined,
+        };
+        const isCharmagon =
+          (clone.templateId === 'n_charmagon' || clone.templateId === 'm_charmagon' || clone.name.toLowerCase().includes('charmagon')) &&
+          clone.silencedRounds === 0;
+        if (isCharmagon) {
+          clone.atk += 3;
+          clone.baseAtk += 3;
+          addPowerPoints(clone, 3);
+        }
+        queueConditionVfx([{ condition: 'cura', targetUnitId: clone.instanceId, targetUnitName: clone.name, targetSide: side }]);
+        addLog(`❤️ [Grimório · Cura 60%] ${clone.name} recuperou +${healAmt} de Vida (${clone.hp}/${clone.maxHp})!`, 'spell');
+        return clone;
+      }),
+    }));
+    sound.playSpell();
+  };
+
+  const handleApplySandboxRegen = (side: 'player' | 'opponent', instanceId: string) => {
+    const setter = side === 'player' ? setPlayer : setOpponent;
+    setter((prev) => ({
+      ...prev,
+      board: prev.board.map((c) => {
+        if (c.instanceId !== instanceId || c.hp <= 0) return c;
+        const conds = new Set(c.conditions);
+        conds.add('cura');
+        queueConditionVfx([{ condition: 'cura', targetUnitId: c.instanceId, targetUnitName: c.name, targetSide: side }]);
+        addLog(`💚 [Grimório · Regeneração 25%/r] Aplicada por 2 rodadas em ${c.name}!`, 'spell');
+        return {
+          ...c,
+          conditions: conds,
+          curaTurnsRemaining: Math.max(c.curaTurnsRemaining || 0, 2),
+          conditionSources: withConditionSource(c.conditionSources, 'cura', 'habilidade', 'Grimório Sandbox'),
+        };
+      }),
+    }));
+    sound.playSpell();
+  };
+
+  const handleApplySandboxShield = (side: 'player' | 'opponent', instanceId: string, amount: number) => {
+    const setter = side === 'player' ? setPlayer : setOpponent;
+    setter((prev) => ({
+      ...prev,
+      board: prev.board.map((c) => {
+        if (c.instanceId !== instanceId || c.hp <= 0) return c;
+        const clone: CardInstance = {
+          ...c,
+          conditions: new Set(c.conditions),
+          conditionSources: c.conditionSources ? { ...c.conditionSources } : undefined,
+        };
+        const res = applyShieldCondition(clone, amount, 'Grimório Sandbox');
+        queueConditionVfx([{ condition: 'escudo', targetUnitId: clone.instanceId, targetUnitName: clone.name, targetSide: side }]);
+        addLog(`🛡️ [Grimório · Escudo] ${clone.name} recebeu +${amount} de ESCUDO (Total: +${res.totalShield})!`, 'spell');
+        return clone;
+      }),
+    }));
+    sound.playSpell();
+  };
+
+  const handleApplySandboxCondition = (
+    side: 'player' | 'opponent',
+    instanceId: string,
+    condition: 'critico' | 'barreira' | 'tenacidade'
+  ) => {
+    const setter = side === 'player' ? setPlayer : setOpponent;
+    setter((prev) => ({
+      ...prev,
+      board: prev.board.map((c) => {
+        if (c.instanceId !== instanceId || c.hp <= 0) return c;
+        const conds = new Set(c.conditions);
+        conds.add(condition);
+        queueConditionVfx([{ condition, targetUnitId: c.instanceId, targetUnitName: c.name, targetSide: side }]);
+        addLog(`✨ [Grimório Sandbox] Condição ${condition.toUpperCase()} aplicada em ${c.name}!`, 'spell');
+        return {
+          ...c,
+          conditions: conds,
+          ...(condition === 'critico' ? { criticoRoundsRemaining: 1 } : {}),
+          conditionSources: withConditionSource(c.conditionSources, condition, 'habilidade', 'Grimório Sandbox'),
+        };
+      }),
+    }));
+    sound.playSpell();
+  };
+
+  const handleApplySandboxTestDamage = (side: 'player' | 'opponent', instanceId: string, amount: number) => {
+    const setter = side === 'player' ? setPlayer : setOpponent;
+    setter((prev) => {
+      const nextBoard: CardInstance[] = [];
+      const newlyDead: CardInstance[] = [];
+      for (const c of prev.board) {
+        if (c.instanceId !== instanceId || c.hp <= 0) {
+          nextBoard.push(c);
+          continue;
+        }
+        const clone: CardInstance = {
+          ...c,
+          conditions: new Set(c.conditions),
+          conditionSources: c.conditionSources ? { ...c.conditionSources } : undefined,
+        };
+        const res = applyUnifiedDamage(clone, amount, false);
+        addLog(
+          `💥 [Grimório · Dano Teste -${amount}] ${clone.name} recebeu ${res.hpDamage} na Vida${
+            res.shieldAbsorbed > 0 ? ` (${res.shieldAbsorbed} absorvido por 🛡️ Escudo)` : ''
+          } · Restante: ❤️${clone.hp}/${clone.maxHp}${
+            clone.conditions.has('escudo') && (clone.shieldAmount ?? 0) > 0 ? ` +🛡️${clone.shieldAmount}` : ''
+          }`,
+          'attack'
+        );
+        if (clone.hp <= 0) {
+          newlyDead.push(clone);
+        } else {
+          nextBoard.push(clone);
+        }
+      }
+      return {
+        ...prev,
+        board: nextBoard,
+        graveyard: newlyDead.length > 0 ? [...prev.graveyard, ...newlyDead] : prev.graveyard,
+      };
+    });
+    sound.playClash();
   };
 
   const handleTestingShuffleDeck = (playerId: 'player' | 'opponent' = 'player') => {
@@ -19085,8 +21119,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       card.isDying ||
       card.conditions.has('atordoado') ||
       card.conditions.has('dormindo') ||
-      card.conditions.has('imovel') ||
-      card.templateId === 'm_lamina_inverno' ||
+      isUnitImmobile(card) ||
       card.templateId === 'n_pedrinha'
     ) {
       return false;
@@ -19621,8 +21654,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                       Boolean(opponent.canAttackOnDefense)) &&
                     !card.conditions.has('atordoado') &&
                     !card.conditions.has('dormindo') &&
-                    !card.conditions.has('imovel') &&
-                    card.templateId !== 'm_lamina_inverno' &&
+                    !isUnitImmobile(card) &&
                     card.templateId !== 'n_pedrinha';
                   const isAssigned = Boolean(isBlockingAttackerId);
                   const canOpponentDefend =
@@ -19631,8 +21663,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     isManualBoth &&
                     !card.conditions.has('atordoado') &&
                     !card.conditions.has('dormindo') &&
-                    !card.conditions.has('imovel') &&
-                    card.templateId !== 'm_lamina_inverno';
+                    !isUnitBlockedFromDefending(card);
 
                   let oppCardActionLabel: string | undefined = undefined;
                   if (canOpponentAttack) {
@@ -19741,6 +21772,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                             (u) => (u.templateId === 'n_milton' || u.name.toLowerCase().includes('milton')) && u.hp > 0 && u.silencedRounds === 0
                           )
                         }
+                        isValtraxDragonBuffed={isValtraxDragonBuffActive(card, opponent.board)}
+                        isValtraxSelfShieldBuffed={isValtraxCard(card) && getValtraxShieldDamageBonus(card).bonusPercent > 0}
+                        isSynElectricBuffed={isSynElectricBuffActive(card, opponent.board)}
                         hasOVazioActive={oHasOVazio}
                         hasZykExtraAttack={hasUnitZykExtraAttackAura(card, opponent, 'opponent')}
                         isSelected={isSelectedForAttack}
@@ -19766,10 +21800,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                               addLog(`Defesa de ${card.name} removida.`, 'info');
                               return;
                             }
-                            if (card.conditions.has('atordoado') || card.conditions.has('dormindo') || card.conditions.has('imovel') || card.templateId === 'm_lamina_inverno') {
+                            if (card.conditions.has('atordoado') || card.conditions.has('dormindo') || isUnitBlockedFromDefending(card)) {
                               sound.playDiscard();
                               addLog(
-                                `🚫 ${card.name} está ${card.conditions.has('atordoado') ? 'Atordoado' : card.conditions.has('dormindo') ? 'Dormindo' : 'imóvel'} e não pode defender!`,
+                                isSynCard(card) && card.silencedRounds === 0
+                                  ? `⚡ ${card.name} não pode defender ataques!`
+                                  : `🚫 ${card.name} está ${card.conditions.has('atordoado') ? 'Atordoado' : card.conditions.has('dormindo') ? 'Dormindo' : 'imóvel'} e não pode defender!`,
                                 'info'
                               );
                               return;
@@ -19957,8 +21993,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                       Boolean(player.canAttackOnDefense)) &&
                     !card.conditions.has('atordoado') &&
                     !card.conditions.has('dormindo') &&
-                    !card.conditions.has('imovel') &&
-                    card.templateId !== 'm_lamina_inverno' &&
+                    !isUnitImmobile(card) &&
                     card.templateId !== 'n_pedrinha';
 
                   const canDefend =
@@ -19966,8 +22001,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     activeCombatAttackerRole === 'opponent' &&
                     !card.conditions.has('atordoado') &&
                     !card.conditions.has('dormindo') &&
-                    !card.conditions.has('imovel') &&
-                    card.templateId !== 'm_lamina_inverno';
+                    !isUnitBlockedFromDefending(card);
 
                   let cardActionLabel: string | undefined = undefined;
                   if (canAttack) {
@@ -20079,6 +22113,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                             (u) => (u.templateId === 'n_milton' || u.name.toLowerCase().includes('milton')) && u.hp > 0 && u.silencedRounds === 0
                           )
                         }
+                        isValtraxDragonBuffed={isValtraxDragonBuffActive(card, player.board)}
+                        isValtraxSelfShieldBuffed={isValtraxCard(card) && getValtraxShieldDamageBonus(card).bonusPercent > 0}
+                        isSynElectricBuffed={isSynElectricBuffActive(card, player.board)}
                         hasOVazioActive={pHasOVazio}
                         hasZykExtraAttack={hasUnitZykExtraAttackAura(card, player, 'player')}
                         actionLabel={cardActionLabel}
@@ -20092,10 +22129,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                               sound.playDiscard();
                               return;
                             }
-                            if (card.conditions.has('atordoado') || card.conditions.has('dormindo') || card.conditions.has('imovel') || card.templateId === 'm_lamina_inverno') {
+                            if (card.conditions.has('atordoado') || card.conditions.has('dormindo') || isUnitBlockedFromDefending(card)) {
                               sound.playDiscard();
                               addLog(
-                                `🚫 ${card.name} está ${card.conditions.has('atordoado') ? 'Atordoado' : card.conditions.has('dormindo') ? 'Dormindo' : 'imóvel'} e não pode defender!`,
+                                isSynCard(card) && card.silencedRounds === 0
+                                  ? `⚡ ${card.name} não pode defender ataques!`
+                                  : `🚫 ${card.name} está ${card.conditions.has('atordoado') ? 'Atordoado' : card.conditions.has('dormindo') ? 'Dormindo' : 'imóvel'} e não pode defender!`,
                                 'info'
                               );
                               return;
@@ -20168,12 +22207,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   activeMobileHandOwner.hand.map((card) => {
                     const isActiveOwnersTurn = turnPlayer === activeMobileHandOwnerId;
                     const isTierAllowed = isTestingArena || isManaMode || isTierAllowedInRound(card.tier, round, card);
+                    const mobileManaReduction = getManaCostReductionFromBoard(activeMobileHandOwner.board);
                     const manaBreakdown =
                       enforceSkillMana && card.type === 'skill'
-                        ? computeManaSpendBreakdown(activeMobileHandOwner, card.tier, 'skill', card)
+                        ? computeManaSpendBreakdown(activeMobileHandOwner, card.tier, 'skill', card, mobileManaReduction)
                         : null;
                     const hasEnoughMana = !enforceSkillMana || card.type === 'unit' || Boolean(manaBreakdown?.canAfford);
-                    const manaCost = getSkillManaCost(card);
+                    const manaCost = getSkillManaCost(card, mobileManaReduction);
                     const mobileEnemyBoard = activeMobileHandOwnerId === 'player' ? opponent.board : player.board;
                     const maxAllowedSummons = getMaxAllowedSummons(activeMobileHandOwner.board, mobileEnemyBoard);
                     const isSummonsMaxed = !isTestingArena && !isManaMode && card.type === 'unit' && activeMobileHandOwner.summonsThisRound >= maxAllowedSummons;
@@ -20265,6 +22305,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                           hasOVazioActive={activeMobileHandOwnerId === 'player' ? pHasOVazio : oHasOVazio}
                           manaMode={enforceSkillMana}
                           canAffordMana={hasEnoughMana}
+                          manaCostReduction={mobileManaReduction}
                           onClick={() => {
                             if (!mobileDragSkipClickRef.current) setInspectedCard(card);
                           }}
@@ -20330,7 +22371,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 mana={opponent.mana ?? INITIAL_MANA_FRACTALS}
                 maxMana={opponent.maxMana ?? INITIAL_MANA_FRACTALS}
                 skillMana={opponent.skillMana ?? 0}
-                maxReserve={getMaxReserveManaForRound(round)}
+                maxReserve={getMaxReserveManaForRound(round, getEffectiveBonusMaxReserve(opponent))}
                 round={round}
                 freeSkillMana={isFreeSkillMana}
                 compact
@@ -20466,9 +22507,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     mana={activeMobileHandOwner.mana ?? INITIAL_MANA_FRACTALS}
                     maxMana={activeMobileHandOwner.maxMana ?? INITIAL_MANA_FRACTALS}
                     skillMana={activeMobileHandOwner.skillMana ?? 0}
-                    maxReserve={getMaxReserveManaForRound(round)}
+                    maxReserve={getMaxReserveManaForRound(round, getEffectiveBonusMaxReserve(activeMobileHandOwner))}
                     round={round}
                     freeSkillMana={isFreeSkillMana}
+                    manaCostReduction={getManaCostReductionFromBoard(activeMobileHandOwner.board)}
                     compact
                   >
                     {renderMobileOrb()}
@@ -20484,7 +22526,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     setIsTestingDrawerOpen(true);
                   }}
                   className="w-full py-1 px-1.5 rounded-lg bg-stone-900/95 hover:bg-stone-800 border border-amber-500/45 text-amber-200 font-serif font-bold text-[8.5px] uppercase tracking-wider flex items-center justify-center gap-1 transition-all cursor-pointer shadow"
-                  title="Abrir Grimório Sandbox para testar cartas e Mana"
+                  title="Abrir Grimório Sandbox para testar cartas, Mana, Cura, Regen e Escudo"
                 >
                   <FlaskConical size={10} className="text-amber-400 shrink-0" />
                   <span>Grimório</span>
@@ -20996,12 +23038,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
                 const isOpponentTurn = turnPlayer === 'opponent';
                 const isTierAllowed = isTestingArena || isManaMode || isTierAllowedInRound(c.tier, round, c);
+                const oppHandManaReduction = getManaCostReductionFromBoard(opponent.board);
                 const manaBreakdown =
                   enforceSkillMana && c.type === 'skill'
-                    ? computeManaSpendBreakdown(opponent, c.tier, 'skill', c)
+                    ? computeManaSpendBreakdown(opponent, c.tier, 'skill', c, oppHandManaReduction)
                     : null;
                 const hasEnoughMana = !enforceSkillMana || c.type === 'unit' || Boolean(manaBreakdown?.canAfford);
-                const manaCost = getSkillManaCost(c);
+                const manaCost = getSkillManaCost(c, oppHandManaReduction);
                 const maxAllowedSummons = getMaxAllowedSummons(opponent.board, player.board);
                 const isSummonsMaxed = !isTestingArena && !isManaMode && c.type === 'unit' && opponent.summonsThisRound >= maxAllowedSummons;
                 const isAtormentadorPiece = c.templateId === 'm_tor' || c.templateId === 'm_men' || c.templateId === 'm_tador';
@@ -21114,6 +23157,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                       hasOVazioActive={oHasOVazio}
                       manaMode={enforceSkillMana}
                       canAffordMana={hasEnoughMana}
+                      manaCostReduction={oppHandManaReduction}
                       actionLabel={c.type === 'unit' ? 'Invocar' : pendingSpell ? 'Responder' : 'Lançar'}
                       onInspect={() => {
                         setHoveredArenaCard(null);
@@ -21221,8 +23265,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     Boolean(opponent.canAttackOnDefense)) &&
                   !card.conditions.has('atordoado') &&
                   !card.conditions.has('dormindo') &&
-                  !card.conditions.has('imovel') &&
-                  card.templateId !== 'm_lamina_inverno' &&
+                  !isUnitImmobile(card) &&
                   card.templateId !== 'n_pedrinha';
 
                 const isAssigned = Boolean(isBlockingAttackerId);
@@ -21232,8 +23275,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   isTestingArena &&
                   !card.conditions.has('atordoado') &&
                   !card.conditions.has('dormindo') &&
-                  !card.conditions.has('imovel') &&
-                  card.templateId !== 'm_lamina_inverno';
+                  !isUnitBlockedFromDefending(card);
 
                 let cardActionLabel: string | undefined = undefined;
                 if (canOpponentAttack) {
@@ -21378,6 +23420,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                           (u) => (u.templateId === 'n_milton' || u.name.toLowerCase().includes('milton')) && u.hp > 0 && u.silencedRounds === 0
                         )
                       }
+                      isValtraxDragonBuffed={isValtraxDragonBuffActive(card, opponent.board)}
+                      isValtraxSelfShieldBuffed={isValtraxCard(card) && getValtraxShieldDamageBonus(card).bonusPercent > 0}
+                      isSynElectricBuffed={isSynElectricBuffActive(card, opponent.board)}
                       hasOVazioActive={oHasOVazio}
                       isSelected={isSelectedForAttack}
                       isAssignedDefender={isAssigned}
@@ -21405,10 +23450,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                             addLog(`Defesa de ${card.name} removida.`, 'info');
                             return;
                           }
-                          if (card.conditions.has('atordoado') || card.conditions.has('dormindo') || card.conditions.has('imovel') || card.templateId === 'm_lamina_inverno') {
+                          if (card.conditions.has('atordoado') || card.conditions.has('dormindo') || isUnitBlockedFromDefending(card)) {
                             sound.playDiscard();
                             addLog(
-                              `🚫 ${card.name} está ${card.conditions.has('atordoado') ? 'Atordoado' : card.conditions.has('dormindo') ? 'Dormindo' : 'imóvel'} e não pode defender!`,
+                              isSynCard(card) && card.silencedRounds === 0
+                                ? `⚡ ${card.name} não pode defender ataques!`
+                                : `🚫 ${card.name} está ${card.conditions.has('atordoado') ? 'Atordoado' : card.conditions.has('dormindo') ? 'Dormindo' : 'imóvel'} e não pode defender!`,
                               'info'
                             );
                             return;
@@ -21594,7 +23641,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                             <div className="flex items-center gap-1.5">
                               <span className="font-bold text-cyan-300">🛡️ {defCard.name}</span>
                               <span className="text-[10px] text-cyan-400 font-mono font-bold tabular-nums">
-                                (Def {defCard.def})
+                                (❤️ {defCard.hp}{defCard.conditions.has('escudo') && (defCard.shieldAmount ?? 0) > 0 ? ` +🛡️${defCard.shieldAmount}` : ''})
                               </span>
                               {(!opponent.isAi || activeCombatAttackerRole === 'opponent') && (
                                 <button
@@ -21679,8 +23726,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     Boolean(player.canAttackOnDefense)) &&
                   !card.conditions.has('atordoado') &&
                   !card.conditions.has('dormindo') &&
-                  !card.conditions.has('imovel') &&
-                  card.templateId !== 'm_lamina_inverno' &&
+                  !isUnitImmobile(card) &&
                   card.templateId !== 'n_pedrinha';
 
                 const isAssigned = Boolean(isBlockingAttackerId);
@@ -21689,8 +23735,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   activeCombatAttackerRole === 'opponent' &&
                   !card.conditions.has('atordoado') &&
                   !card.conditions.has('dormindo') &&
-                  !card.conditions.has('imovel') &&
-                  card.templateId !== 'm_lamina_inverno';
+                  !isUnitBlockedFromDefending(card);
 
                 let cardActionLabel: string | undefined = undefined;
                 if (canAttack) {
@@ -21837,6 +23882,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                           (u) => (u.templateId === 'n_milton' || u.name.toLowerCase().includes('milton')) && u.hp > 0 && u.silencedRounds === 0
                         )
                       }
+                      isValtraxDragonBuffed={isValtraxDragonBuffActive(card, player.board)}
+                      isValtraxSelfShieldBuffed={isValtraxCard(card) && getValtraxShieldDamageBonus(card).bonusPercent > 0}
+                      isSynElectricBuffed={isSynElectricBuffActive(card, player.board)}
                       hasOVazioActive={pHasOVazio}
                       isSelected={isSelectedForAttack}
                       isAssignedDefender={isAssigned}
@@ -21860,10 +23908,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                             addLog(`Defesa de ${card.name} removida.`, 'info');
                             return;
                           }
-                          if (card.conditions.has('atordoado') || card.conditions.has('dormindo') || card.conditions.has('imovel') || card.templateId === 'm_lamina_inverno') {
+                          if (card.conditions.has('atordoado') || card.conditions.has('dormindo') || isUnitBlockedFromDefending(card)) {
                             sound.playDiscard();
                             addLog(
-                              `🚫 ${card.name} está ${card.conditions.has('atordoado') ? 'Atordoado' : card.conditions.has('dormindo') ? 'Dormindo' : 'imóvel'} e não pode defender!`,
+                              isSynCard(card) && card.silencedRounds === 0
+                                ? `⚡ ${card.name} não pode defender ataques!`
+                                : `🚫 ${card.name} está ${card.conditions.has('atordoado') ? 'Atordoado' : card.conditions.has('dormindo') ? 'Dormindo' : 'imóvel'} e não pode defender!`,
                               'info'
                             );
                             return;
@@ -21967,12 +24017,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 const arcDropPx = useFan ? Math.abs(offset) * 3.2 : 0;
 
                 const isTierAllowed = isTestingArena || isManaMode || isTierAllowedInRound(card.tier, round, card);
+                const playerHandManaReduction = getManaCostReductionFromBoard(player.board);
                 const manaBreakdown =
                   enforceSkillMana && card.type === 'skill'
-                    ? computeManaSpendBreakdown(player, card.tier, 'skill', card)
+                    ? computeManaSpendBreakdown(player, card.tier, 'skill', card, playerHandManaReduction)
                     : null;
                 const hasEnoughMana = !enforceSkillMana || card.type === 'unit' || Boolean(manaBreakdown?.canAfford);
-                const manaCost = getSkillManaCost(card);
+                const manaCost = getSkillManaCost(card, playerHandManaReduction);
                 const maxAllowedSummons = getMaxAllowedSummons(player.board, opponent.board);
                 const isSummonsMaxed = !isTestingArena && !isManaMode && card.type === 'unit' && player.summonsThisRound >= maxAllowedSummons;
                 const isAtormentadorPiece = card.templateId === 'm_tor' || card.templateId === 'm_men' || card.templateId === 'm_tador';
@@ -22080,6 +24131,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                       unplayableReason={unplayableReason}
                       manaMode={enforceSkillMana}
                       canAffordMana={hasEnoughMana}
+                      manaCostReduction={playerHandManaReduction}
                       onClick={() => {
                         setHoveredArenaCard(null);
                         setHoveredManaCard(null);
@@ -22207,7 +24259,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               mana={opponent.mana ?? INITIAL_MANA_FRACTALS}
               maxMana={opponent.maxMana ?? INITIAL_MANA_FRACTALS}
               skillMana={opponent.skillMana ?? 0}
-              maxReserve={getMaxReserveManaForRound(round)}
+              maxReserve={getMaxReserveManaForRound(round, getEffectiveBonusMaxReserve(opponent))}
               round={round}
               freeSkillMana={isFreeSkillMana}
             />
@@ -22319,10 +24371,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     mana={player.mana ?? INITIAL_MANA_FRACTALS}
                     maxMana={player.maxMana ?? INITIAL_MANA_FRACTALS}
                     skillMana={player.skillMana ?? 0}
-                    maxReserve={getMaxReserveManaForRound(round)}
+                    maxReserve={getMaxReserveManaForRound(round, getEffectiveBonusMaxReserve(player))}
                     round={round}
                     freeSkillMana={isFreeSkillMana}
                     previewCard={hoveredManaCard}
+                    manaCostReduction={getManaCostReductionFromBoard(player.board)}
                   >
                     {coreButtonNode}
                   </ManaNexusRing>
@@ -22340,7 +24393,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   : '🛡️ Postura de Defesa'}
               </div>
 
-              {/* Botão GRIMÓRIO Sandbox (Arena de Testes & Laboratório Dev Fractais de Mana) */}
+              {/* Botão GRIMÓRIO Sandbox (Arena de Testes & Lab Fractais de Mana) */}
               {canUseSandboxGrimorio && (
                 <button
                   type="button"
@@ -22348,8 +24401,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     sound.playDraw();
                     setIsTestingDrawerOpen(true);
                   }}
-                  className="w-full py-2 px-3 rounded-xl bg-gradient-to-b from-stone-900 via-stone-950 to-black hover:from-stone-800 hover:to-stone-950 border-2 border-amber-500/50 hover:border-amber-300 text-amber-200 hover:text-amber-100 font-serif font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer shadow-[0_0_20px_rgba(245,158,11,0.2)]"
-                  title="Abrir Grimório Sandbox para adicionar cartas ou testar Mana e Recarga"
+                  className="w-full py-2 px-3 rounded-xl bg-gradient-to-b from-stone-900 via-stone-950 to-black hover:from-stone-800 hover:to-stone-950 border-2 border-amber-500/50 hover:border-amber-300 text-amber-200 hover:text-amber-100 shadow-[0_0_20px_rgba(245,158,11,0.2)] font-serif font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  title="Abrir Grimório Sandbox para adicionar cartas ou testar Mana, Cura, Regen e Escudo"
                 >
                   <FlaskConical size={15} className="text-amber-400 shrink-0" />
                   <span>Grimório</span>
@@ -22644,8 +24697,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             // Cannot be already assigned to any attacker (strictly 1-to-1!)
             const alreadyAssigned = Object.values(assignedBlocks).includes(d.instanceId);
             if (alreadyAssigned) return false;
-            // Cannot defend if immobile or Lâmina do Inverno
-            if (d.conditions.has('atordoado') || d.conditions.has('dormindo') || d.conditions.has('imovel') || d.templateId === 'm_lamina_inverno') return false;
+            // Cannot defend if immobile, Lâmina do Inverno, Óder, or Syn
+            if (d.conditions.has('atordoado') || d.conditions.has('dormindo') || isUnitBlockedFromDefending(d)) return false;
             // Etéreo constraint (só pode ser bloqueado por outra unidade Etérea)
             if (assigningBlockForAttacker.conditions.has('etereo') && !d.conditions.has('etereo')) {
               return false;
@@ -22874,7 +24927,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                       c.name.toLowerCase().includes('veto do indômito') ||
                       c.name.toLowerCase().includes('veto do indomito')) &&
                     (isTestingArena || isTierAllowedInRound(c.tier, round, c)) &&
-                    (!enforceSkillMana || canAffordManaCost(responderState, c.tier, 'skill', true, c))
+                    (!enforceSkillMana || canAffordManaCost(responderState, c.tier, 'skill', true, c, getManaCostReductionFromBoard(responderState.board)))
                 );
                 const isInteractiveResponder = isOnlinePvp
                   ? responderId === 'player'
@@ -22936,12 +24989,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             const handOwner = handOwnerId === 'player' ? player : opponent;
             const isOwnersTurn = turnPlayer === handOwnerId;
             const isTierAllowed = isTestingArena || isManaMode || isTierAllowedInRound(inspectedCard.tier, round, inspectedCard);
+            const modalManaReduction = getManaCostReductionFromBoard(handOwner.board);
             const manaBreakdown =
               enforceSkillMana && inspectedCard.type === 'skill'
-                ? computeManaSpendBreakdown(handOwner, inspectedCard.tier, 'skill', inspectedCard)
+                ? computeManaSpendBreakdown(handOwner, inspectedCard.tier, 'skill', inspectedCard, modalManaReduction)
                 : null;
             const hasEnoughMana = !enforceSkillMana || inspectedCard.type === 'unit' || Boolean(manaBreakdown?.canAfford);
-            const manaCost = getSkillManaCost(inspectedCard);
+            const manaCost = getSkillManaCost(inspectedCard, modalManaReduction);
             const modalEnemyBoard = handOwnerId === 'player' ? opponent.board : player.board;
             const maxAllowedSummons = getMaxAllowedSummons(handOwner.board, modalEnemyBoard);
             const isSummonsMaxed = !isTestingArena && !isManaMode && inspectedCard.type === 'unit' && handOwner.summonsThisRound >= maxAllowedSummons;
@@ -23123,6 +25177,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         state={celestialVictoryAnim}
         playerName={player.name}
         opponentName={opponent.name}
+        onSkipPreview={handleSkipCelestialVictoryPreview}
       />
 
       {/* Efeitos Visuais Elementais de Partículas (Fogo, Gelo, Terra, etc.) */}
@@ -23204,6 +25259,14 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         rankDelta={rankDelta}
         currentRankPoints={currentRankPoints}
         matchRewards={matchRewards}
+        victoryCards={
+          player.board.filter((c) => c.hp > 0).length > 0
+            ? player.board.filter((c) => c.hp > 0).slice(0, 4)
+            : [...player.hand, ...player.graveyard]
+                .filter((c) => c.type === 'unit')
+                .sort((a, b) => b.tier - a.tier || (b.level ?? 1) - (a.level ?? 1) || b.atk + b.power - (a.atk + a.power))
+                .slice(0, 4)
+        }
         isOnlinePvp={isOnlinePvp}
         isTutorialMode={isTutorialMode}
         tutorialRewardResult={tutorialRewardResult}
@@ -23357,19 +25420,19 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           player.board.length < maxBoardSlots &&
           player.summonsThisRound < maxAllowedSummons &&
           player.hand.some((c) => c.type === 'unit' && isTierAllowedInRound(c.tier, round, c));
+        const playerTutManaReduction = getManaCostReductionFromBoard(player.board);
         const hasPlayableSkillInHand = player.hand.some(
           (c) =>
             c.type === 'skill' &&
             isTierAllowedInRound(c.tier, round, c) &&
-            (!enforceSkillMana || canAffordManaCost(player, c.tier, 'skill', true, c))
+            (!enforceSkillMana || canAffordManaCost(player, c.tier, 'skill', true, c, playerTutManaReduction))
         );
         const canDeclareAttackNow =
           attackerRole === 'player' &&
           !hasAttackedThisRound &&
           player.board.some(
             (u) =>
-              !u.conditions.has('imovel') &&
-              u.templateId !== 'm_lamina_inverno' &&
+              !isUnitImmobile(u) &&
               !u.conditions.has('atordoado') &&
               !u.conditions.has('dormindo')
           );
@@ -23430,6 +25493,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           onPutCardOnTopOfDeck={(card) => handleTestingPutCardOnTopOfDeck(card, 'player')}
           currentTopCardName={player.deck[0]?.name}
           deckCount={player.deck.length}
+          isTestingArena={isTestingArena}
           isManaMode={isManaMode}
           round={round}
           freeSkillMana={testingFreeSkillMana}
@@ -23445,6 +25509,14 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           onFillMaxMana={handleTestingFillMaxMana}
           onAddSkillMana={handleTestingAddSkillMana}
           onResetMana={handleTestingResetMana}
+          playerBoard={player.board}
+          enemyBoard={opponent.board}
+          onApplySandboxCura={handleApplySandboxCura}
+          onApplySandboxRegen={handleApplySandboxRegen}
+          onApplySandboxShield={handleApplySandboxShield}
+          onApplySandboxCondition={handleApplySandboxCondition}
+          onApplySandboxTestDamage={handleApplySandboxTestDamage}
+          onPreviewCelestialCouncil={handlePreviewCelestialCouncilVictory}
         />
       )}
 

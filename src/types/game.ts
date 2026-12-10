@@ -35,7 +35,10 @@ export type ConditionEffect =
   | 'sangramento'
   | 'hemorragia'
   | 'imovel'
-  | 'enfraquecido';
+  | 'enfraquecido'
+  | 'escudo'
+  | 'berserker'
+  | 'check_mate';
 
 export type ConditionOriginKind =
   | 'habilidade'
@@ -58,7 +61,6 @@ export interface CardTemplate {
   element: ElementType;
   hp: number;
   atk: number;
-  def: number;
   power: number;
   speed?: SkillSpeed;
   effectDescription?: string;
@@ -70,6 +72,7 @@ export interface CardTemplate {
   attackCount?: number;
   isArchangel?: boolean;
   isFairy?: boolean;
+  isDragon?: boolean;
   isFugaz?: boolean;
   isPack?: boolean;
   packCardIds?: string[];
@@ -78,6 +81,7 @@ export interface CardTemplate {
   isToken?: boolean;
   isSecret?: boolean;
   isDisabled?: boolean;
+  isTestingArenaOnly?: boolean;
   hasFirstAttacked?: boolean;
 }
 
@@ -89,29 +93,30 @@ export interface CardInstance {
   tier: TierType;
   type: CardType;
   element: ElementType;
-  // Current stats
+  // Current stats (Vida Unificada: [VIDA | ATAQUE | PODER])
   hp: number;
   maxHp: number;
   atk: number;
-  def: number;
   power: number;
   baseAtk: number;
-  baseDef: number;
   basePower: number;
   extraElements?: ElementType[]; // Patch 1.4: Classes adquiridas por habilidades de multiclasse durante o combate
   peakPower?: number; // Pico cumulativo de Poder atingido ao decorrer da existência da carta
-  icePeakDefense?: number; // Classe Gelo: pico cumulativo de defesa atingido para cálculo dos 25% de dano adicional
-  icePowerDefGranted?: number; // Total de Defesa já concedida pelo bônus da Classe Gelo (50% do Poder)
-  teluricoPowerHpGranted?: number; // Total de Vida já concedida pelo bônus da Classe Telúrica (50% do Poder)
-  teluricoPowerDefGranted?: number; // Total de Defesa já concedida pelo bônus da Classe Telúrica (50% do Poder)
-  neutroPowerHpGranted?: number; // Total de Vida já concedida pelo bônus da Classe Neutra (100% do Poder)
+  unifiedExtraHpGranted?: number; // Vida Extra dinâmica já somada pelo Poder (Gelo 20% / Água 50% / Telúrico 75% / Neutro 100%)
   neutroPowerAtkGranted?: number; // Total de Ataque já concedido pelo bônus da Classe Neutra (100% do Poder)
-  neutroPowerDefGranted?: number; // Total de Defesa já concedida pelo bônus da Classe Neutra (100% do Poder)
+  shieldAmount?: number; // Efeito de Condição ESCUDO (permanente e acumulável até quebrar; NÃO é atributo base)
+  shieldMaxAmount?: number; // Valor de sobrevida de referência (100%) do Escudo ativo (usado por Valtrax, o Dragão)
   sapience?: number;
   baseSapience?: number;
   // Conditions
   conditions: Set<ConditionEffect>;
   conditionSources?: Partial<Record<string, ConditionSourceInfo>>;
+  statBuffSources?: {
+    hp?: string[];
+    atk?: string[];
+    power?: string[];
+    multiclass?: string[];
+  };
   silencedRounds: number;
   powerAlwaysActive: boolean; // Mara effect
   doublePower: boolean; // Mesmerino effect
@@ -128,11 +133,11 @@ export interface CardInstance {
   attackCount?: number; // Tracking attacks for level up
   isArchangel?: boolean;
   isFairy?: boolean;
+  isDragon?: boolean;
   burnTurnsRemaining?: number; // 2 rounds of burn (2 damage per round)
-  curaTurnsRemaining?: number; // 2 rounds of cura (5 heal per round)
+  curaTurnsRemaining?: number; // Rodadas restantes de Regeneração (25% da Vida Máxima por rodada)
   forcedDefenderId?: string; // For Enfrentar condition: forced defender chosen by attacker
   healingAmount?: number; // For Barão Well level 2 cura
-  healingDefAmount?: number; // For Barão Well level 2 cura def regen
   hasLifeSteal?: boolean; // Roubo de Vida
   hasDoubleAttack?: boolean; // Ataque Duplo
   lifeStealRoundsRemaining?: number; // For Farren (expires after 1 round)
@@ -159,6 +164,7 @@ export interface CardInstance {
   criticoRoundsRemaining?: number; // For Grão-mestre: grants CRÍTICO for 1 round
   tempPowerBuffAmount?: number; // For Fome insaciável (+10) and Grão-mestre (+15)
   tempPowerBuffRoundsRemaining?: number; // Duration in rounds for temporary Power buff
+  tempPowerBuffSource?: string; // Origin unit/skill name for temporary Power buff
   permanentRessurreicao?: boolean; // For Concessão Divina: keeps RESSURREIÇÃO active across rounds until consumed
   eletrificadoRoundsRemaining?: number; // ELETRIFICADO duration (1 round: +25% electric damage taken)
   sanielJurisdicaoCounter?: number; // Saniel Nível 2: generates Fugaz Jurisdição de Saniel every 2 rounds
@@ -166,28 +172,33 @@ export interface CardInstance {
   ilioJustSummoned?: boolean; // Ilio: tracks summon round so +5 sleep buff applies at end of each slept round
   votoSilencioSavedPower?: number; // Voto do Silêncio: saves original power to restore after 2 rounds
   votoSilencioRoundsRemaining?: number; // Voto do Silêncio: remaining rounds of zeroed power (2 rounds)
-  votoSilencioTeluricoBonusRemoved?: number;
-  votoSilencioTeluricoHpRemoved?: number;
-  votoSilencioTeluricoDefBonusRemoved?: number;
-  votoSilencioTeluricoDefRemoved?: number;
-  votoSilencioGeloBonusRemoved?: number;
-  votoSilencioGeloDefRemoved?: number;
-  votoSilencioNeutroHpBonusRemoved?: number;
-  votoSilencioNeutroHpRemoved?: number;
+  votoSilencioUnifiedBonusRemoved?: number;
+  votoSilencioUnifiedHpRemoved?: number;
   votoSilencioNeutroAtkBonusRemoved?: number;
   votoSilencioNeutroAtkRemoved?: number;
-  votoSilencioNeutroDefBonusRemoved?: number;
-  votoSilencioNeutroDefRemoved?: number;
+  votoSilencioSuspendedShield?: number; // Voto do Silêncio: suspende e restaura camada ativa da condição ESCUDO
+  votoSilencioSuspendedShieldMax?: number;
+  votoSilencioSuspendedConditions?: ConditionEffect[];
+  votoSilencioSuspendedConditionSources?: Partial<Record<string, ConditionSourceInfo>>;
+  votoSilencioSuspendedHasLifeSteal?: boolean;
+  votoSilencioSuspendedHasDoubleAttack?: boolean;
+  votoSilencioSuspendedAsleepState?: boolean;
+  votoSilencioSuspendedPragaSnapshot?: {
+    reducedHp: number;
+    reducedMaxHp: number;
+    reducedAtk: number;
+    reducedPower: number;
+    reducedSapience: number;
+  };
   isRevealedFaleziel?: boolean; // Passiva secreta de Filho da Luz: Cavaleiro sem Nome revelado como Faleziel, o Arcanjo
   isRedeemedAtlaziel?: boolean; // Passiva de Filho da Luz: Atlaziel redimido (Sombrio + Divino, arte m_atlaziel_redimido.jpg, aplica Torpor com brilho divino)
   atlazielTorporSourceSide?: 'player' | 'opponent'; // Marca que o Torpor ativo nesta unidade foi causado por Atlaziel Redimido daquele lado
-  atlazielTorporEndOfRoundSide?: 'player' | 'opponent'; // Snapshot de fim de rodada antes do decaimento de Torpor para detonação de 11 de Resistência em rodadas de defesa
+  atlazielTorporEndOfRoundSide?: 'player' | 'opponent'; // Snapshot de fim de rodada antes do decaimento de Torpor para detonação de 11 de dano na Vida em rodadas de defesa
   // Praga (-25% all attributes while active)
   pragaRoundsRemaining?: number;
   pragaReducedHp?: number;
   pragaReducedMaxHp?: number;
   pragaReducedAtk?: number;
-  pragaReducedDef?: number;
   pragaReducedPower?: number;
   pragaReducedSapience?: number;
   // Barelio, o Carcereiro: unidade inimiga aprisionada nas correntes
@@ -195,14 +206,14 @@ export interface CardInstance {
   imprisonedOriginalOwner?: 'player' | 'opponent';
   // Corrosão: 1 de dano direto na Vida a cada turno das rodadas ativo e corta toda cura recebida
   corrosaoRoundsRemaining?: number;
-  // Sangramento: 10% da Vida Máxima (arredondado para cima, mín. 1) direto na Vida por rodada ativo (ignora Defesa); 1ª marca só ao receber dano/renovação; 4 marcas ativam Hemorragia (+30% da Vida Máxima direto na Vida) e resetam o contador
+  // Sangramento: 10% da Vida Máxima (mín. 1) direto na Vida por rodada ativo (ignora Escudo); 1ª marca só ao receber dano/renovação; 4 marcas ativam Hemorragia (+30% da Vida Máxima direto na Vida) e resetam o contador
   sangramentoRoundsRemaining?: number;
   sangramentoMarks?: number;
   // A Lâmina do Inverno: contador de rodadas para disparo periódico da Crio-gênese (na invocação e a cada 2 rodadas)
   laminaCriogeneseCounter?: number;
   // Rainha Liz: marca unidades que receberam o aumento de Poder da Rainha Liz para exibir a coroa real flutuante
   rainhaLizBuffed?: boolean;
-  // General Bor: marca que já renasceu via Mesofênix (Cura e Bravura permanentes até o fim do combate)
+  // General Bor: marca que já renasceu via Mesofênix (Regeneração e Bravura permanentes até o fim do combate)
   borPhoenixRevived?: boolean;
   // Enfraquecer: reduz o dano causado pela unidade em 40% enquanto ativo
   enfraquecidoRoundsRemaining?: number;
@@ -210,6 +221,17 @@ export interface CardInstance {
   helioFirstAttackTriggered?: boolean;
   // Lunario Nível 2: contador de rodadas para gerar Letargia Lunar fugaz a cada 2 rodadas
   lunarioLetargiaCounter?: number;
+  // Pontífice Daniel (com classe Divino): contador de rodadas para curar todos os aliados individualmente a cada 2 rodadas
+  danielDivinoHealCounter?: number;
+  // Berserker (Combate): unidade torna-se imortal (Vida limitada a 1, exceto OBLITERAR ou Silêncio) até o fim da rodada seguinte
+  berserkerRoundsRemaining?: number;
+  // Auras dinâmicas (Óder +50% Poder, Kadegron +5 Poder em Dragões, Hylz Regeneração em aliados Fogo)
+  oderSharedPowerDelta?: number;
+  kadegronDragonPowerDelta?: number;
+  hylzRegenAuraApplied?: boolean;
+  // Carmen: escudo temporário (20 por 3 rodadas) rastreado separadamente de escudos permanentes
+  carmenShieldAmount?: number;
+  carmenShieldRoundsRemaining?: number;
 }
 
 export interface PlayerState {
@@ -245,8 +267,9 @@ export interface PlayerState {
   corteDasFadasUsed?: boolean; // Tracks if Corte das Fadas already saved the player once
   mana?: number; // Skill Mana Fractals: current available main fractals (R1-2: 1, R3-4: 2, R5+: 3, + bonusMaxMana)
   maxMana?: number; // Skill Mana Fractals: current effective max main fractals (baseRoundMain + bonusMaxMana)
-  skillMana?: number; // Skill Mana Fractals: stored Reserve fractals (max 0 in R1-2, 1 in R3-4, 2 in R5+)
+  skillMana?: number; // Skill Mana Fractals: stored Reserve fractals (max 0 in R1-2, 1 in R3-4, 2 in R5+, + bonusMaxReserve)
   bonusMaxMana?: number; // Permanent bonus to Main Mana Fractal cap granted by card effects (always increases Main limit)
+  bonusMaxReserve?: number; // Permanent bonus to Reserve/Recharge Mana Fractal cap (e.g., Árbitro do Cósmos +2)
 }
 
 export type SummonRuleMode = 'classic' | 'mana';
@@ -283,6 +306,7 @@ export interface CombatResultDetail {
   torporTriggeredDefender?: boolean;
   torporFriendlyTargetId?: string;
   criticoTriggered?: boolean;
+  criticoTrueDamageDealt?: number;
   sombrioCritDamageDealt?: number;
   lifeStealHealed?: number;
   doubleAttackTriggered?: boolean;
@@ -306,7 +330,6 @@ export interface CombatResultDetail {
   sanielAbsorbedStats?: {
     hp: number;
     atk: number;
-    def: number;
     power: number;
     victimName: string;
     victimId: string;
@@ -341,6 +364,24 @@ export interface CombatResultDetail {
     targetId: string;
     element: 'Gelo' | 'Fogo';
     side: 'attacker' | 'defender';
+  }>;
+  dragonFuryTriggers?: Array<{
+    dragonId: string;
+    dragonName: string;
+    element: ElementType;
+    side: 'attacker' | 'defender';
+    victimName: string;
+  }>;
+  berserkerSavedAttacker?: boolean;
+  berserkerSavedDefender?: boolean;
+  valtraxShieldBonusPercent?: number;
+  olgaIgneousBlastDamage?: number;
+  wolemWeakenedBonusTriggered?: boolean;
+  kadegronMagicBlocked?: 'attacker' | 'defender';
+  calimarKillTriggers?: Array<{
+    side: 'attacker' | 'defender';
+    unitId: string;
+    unitName: string;
   }>;
 }
 

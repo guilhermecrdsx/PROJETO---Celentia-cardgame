@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { db } from './index.ts';
 import { matchHistory, playerDecks, users } from './schema.ts';
 import { PRESET_FIRE_LIGHTNING } from '../logic/deckFactory.ts';
-import { CARD_TEMPLATES } from '../data/cards.ts';
+import { CARD_TEMPLATES, isCardDisabled, isTestingArenaOnlyCard } from '../data/cards.ts';
 import {
   CARD_AVATARS,
   DEFAULT_AVATAR_ID,
@@ -317,6 +317,8 @@ export function getStarterUnlockedCardIds(): string[] {
 export function getCollectibleCardTemplates() {
   return CARD_TEMPLATES.filter(
     (c) =>
+      !isCardDisabled(c) &&
+      !isTestingArenaOnlyCard(c) &&
       !c.isSpecialSummon &&
       !c.isToken &&
       !c.isSecret &&
@@ -446,7 +448,9 @@ export async function buildPlayerStateDTO(
 
     const starterIds = getStarterUnlockedCardIds();
     const currentUnlocked = Array.isArray(userRow.unlockedCardIds) ? userRow.unlockedCardIds : [];
-    const mergedUnlocked = Array.from(new Set([...starterIds, ...currentUnlocked]));
+    const mergedUnlocked = Array.from(new Set([...starterIds, ...currentUnlocked])).filter(
+      (id) => !isTestingArenaOnlyCard(id) && !isCardDisabled(id)
+    );
 
     const mergedAvatars = resolveMergedAvatars(userRow.unlockedAvatarIds);
     const validAvatarId = resolveValidAvatarId(userRow.avatarId, mergedAvatars);
@@ -1138,6 +1142,9 @@ export async function savePlayerDeckSlotByUid(
 
     const slotId = Math.min(3, Math.max(1, Number(payload.slotId) || 1));
     const isEmpty = !Array.isArray(payload.cardIds) || payload.cardIds.length === 0;
+    if (!isEmpty && payload.cardIds.some((id) => isTestingArenaOnlyCard(id))) {
+      throw new Error('TESTING_ARENA_ONLY_CARD_IN_DECK');
+    }
     const cleanName = isEmpty
       ? `Espaço Vazio ${slotId}`
       : (payload.name || `Baralho Personalizado ${slotId}`).trim().slice(0, 40);
@@ -1200,6 +1207,10 @@ export async function unlockCardByUid(
     const template = CARD_TEMPLATES.find((c) => c.id === cardId);
     if (!template) {
       throw new Error('CARD_NOT_FOUND');
+    }
+
+    if (isTestingArenaOnlyCard(template) || isCardDisabled(template)) {
+      throw new Error('TESTING_ARENA_ONLY_CARD');
     }
 
     if (isEventOrAdminExclusiveCard(template)) {
@@ -1265,7 +1276,8 @@ export async function unlockCardByUid(
       error?.message === 'INSUFFICIENT_CRYSTALS' ||
       error?.message === 'CRYSTALS_TIER_LIMIT_EXCEEDED' ||
       error?.message === 'CARD_NOT_FOUND' ||
-      error?.message === 'EVENT_EXCLUSIVE_CARD'
+      error?.message === 'EVENT_EXCLUSIVE_CARD' ||
+      error?.message === 'TESTING_ARENA_ONLY_CARD'
     ) {
       throw error;
     }
@@ -1815,10 +1827,12 @@ function toPublicSummaryDTO(
   totalCollectible: number
 ): PublicPlayerSummaryDTO {
   const starterIds = getStarterUnlockedCardIds();
-  const unlockedSet = new Set([
-    ...starterIds,
-    ...(Array.isArray(row.unlockedCardIds) ? row.unlockedCardIds : []),
-  ]);
+  const unlockedSet = new Set(
+    [
+      ...starterIds,
+      ...(Array.isArray(row.unlockedCardIds) ? row.unlockedCardIds : []),
+    ].filter((id) => !isTestingArenaOnlyCard(id) && !isCardDisabled(id))
+  );
   const side =
     row.preferredSide === 'sol' || row.preferredSide === 'lua'
       ? row.preferredSide
@@ -1854,7 +1868,7 @@ function toAdminUserSummaryDTO(
       ...starterIds,
       ...(Array.isArray(row.unlockedCardIds) ? row.unlockedCardIds : []),
     ])
-  );
+  ).filter((id) => !isTestingArenaOnlyCard(id) && !isCardDisabled(id));
   const clampedLevel = Math.max(1, Math.min(MAX_ACCOUNT_LEVEL, row.level || 1));
   return {
     ...toPublicSummaryDTO(row, totalCollectible),

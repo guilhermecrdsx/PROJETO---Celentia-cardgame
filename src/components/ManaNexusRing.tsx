@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { CardType, TierType } from '../types/game';
 import {
   BASE_MAX_MAIN_MANA,
+  MAX_EXPANDED_RESERVE_MANA,
   MAX_SKILL_MANA,
   computeManaSpendBreakdown,
   getMaxReserveManaForRound,
@@ -23,14 +24,19 @@ interface ManaNexusRingProps {
   round?: number;
   freeSkillMana?: boolean;
   previewCard?: ManaCardPreview | null;
+  manaCostReduction?: number;
   compact?: boolean;
   children: React.ReactNode;
 }
 
-const CX = 90;
-const CY = 90;
+const CX = 116;
+const CY = 116;
 const RING_RADIUS = 75;
 const RESERVE_ARC_RADIUS = 100.2;
+const RESERVE_INNER_HOUSING_R = 86.5;
+const RESERVE_OUTER_HOUSING_R = 113.5;
+const RESERVE_SLOT_STEP_DEG = 360 / MAX_EXPANDED_RESERVE_MANA; // 36° per bar -> 10 bars = full 360° circle
+const RESERVE_SLOT_ARC_DEG = 24.5; // Fixed angular width of every Reserve bar (never squeezes/shrinks)
 
 function polarToCartesian(cx: number, cy: number, radius: number, angleDeg: number) {
   const rad = (angleDeg * Math.PI) / 180;
@@ -49,63 +55,97 @@ function describeArcPath(
 ): string {
   const start = polarToCartesian(cx, cy, radius, startDeg);
   const end = polarToCartesian(cx, cy, radius, endDeg);
-  const largeArc = endDeg - startDeg <= 180 ? '0' : '1';
+  const sweep = ((endDeg - startDeg) % 360 + 360) % 360;
+  const largeArc = sweep <= 180 ? '0' : '1';
   return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${radius} ${radius} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
 }
 
-// Sculpted curved crescent housing coupled seamlessly along the right rim of the circular orb
-const RESERVE_CRESCENT_HOUSING_PATH = (() => {
-  const innerR = 86.5;
-  const outerR = 113.5;
-  const innerTop = polarToCartesian(CX, CY, innerR, -47);
-  const innerBottom = polarToCartesian(CX, CY, innerR, 47);
-  const outerTop = polarToCartesian(CX, CY, outerR, -41);
-  const outerBottom = polarToCartesian(CX, CY, outerR, 41);
-  const topCtrl = polarToCartesian(CX, CY, 108, -50.5);
-  const bottomCtrl = polarToCartesian(CX, CY, 108, 50.5);
+/**
+ * Builds the sculpted curved outer housing arc coupled seamlessly onto the circular bezel,
+ * expanding symmetrically from the right (0°) as bonus Reserve chambers are unlocked (2..9 bars).
+ * At 10 bars the housing transitions into a complete 360° closed ring around the button.
+ */
+function buildSymmetricReserveHousingPath(slotCount: number): string {
+  const clampedCount = Math.max(MAX_SKILL_MANA, Math.min(MAX_EXPANDED_RESERVE_MANA - 1, slotCount));
+  const halfSpanDeg = (clampedCount * RESERVE_SLOT_STEP_DEG) / 2;
+  const outerHalf = Math.min(173, halfSpanDeg + 5);
+  const innerHalf = Math.min(176, halfSpanDeg + 11);
+  const ctrlHalf = Math.min(178, halfSpanDeg + 14.5);
+
+  const innerTop = polarToCartesian(CX, CY, RESERVE_INNER_HOUSING_R, -innerHalf);
+  const innerBottom = polarToCartesian(CX, CY, RESERVE_INNER_HOUSING_R, innerHalf);
+  const outerTop = polarToCartesian(CX, CY, RESERVE_OUTER_HOUSING_R, -outerHalf);
+  const outerBottom = polarToCartesian(CX, CY, RESERVE_OUTER_HOUSING_R, outerHalf);
+  const topCtrl = polarToCartesian(CX, CY, 108, -ctrlHalf);
+  const bottomCtrl = polarToCartesian(CX, CY, 108, ctrlHalf);
+
+  const outerLargeArc = outerHalf * 2 > 180 ? '1' : '0';
+  const innerLargeArc = innerHalf * 2 > 180 ? '1' : '0';
+
   return [
     `M ${innerTop.x.toFixed(2)} ${innerTop.y.toFixed(2)}`,
     `Q ${topCtrl.x.toFixed(2)} ${topCtrl.y.toFixed(2)} ${outerTop.x.toFixed(2)} ${outerTop.y.toFixed(2)}`,
-    `A ${outerR} ${outerR} 0 0 1 ${outerBottom.x.toFixed(2)} ${outerBottom.y.toFixed(2)}`,
+    `A ${RESERVE_OUTER_HOUSING_R} ${RESERVE_OUTER_HOUSING_R} 0 ${outerLargeArc} 1 ${outerBottom.x.toFixed(2)} ${outerBottom.y.toFixed(2)}`,
     `Q ${bottomCtrl.x.toFixed(2)} ${bottomCtrl.y.toFixed(2)} ${innerBottom.x.toFixed(2)} ${innerBottom.y.toFixed(2)}`,
-    `A ${innerR} ${innerR} 0 0 0 ${innerTop.x.toFixed(2)} ${innerTop.y.toFixed(2)}`,
+    `A ${RESERVE_INNER_HOUSING_R} ${RESERVE_INNER_HOUSING_R} 0 ${innerLargeArc} 0 ${innerTop.x.toFixed(2)} ${innerTop.y.toFixed(2)}`,
     'Z',
   ].join(' ');
-})();
-
-// Two concentric curved capsule slots stacked along the coupled right crescent:
-// slotIdx 0 (lower capsule) unlocks at Round 3; slotIdx 1 (upper capsule) unlocks at Round 5
-const RESERVE_CAPSULE_SLOTS = [
-  {
-    slotIdx: 0,
-    startDeg: 7.5,
-    endDeg: 31.5,
-    midDeg: 19.5,
-    unlockRound: 3,
-    unlockHint: 'R3',
-    pathD: describeArcPath(CX, CY, RESERVE_ARC_RADIUS, 7.5, 31.5),
-  },
-  {
-    slotIdx: 1,
-    startDeg: -31.5,
-    endDeg: -7.5,
-    midDeg: -19.5,
-    unlockRound: 5,
-    unlockHint: 'R5',
-    pathD: describeArcPath(CX, CY, RESERVE_ARC_RADIUS, -31.5, -7.5),
-  },
-] as const;
+}
 
 /**
- * Radial Skill Mana Fractal Ring (3 base Main Fractals + dynamic expansion for future cards)
+ * Computes fixed-size (36° pitch) Reserve Mana chambers expanding symmetrically from the right (0°):
+ * - 2 bars:  ±18° (72° arc)
+ * - 4 bars:  ±18°, ±54° (144° arc)
+ * - 6 bars:  ±18°, ±54°, ±90° (216° arc)
+ * - 8 bars:  ±18°, ±54°, ±90°, ±126° (288° arc)
+ * - 10 bars: ±18°, ±54°, ±90°, ±126°, ±162° (full 360° circle around the button)
+ * Odd counts (3, 5, 7, 9) center symmetrically at 0° plus balanced ±36° pairs.
+ */
+function buildSymmetricReserveSlots(totalSlots: number) {
+  const count = Math.max(MAX_SKILL_MANA, Math.min(MAX_EXPANDED_RESERVE_MANA, totalSlots));
+  const halfArc = RESERVE_SLOT_ARC_DEG / 2;
+  const isOdd = count % 2 === 1;
+
+  return Array.from({ length: count }, (_, slotIdx) => {
+    let midDeg: number;
+    if (isOdd) {
+      if (slotIdx === 0) {
+        midDeg = 0;
+      } else {
+        const pairStep = Math.ceil(slotIdx / 2);
+        midDeg = (slotIdx % 2 === 1 ? 1 : -1) * (pairStep * RESERVE_SLOT_STEP_DEG);
+      }
+    } else {
+      const pairIdx = Math.floor(slotIdx / 2);
+      // slotIdx 0 -> lower right (+18°), slotIdx 1 -> upper right (-18°), then ±54°, ±90°, ±126°, ±162°
+      midDeg = (slotIdx % 2 === 0 ? 1 : -1) * (RESERVE_SLOT_STEP_DEG / 2 + pairIdx * RESERVE_SLOT_STEP_DEG);
+    }
+
+    const startDeg = midDeg - halfArc;
+    const endDeg = midDeg + halfArc;
+    return {
+      slotIdx,
+      startDeg,
+      endDeg,
+      midDeg,
+      unlockRound: slotIdx === 0 ? 3 : slotIdx === 1 ? 5 : 1,
+      unlockHint: slotIdx === 0 ? 'R3' : slotIdx === 1 ? 'R5' : `+${slotIdx - 1}`,
+      pathD: describeArcPath(CX, CY, RESERVE_ARC_RADIUS, startDeg, endDeg),
+    };
+  });
+}
+
+/**
+ * Radial Skill Mana Fractal Ring (4 base Main Fractals + dynamic expansion for future cards)
  * encircling the Pass Turn / Attack / Defend Nexus Orb, with a sculpted concentric Reserve
- * Mana crescent wing coupled directly onto the right rim of the circular bezel.
+ * Mana outer dial that expands symmetrically from the right rim up to 10 bars (full 360° circle).
  *
  * Unlock schedule:
  * - Round 1–2: 1 Main Fractal,  0 Reserve slots (1 total)
  * - Round 3–4: 2 Main Fractals, 1 Reserve slot  (3 total)
- * - Round 5+:  3 Main Fractals, 2 Reserve slots (5 total)
- * - Future card bonuses always expand the Main ring dynamically (4, 5, ...).
+ * - Round 5–6: 3 Main Fractals, 2 Reserve slots (5 total)
+ * - Round 7+:  4 Main Fractals, 2 Reserve slots (6 total)
+ * - Árbitro do Cósmos expands Reserve slots (+2 each, up to 10 bars completing the full ring).
  */
 export const ManaNexusRing: React.FC<ManaNexusRingProps> = ({
   mana,
@@ -115,20 +155,42 @@ export const ManaNexusRing: React.FC<ManaNexusRingProps> = ({
   round = 1,
   freeSkillMana = false,
   previewCard = null,
+  manaCostReduction = 0,
   compact = false,
   children,
 }) => {
-  const effectiveMaxReserve = Math.max(
-    0,
-    Math.min(
-      MAX_SKILL_MANA,
+  const effectiveMaxReserve = Math.min(
+    MAX_EXPANDED_RESERVE_MANA,
+    Math.max(
+      0,
       Math.floor(typeof maxReserve === 'number' ? maxReserve : getMaxReserveManaForRound(round))
     )
   );
+  const totalReserveSlots = Math.min(
+    MAX_EXPANDED_RESERVE_MANA,
+    Math.max(MAX_SKILL_MANA, effectiveMaxReserve)
+  );
+  const isFullReserveCircle = totalReserveSlots >= MAX_EXPANDED_RESERVE_MANA;
   const clampedMax = Math.max(1, Math.floor(maxMana || 1));
   const totalMainRingSlots = Math.max(BASE_MAX_MAIN_MANA, clampedMax);
   const clampedMana = Math.max(0, Math.min(clampedMax, Math.floor(mana)));
   const clampedSkill = Math.max(0, Math.min(effectiveMaxReserve, Math.floor(skillMana)));
+
+  const reserveCapsuleSlots = useMemo(
+    () => buildSymmetricReserveSlots(totalReserveSlots),
+    [totalReserveSlots]
+  );
+
+  const reserveHousingPath = useMemo(
+    () => (isFullReserveCircle ? '' : buildSymmetricReserveHousingPath(totalReserveSlots)),
+    [isFullReserveCircle, totalReserveSlots]
+  );
+
+  const reserveRidgeArcPath = useMemo(() => {
+    if (isFullReserveCircle) return '';
+    const outerHalf = Math.min(171, (totalReserveSlots * RESERVE_SLOT_STEP_DEG) / 2 + 3);
+    return describeArcPath(CX, CY, 110.2, -outerHalf, outerHalf);
+  }, [isFullReserveCircle, totalReserveSlots]);
 
   const segments = useMemo(() => {
     const step = 360 / totalMainRingSlots;
@@ -153,7 +215,8 @@ export const ManaNexusRing: React.FC<ManaNexusRingProps> = ({
         { mana: clampedMana, skillMana: clampedSkill },
         skillPreview.tier,
         'skill',
-        skillPreview
+        skillPreview,
+        manaCostReduction
       )
     : null;
 
@@ -208,7 +271,7 @@ export const ManaNexusRing: React.FC<ManaNexusRingProps> = ({
 
   const tooltipText = freeSkillMana
     ? 'Arena de Testes · Mana Livre ATIVA: habilidades podem ser conjuradas sem gastar Fractais de Mana.'
-    : `Fractais de Mana (Exclusivo para Habilidades): ${clampedMana}/${clampedMax} Principais · ${clampedSkill}/${effectiveMaxReserve} Reserva (Total: ${clampedMana + clampedSkill}/${clampedMax + effectiveMaxReserve}). R1–2: 1 Princ. · R3–4: 2 Princ. + 1 Res. · R5+: 3 Princ. + 2 Res. Sobras de Principais vão para a Reserva desbloqueada.`;
+    : `Fractais de Mana (Exclusivo para Habilidades): ${clampedMana}/${clampedMax} Principais · ${clampedSkill}/${effectiveMaxReserve} Reserva (Total: ${clampedMana + clampedSkill}/${clampedMax + effectiveMaxReserve}). R1–2: 1 Princ. · R3–4: 2 Princ. + 1 Res. · R5–6: 3 Princ. + 2 Res. · R7+: 4 Princ. + 2 Res. Sobras de Principais vão para a Reserva desbloqueada.`;
 
   const idPrefix = compact ? 'mnr-c' : 'mnr-d';
 
@@ -241,26 +304,56 @@ export const ManaNexusRing: React.FC<ManaNexusRingProps> = ({
           {`Reserva de Mana acoplada: ${clampedSkill}/${effectiveMaxReserve} (R3 libera 1º slot · R5 libera 2º slot). Sobras dos Fractais Principais fluem para a Reserva na virada da rodada.`}
         </title>
 
-        {/* Sculpted crescent bracket fused directly onto the right edge of the orb ring */}
-        <path
-          d={RESERVE_CRESCENT_HOUSING_PATH}
-          fill={`url(#${idPrefix}-res-housing)`}
-          stroke={housingStroke}
-          strokeWidth={compact ? '2.4' : '2.2'}
-          strokeLinejoin="round"
-        />
+        {/* Sculpted crescent bracket (2..9 bars) OR full 360° circular ring housing (10 bars) */}
+        {isFullReserveCircle ? (
+          <>
+            <circle
+              cx={CX}
+              cy={CY}
+              r={RESERVE_ARC_RADIUS}
+              fill="none"
+              stroke={`url(#${idPrefix}-res-housing)`}
+              strokeWidth={RESERVE_OUTER_HOUSING_R - RESERVE_INNER_HOUSING_R}
+            />
+            <circle
+              cx={CX}
+              cy={CY}
+              r={RESERVE_OUTER_HOUSING_R}
+              fill="none"
+              stroke={housingStroke}
+              strokeWidth={compact ? '2.4' : '2.2'}
+            />
+            <circle
+              cx={CX}
+              cy={CY}
+              r="110.2"
+              fill="none"
+              stroke="rgba(186,230,253,0.18)"
+              strokeWidth="1"
+            />
+          </>
+        ) : (
+          <>
+            <path
+              d={reserveHousingPath}
+              fill={`url(#${idPrefix}-res-housing)`}
+              stroke={housingStroke}
+              strokeWidth={compact ? '2.4' : '2.2'}
+              strokeLinejoin="round"
+            />
+            {/* Subtle inner metallic ridge along the outer curve of the expanding arc */}
+            <path
+              d={reserveRidgeArcPath}
+              fill="none"
+              stroke="rgba(186,230,253,0.18)"
+              strokeWidth="1"
+              strokeLinecap="round"
+            />
+          </>
+        )}
 
-        {/* Subtle inner metallic ridge along the outer curve of the crescent */}
-        <path
-          d={describeArcPath(CX, CY, 110.2, -39, 39)}
-          fill="none"
-          stroke="rgba(186,230,253,0.18)"
-          strokeWidth="1"
-          strokeLinecap="round"
-        />
-
-        {/* Two curved capsule chambers stacked inside the crescent */}
-        {RESERVE_CAPSULE_SLOTS.map((slot) => {
+        {/* Curved capsule chambers stacked inside the crescent (2 base + dynamic bonus slots) */}
+        {reserveCapsuleSlots.map((slot) => {
           const isLocked = !freeSkillMana && slot.slotIdx >= effectiveMaxReserve;
           const isFilled = freeSkillMana || (!isLocked && slot.slotIdx < clampedSkill);
           const isPreviewSpend =
@@ -391,10 +484,10 @@ export const ManaNexusRing: React.FC<ManaNexusRingProps> = ({
         title={tooltipText}
         aria-label={`Fractais de Mana para Habilidades: ${clampedMana} de ${clampedMax} principais, ${clampedSkill} de ${effectiveMaxReserve} reserva`}
       >
-        {/* Radial Skill Mana Ring with Coupled Right Crescent Reserve Wing (Mobile) */}
-        <div className="relative w-[116px] h-[97px] sm:w-[130px] sm:h-[108px] shrink-0">
+        {/* Radial Skill Mana Ring with Symmetrically Expanding Outer Reserve Ring (Mobile) */}
+        <div className="relative w-[114px] h-[114px] sm:w-[126px] sm:h-[126px] shrink-0">
           <svg
-            viewBox="0 0 216 180"
+            viewBox="0 0 232 232"
             className="absolute inset-0 w-full h-full pointer-events-none overflow-visible"
             aria-hidden="true"
           >
@@ -464,11 +557,11 @@ export const ManaNexusRing: React.FC<ManaNexusRingProps> = ({
                 />
               );
             })}
-            <polygon points="178.5,90 173.5,86.5 170.5,90 173.5,93.5" fill="#fbbf24" opacity="0.85" />
+            <polygon points="204.5,116 199.5,112.5 196.5,116 199.5,119.5" fill="#fbbf24" opacity="0.85" />
           </svg>
           <div
             className="absolute z-10 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center"
-            style={{ left: '41.6667%', top: '50%' }}
+            style={{ left: '50%', top: '50%' }}
           >
             {children}
           </div>
@@ -518,15 +611,15 @@ export const ManaNexusRing: React.FC<ManaNexusRingProps> = ({
       title={tooltipText}
       aria-label={`Fractais de Mana para Habilidades: ${clampedMana} de ${clampedMax} principais, ${clampedSkill} de ${effectiveMaxReserve} reserva`}
     >
-      {/* Unified Radial Skill Mana Ring + Coupled Right Reserve Crescent */}
+      {/* Unified Radial Skill Mana Ring + Symmetrically Expanding Outer Reserve Dial (up to 10 bars = 360°) */}
       <div
         data-tutorial-target="action-orb"
-        className="relative w-[158px] h-[132px] lg:w-[174px] lg:h-[145px] shrink-0"
+        className="relative w-[158px] h-[158px] lg:w-[174px] lg:h-[174px] shrink-0"
       >
         {/* Ambient aura behind the radial instrument */}
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute top-2 bottom-2 left-2 w-[78%] rounded-full blur-md transition-colors duration-300 ${
+          className={`pointer-events-none absolute inset-3 rounded-full blur-md transition-colors duration-300 ${
             freeSkillMana
               ? 'bg-emerald-400/28'
               : isInsufficient
@@ -538,7 +631,7 @@ export const ManaNexusRing: React.FC<ManaNexusRingProps> = ({
         />
 
         <svg
-          viewBox="0 0 216 180"
+          viewBox="0 0 232 232"
           className="absolute inset-0 w-full h-full overflow-visible"
           aria-hidden="true"
         >
@@ -611,10 +704,10 @@ export const ManaNexusRing: React.FC<ManaNexusRingProps> = ({
           />
 
           {/* 4 Cardinal compass diamond ticks */}
-          <polygon points="90,1.5 93.5,6.5 90,9.5 86.5,6.5" fill="#38bdf8" opacity="0.85" className="pointer-events-none" />
-          <polygon points="90,178.5 93.5,173.5 90,170.5 86.5,173.5" fill="#38bdf8" opacity="0.85" className="pointer-events-none" />
-          <polygon points="1.5,90 6.5,86.5 9.5,90 6.5,93.5" fill="#fbbf24" opacity="0.8" className="pointer-events-none" />
-          <polygon points="178.5,90 173.5,86.5 170.5,90 173.5,93.5" fill="#fbbf24" opacity="0.85" className="pointer-events-none" />
+          <polygon points="116,27.5 119.5,32.5 116,35.5 112.5,32.5" fill="#38bdf8" opacity="0.85" className="pointer-events-none" />
+          <polygon points="116,204.5 119.5,199.5 116,196.5 112.5,199.5" fill="#38bdf8" opacity="0.85" className="pointer-events-none" />
+          <polygon points="27.5,116 32.5,112.5 35.5,116 32.5,119.5" fill="#fbbf24" opacity="0.8" className="pointer-events-none" />
+          <polygon points="204.5,116 199.5,112.5 196.5,116 199.5,119.5" fill="#fbbf24" opacity="0.85" className="pointer-events-none" />
 
           {/* Segmented Main Mana Fractal Arcs (3 base + dynamic bonus expansion) */}
           {segments.map((seg) => {
@@ -701,7 +794,7 @@ export const ManaNexusRing: React.FC<ManaNexusRingProps> = ({
         {/* Center Core: Pass Turn / Attack / Defend Nexus Orb */}
         <div
           className="absolute z-10 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center"
-          style={{ left: '41.6667%', top: '50%' }}
+          style={{ left: '50%', top: '50%' }}
         >
           {children}
         </div>
@@ -798,11 +891,9 @@ export const OpponentManaCompactMeter: React.FC<OpponentManaCompactMeterProps> =
 }) => {
   const effectiveMaxReserve = Math.max(
     0,
-    Math.min(
-      MAX_SKILL_MANA,
-      Math.floor(typeof maxReserve === 'number' ? maxReserve : getMaxReserveManaForRound(round))
-    )
+    Math.floor(typeof maxReserve === 'number' ? maxReserve : getMaxReserveManaForRound(round))
   );
+  const totalReservePrisms = Math.max(MAX_SKILL_MANA, effectiveMaxReserve);
   const clampedMax = Math.max(1, Math.floor(maxMana || 1));
   const totalMainSlots = Math.max(BASE_MAX_MAIN_MANA, clampedMax);
   const clampedMana = Math.max(0, Math.min(clampedMax, Math.floor(mana)));
@@ -860,13 +951,13 @@ export const OpponentManaCompactMeter: React.FC<OpponentManaCompactMeterProps> =
         })}
       </div>
 
-      {/* Bottom Row: Reserve Prisms (2 slots; locked until R3 / R5) */}
+      {/* Bottom Row: Reserve Prisms (2 base + dynamic bonus up to 10) */}
       <div className="w-full flex items-center justify-between gap-1 pt-0.5 border-t border-slate-800/80">
-        <span className="text-[8.5px] font-serif font-bold uppercase tracking-wider text-violet-300 leading-none">
+        <span className="text-[8.5px] font-serif font-bold uppercase tracking-wider text-violet-300 leading-none shrink-0">
           {compact ? 'Res.' : 'Reserva'}
         </span>
-        <div className="flex items-center gap-1.5">
-          {Array.from({ length: MAX_SKILL_MANA }).map((_, idx) => {
+        <div className="flex items-center justify-end flex-wrap gap-1">
+          {Array.from({ length: Math.min(MAX_EXPANDED_RESERVE_MANA, totalReservePrisms) }).map((_, idx) => {
             const isLocked = idx >= effectiveMaxReserve;
             const isFilled = !isLocked && idx < clampedSkill;
             return (

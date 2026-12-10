@@ -26,6 +26,8 @@ import { sound } from '../services/soundEffects';
 import { getRankInfo } from '../utils/rankSystem';
 import { useRankPolicy } from '../services/rankPolicyService';
 import { useCloudPlayerState, type MatchCompletionRewardsDTO } from '../services/accountApi';
+import type { CardInstance } from '../types/game';
+import { VictoryAscensionShowcase } from './VictoryAscensionShowcase';
 
 export type RematchRequestStatus = 'idle' | 'requested' | 'declined';
 
@@ -40,6 +42,7 @@ interface GameOverModalProps {
   rankDelta?: number | null;
   currentRankPoints?: number;
   matchRewards?: MatchCompletionRewardsDTO | null;
+  victoryCards?: CardInstance[];
   isOnlinePvp?: boolean;
   isTutorialMode?: boolean;
   tutorialRewardResult?: {
@@ -95,6 +98,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   rankDelta = null,
   currentRankPoints = 0,
   matchRewards = null,
+  victoryCards = [],
   isOnlinePvp = false,
   isTutorialMode = false,
   tutorialRewardResult = null,
@@ -176,6 +180,16 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
     playerBlockedFromTier: playerState?.rankBlockFromTier,
     hasPlayedRanked,
   });
+
+  const previousRankInfo =
+    matchType === 'ranked' && (effectiveRankDelta ?? 0) > 0
+      ? getRankInfo(Math.max(0, currentRankPoints - (effectiveRankDelta ?? 0)), {
+          globalBlockedFromTier: rankPolicy.blockedFromTier,
+          playerBlockedTotal: playerState?.rankBlockedTotal,
+          playerBlockedFromTier: playerState?.rankBlockFromTier,
+          hasPlayedRanked: !matchRewards?.firstRankedPlacement,
+        })
+      : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/92 backdrop-blur-md p-3 sm:p-4 animate-in fade-in duration-300 select-none overflow-y-auto">
@@ -307,7 +321,9 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
       {/* Main Modal Card */}
       <div
-        className={`relative my-auto w-full max-w-md max-h-[94dvh] overflow-y-auto rounded-3xl border-2 transition-all p-5 sm:p-6 text-center text-stone-200 shadow-2xl flex flex-col items-center ${
+        className={`relative my-auto w-full ${
+          isPlayerWinner ? 'max-w-lg' : 'max-w-md'
+        } max-h-[94dvh] overflow-y-auto rounded-3xl border-2 transition-all p-5 sm:p-6 text-center text-stone-200 shadow-2xl flex flex-col items-center ${
           isPlayerWinner
             ? 'border-amber-400 bg-gradient-to-b from-amber-950/95 via-stone-950/95 to-black shadow-[0_0_70px_rgba(245,158,11,0.45)] animate-in zoom-in-90 duration-300'
             : isDraw
@@ -432,6 +448,18 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             ? 'Ambos os líderes duelaram até a última consequência e seus destinos encerraram em equilíbrio cósmico perfeito.'
             : 'Sua barra de vida sofreu sobrecarga crítica e explodiu no campo de batalha.'}
         </p>
+
+        {/* Framer Motion Victory Ascension Showcase (Winning Board Cards + Rank Crest) */}
+        {isPlayerWinner && (
+          <VictoryAscensionShowcase
+            winningCards={victoryCards}
+            rankInfo={rankInfo}
+            previousRankInfo={previousRankInfo}
+            rankDelta={effectiveRankDelta}
+            isRankedMatch={matchType === 'ranked'}
+            firstRankedPlacement={Boolean(matchRewards?.firstRankedPlacement)}
+          />
+        )}
 
         {/* RANKED PROGRESS CARD (IF RANKED MODE) */}
         {matchType === 'ranked' ? (

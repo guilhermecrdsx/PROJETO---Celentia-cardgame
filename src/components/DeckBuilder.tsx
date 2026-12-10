@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { CARD_TEMPLATES } from '../data/cards';
+import { CARD_TEMPLATES, isTestingArenaOnlyCard } from '../data/cards';
 import { CardTemplate, KingdomType, TierType, ElementType } from '../types/game';
 import { createCardInstance, DECK_PRESETS, DEFAULT_DECK_IDS } from '../logic/deckFactory';
 import { CardView } from './CardView';
@@ -84,7 +84,7 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
 
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>(() => {
     if (activeSlot && Array.isArray(activeSlot.cardIds) && activeSlot.cardIds.length === 20) {
-      return [...activeSlot.cardIds];
+      return activeSlot.cardIds.filter((id) => !isTestingArenaOnlyCard(id));
     }
     return [];
   });
@@ -102,7 +102,9 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
     const slot = accountSlots.find((s) => s.slotId === targetId) || accountSlots[0];
     setActiveSlotState(slot.slotId);
     setDeckName(slot.name);
-    setSelectedCardIds(slot.cardIds.length === 20 ? [...slot.cardIds] : []);
+    setSelectedCardIds(
+      slot.cardIds.length === 20 ? slot.cardIds.filter((id) => !isTestingArenaOnlyCard(id)) : []
+    );
   }, [playerState?.uid]);
 
   // Filters
@@ -203,6 +205,15 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
   }, [selectedCardIds]);
 
   const handleAddCard = (templateId: string) => {
+    if (isTestingArenaOnlyCard(templateId)) {
+      sound.playTick();
+      showNotice(
+        'Carta em revisão: disponível exclusivamente na Arena de Testes.',
+        'warn',
+        3200
+      );
+      return;
+    }
     if (!isCardUnlocked(templateId)) {
       sound.playTick();
       showNotice(

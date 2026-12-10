@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { signInWithPopup, signOut, onAuthStateChanged } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../lib/firebase';
 import { PRESET_FIRE_LIGHTNING } from '../logic/deckFactory';
-import { CARD_TEMPLATES, isCardDisabled } from '../data/cards';
+import { CARD_TEMPLATES, isCardDisabled, isTestingArenaOnlyCard } from '../data/cards';
 
 import type { RankTier } from '../utils/rankMath';
 import type { PackType } from '../data/packs';
@@ -174,6 +174,7 @@ export function getCollectibleCards() {
   return CARD_TEMPLATES.filter(
     (c) =>
       !isCardDisabled(c) &&
+      !isTestingArenaOnlyCard(c) &&
       !c.isSpecialSummon &&
       !c.isToken &&
       !c.isSecret &&

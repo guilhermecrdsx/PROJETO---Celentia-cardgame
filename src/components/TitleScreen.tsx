@@ -202,7 +202,7 @@ const ELEMENTAL_PILLARS: ElementalPillarInfo[] = [
     beamColor: 'from-cyan-400/30 via-sky-400/10 to-transparent',
     borderGlow: 'border-cyan-400/50 shadow-[0_0_22px_rgba(34,211,238,0.4)]',
     accentHex: '#22d3ee',
-    lore: 'Domínio Glacial · Defesa Extra & Congelar',
+    lore: 'Domínio Glacial · Vida Extra & Congelar',
   },
 ];
 
@@ -438,7 +438,6 @@ const FloatingHolographicCard: React.FC<FloatingHolographicCardProps> = ({
               <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-stone-300 pt-0.5">
                 <span title="Vida">❤️ {card.hp}</span>
                 <span title="Ataque">⚔️ {card.atk}</span>
-                <span title="Defesa">🛡️ {card.def}</span>
                 {card.power > 0 && <span title="Poder">✨ {card.power}</span>}
               </div>
             </div>

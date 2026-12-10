@@ -104,10 +104,10 @@ export function getDefaultAwakenedPowerText(
   const lower = card.name.trim().toLowerCase();
 
   if (tid === 'm_bonetrus' || lower.includes('bonetrus')) {
-    return 'Ao início de cada rodada conflagra uma onda de gelo nos inimigos causando 9 (+50% da Defesa total) de dano e aplicando CONGELAR por 1 rodada. Se designado sozinho para um ataque, causa dano a todas as unidades inimigas (100% no defensor e 50% nas restantes; ou 75% em todas caso não seja defendido).';
+    return 'Ao início de cada rodada conflagra uma onda de gelo nos inimigos causando 9 (+25% da Vida Máxima) de dano e aplicando CONGELAR por 1 rodada. Se designado sozinho para um ataque, causa dano a todas as unidades inimigas (100% no defensor e 50% nas restantes; ou 75% em todas caso não seja defendido).';
   }
   if (tid === 'g_barao_well' || lower.includes('well')) {
-    return 'Recebe CURA e ROUBO DE VIDA pelo resto do combate. Além disso, a cada início de rodada, 2 inimigos aleatórios são atingidos por um raio de 15 de dano, aplicando ELETRIFICADO por 1 rodada (+20% de dano Elétrico recebido).';
+    return 'Recebe REGENERAÇÃO e ROUBO DE VIDA pelo resto do combate. Além disso, a cada início de rodada, 2 inimigos aleatórios são atingidos por um raio de 15 de dano, aplicando ELETRIFICADO por 1 rodada (+20% de dano Elétrico recebido).';
   }
   if (tid === 'g_craff' || lower.includes('craff')) {
     return 'Presença Rúnica elevada: permite invocar até 3 cartas por rodada, concede +40% da Vida Máxima de cada aliado na mesa em dano, gera um Rochedo na 3ª invocação da rodada e ganha +5 de Poder a cada vez que Rochedo for usado.';
@@ -119,19 +119,19 @@ export function getDefaultAwakenedPowerText(
     return 'Compartilha seu valor de Poder e entrega Furtivo a todos os aliados em campo, concede +10 de Poder às unidades Furtivas a cada nova rodada e desperta a condição exclusiva ETÉREO (só pode ser bloqueada por unidades Etéreas).';
   }
   if (tid === 'm_titano' || lower.includes('titano')) {
-    return 'Mantém Ataque-Duplo, recebe +20 de Poder permanente, passa a infligir SANGRAMENTO em todos os seus golpes e ENFRAQUECE (-40% dano por 2 rodadas) inimigos afligidos por SANGRAMENTO ao causar dano.';
+    return 'Recebe +20 de Poder.\nTitano agora causa SANGRAMENTO em seus ataques.';
   }
   if (tid === 'n_saniel' || tid === 'n_seniel' || (lower.includes('saniel') && !lower.includes('jurisdição'))) {
     return 'Absorve permanentemente todos os atributos e condições benéficas de cada unidade inimiga que eliminar em combate, somando 50% de todo Poder absorvido ao seu Ataque, e gera "Jurisdição de Saniel" fugaz a cada 2 rodadas.';
   }
   if (tid === 'n_helio' || lower.includes('hélio') || lower.includes('helio')) {
-    return 'Ao ser designado sozinho para um ataque, DOBRA o seu valor de Ataque. Se eliminar o defensor, restaura Resistência e cura +1 à Vida do Jogador.';
+    return 'Ao ser designado sozinho para um ataque, DOBRA o seu valor de Ataque. Se eliminar o defensor, restaura 20 de Vida e cura +1 à Vida do Jogador.';
   }
   if (tid === 'n_o_sol' || lower.startsWith('o sol')) {
     return 'O ABSOLUTO: O Sol colapsa em sua verdadeira forma de Buraco Negro. Atributos em escala INFINITO (∞), torna-se IMORTAL, OBLITERA todas as unidades que atacarem ou defenderem e drena 1 de vida do jogador inimigo a cada rodada.';
   }
   if (tid === 'g_lunario' || lower.includes('lunario') || lower.includes('lunário')) {
-    return 'Devorador de Sonhos: no início de cada nova rodada, consome o efeito SONO de todas as unidades em campo (+5/+5 de Sapiência e Poder por SONO e 7 de dano à Resistência), mantém Pele de Prata (15% Redução de dano) e gera 1 Letargia Lunar fugaz na mão a cada 2 rodadas.';
+    return 'Devorador de Sonhos: no início de cada nova rodada, consome o efeito SONO de todas as unidades em campo (+5/+5 de Sapiência e Poder por SONO e 7 de dano à Vida), mantém Pele de Prata (15% Redução de dano) e gera 1 Letargia Lunar fugaz na mão a cada 2 rodadas.';
   }
   if (tid === 'g_a_lua' || lower.startsWith('a lua')) {
     return 'A EMINENTE: A Lua revela sua forma sanguinária e aniquiladora. Atributos em escala INFINITO (∞), IMORTAL, aplica SONO em todos os inimigos a cada rodada, faz Lunario OBLITERAR alvos ao consumir SONO e drena 1 de vida inimiga por rodada.';
@@ -223,7 +223,7 @@ export function getAscensionTheme(
       ctaText: 'text-slate-950',
       particleColors: ['#ffffff', '#e0f2fe', '#7dd3fc', '#38bdf8', '#0284c7'],
       particleShape: 'shard',
-      statHighlight: 'Onda Glacial (9 + 50% Def) · Nevasca em Área (100%/50% ou 75%)',
+      statHighlight: 'Onda Glacial (9 + 25% Vida Máx.) · Nevasca em Área (100%/50% ou 75%)',
     };
   }
 
@@ -250,7 +250,7 @@ export function getAscensionTheme(
       ctaText: 'text-stone-950',
       particleColors: ['#fef9c3', '#fde047', '#facc15', '#93c5fd', '#38bdf8'],
       particleShape: 'spark',
-      statHighlight: 'Cura + Roubo de Vida · Raios de 15 Dano / Rodada',
+      statHighlight: 'Regeneração + Roubo de Vida · Raios de 15 Dano / Rodada',
     };
   }
 
@@ -358,7 +358,7 @@ export function getAscensionTheme(
       ctaText: 'text-slate-950',
       particleColors: ['#cffafe', '#67e8f9', '#22d3ee', '#0ea5e9', '#fb7185'],
       particleShape: 'ring_dot',
-      statHighlight: 'Ataque-Duplo · +20 Poder · Sangramento & Enfraquecer (-40%)',
+      statHighlight: '+20 Poder · Causa SANGRAMENTO em seus ataques',
     };
   }
 
@@ -412,7 +412,7 @@ export function getAscensionTheme(
       ctaText: 'text-stone-950',
       particleColors: ['#ffedd5', '#fde047', '#fbbf24', '#fb923c', '#ef4444'],
       particleShape: 'ember',
-      statHighlight: 'Ataque Dobrado (Sozinho) · Cura Resistência & +1 Vida',
+      statHighlight: 'Ataque Dobrado (Sozinho) · Cura 20 Vida & +1 Vida Jogador',
     };
   }
 

@@ -56,8 +56,8 @@ export const ELEMENT_CONFIG: Record<
     border: 'border-orange-600/50',
     glow: 'rgba(234, 88, 12, 0.4)',
     icon: '🔥',
-    strongVs: 'Dano Máximo (Dano = Ataque + Poder)',
-    weakVs: 'Resistência = Vida + Defesa',
+    strongVs: 'Dano Máximo (Ataque + 100% Poder)',
+    weakVs: 'Vida Pura (sem Vida Extra de classe)',
   },
   Água: {
     name: 'Água',
@@ -66,8 +66,8 @@ export const ELEMENT_CONFIG: Record<
     border: 'border-sky-600/50',
     glow: 'rgba(2, 132, 199, 0.4)',
     icon: '💧',
-    strongVs: 'Resistência Reforçada (+50% Poder)',
-    weakVs: 'Dano = Ataque + 50% Poder',
+    strongVs: 'Dano = Ataque + 75% Poder',
+    weakVs: 'Vida Máx. + 50% Poder como Vida Extra',
   },
   Telúrico: {
     name: 'Telúrico',
@@ -76,8 +76,8 @@ export const ELEMENT_CONFIG: Record<
     border: 'border-emerald-600/50',
     glow: 'rgba(5, 150, 105, 0.4)',
     icon: '🌿',
-    strongVs: 'Vida & Defesa Extras (+50% Poder na Vida e +50% Poder na Defesa)',
-    weakVs: 'Dano = Ataque puro',
+    strongVs: 'Dano = Ataque + 25% Vida Máx.',
+    weakVs: 'Vida Máx. + 75% Poder como Vida Extra',
   },
   Terra: {
     name: 'Telúrico',
@@ -86,8 +86,8 @@ export const ELEMENT_CONFIG: Record<
     border: 'border-emerald-600/50',
     glow: 'rgba(5, 150, 105, 0.4)',
     icon: '🌿',
-    strongVs: 'Vida & Defesa Extras (+50% Poder na Vida e +50% Poder na Defesa)',
-    weakVs: 'Dano = Ataque puro',
+    strongVs: 'Dano = Ataque + 25% Vida Máx.',
+    weakVs: 'Vida Máx. + 75% Poder como Vida Extra',
   },
   Elétrico: {
     name: 'Elétrico',
@@ -106,8 +106,8 @@ export const ELEMENT_CONFIG: Record<
     border: 'border-purple-600/50',
     glow: 'rgba(147, 51, 234, 0.4)',
     icon: '✨',
-    strongVs: 'Ataque Arcano (Dano = 100% Poder)',
-    weakVs: 'Sem Ataque Físico (-)',
+    strongVs: 'Ataque Arcano (100% Poder + Ataque)',
+    weakVs: 'Vida Pura (foco em Poder e Habilidades)',
   },
   Cósmico: {
     name: 'Cósmico',
@@ -116,7 +116,7 @@ export const ELEMENT_CONFIG: Record<
     border: 'border-indigo-400/60',
     glow: 'rgba(99, 102, 241, 0.5)',
     icon: '🧬',
-    strongVs: 'Poder e Sapiência (Resistência = Sapiência)',
+    strongVs: 'Poder e Sapiência (Dano = 100% Poder · Vida = Sapiência)',
     weakVs: 'Imune a buffs não-cósmicos e Queimadura',
   },
   Gelo: {
@@ -126,8 +126,8 @@ export const ELEMENT_CONFIG: Record<
     border: 'border-cyan-500/50',
     glow: 'rgba(6, 182, 212, 0.45)',
     icon: '❄️',
-    strongVs: 'Defesa Extra (+50% Poder) & Dano Extra (+25% Defesa)',
-    weakVs: 'Sem Ataque Arcano direto',
+    strongVs: 'Dano = Ataque + 15% Vida Máx. + 25% Poder',
+    weakVs: 'Vida Máx. + 20% Poder como Vida Extra',
   },
   Divino: {
     name: 'Divino',
@@ -136,8 +136,8 @@ export const ELEMENT_CONFIG: Record<
     border: 'border-amber-300/70',
     glow: 'rgba(251, 191, 36, 0.55)',
     icon: '⚜️',
-    strongVs: 'Invocação Antecipada & Dano Adicional (+80% Poder)',
-    weakVs: 'Resistência = Vida + Defesa',
+    strongVs: 'Invocação Antecipada & Dano = Ataque + 80% Poder',
+    weakVs: 'Sinergia sagrada com Vida Pura',
   },
   Sombrio: {
     name: 'Sombrio',
@@ -146,8 +146,8 @@ export const ELEMENT_CONFIG: Record<
     border: 'border-fuchsia-500/65',
     glow: 'rgba(168, 85, 247, 0.6)',
     icon: '🌑',
-    strongVs: 'Dano Crítico Sombrio (50% do Poder direto na Vida)',
-    weakVs: 'Com Crítico ativo: Dano normal na Vida + 50% do Poder atual',
+    strongVs: 'Ataque + 50% Poder como Dano Verdadeiro/Direto na Vida',
+    weakVs: 'Ignora Escudo, Tenacidade e mitigadores (exceto Barreira)',
   },
   Neutro: {
     name: 'Neutro',
@@ -156,8 +156,8 @@ export const ELEMENT_CONFIG: Record<
     border: 'border-slate-500/50',
     glow: 'rgba(148, 163, 184, 0.3)',
     icon: '🧭',
-    strongVs: 'Estabilidade Pura (Dano = Ataque, Resistência = Vida + Defesa)',
-    weakVs: 'Sem bônus elemental',
+    strongVs: 'Poder Somado (+100% Poder em Vida Máx. e Ataque)',
+    weakVs: 'Dano = Ataque (potencializado pelo Poder)',
   },
   Nenhum: {
     name: 'Habilidade',
@@ -265,7 +265,9 @@ export const CONDITION_PILL_CONFIG: Record<
   ressurreicao: { label: 'RESSURREIÇÃO', bg: 'bg-[#f97316]', text: 'text-white', border: 'border-orange-400' },
   revelar: { label: 'REVELAR', bg: 'bg-[#16a34a]', text: 'text-white', border: 'border-emerald-400' },
   revelacao: { label: 'REVELAR', bg: 'bg-[#16a34a]', text: 'text-white', border: 'border-emerald-400' },
-  cura: { label: 'CURA', bg: 'bg-[#a3e635]', text: 'text-black', border: 'border-lime-400' },
+  cura: { label: 'REGENERAÇÃO', bg: 'bg-[#a3e635]', text: 'text-black', border: 'border-lime-400' },
+  cura_instantanea: { label: 'CURA', bg: 'bg-[#e11d48]', text: 'text-white', border: 'border-rose-400' },
+  regeneracao: { label: 'REGENERAÇÃO', bg: 'bg-[#a3e635]', text: 'text-black', border: 'border-lime-400' },
   enfrentar: { label: 'ENFRENTAR', bg: 'bg-[#b91c1c]', text: 'text-amber-100', border: 'border-amber-400' },
   queimadura: { label: 'QUEIMANDO', bg: 'bg-[#ea580c]', text: 'text-white', border: 'border-orange-500' },
   queimando: { label: 'QUEIMANDO', bg: 'bg-[#ea580c]', text: 'text-white', border: 'border-orange-500' },
@@ -291,8 +293,11 @@ export const CONDITION_PILL_CONFIG: Record<
   corrosao: { label: 'CORROSÃO', bg: 'bg-[#1a2e05]', text: 'text-lime-200', border: 'border-lime-400' },
   sangramento: { label: 'SANGRAMENTO', bg: 'bg-[#4c0519]', text: 'text-rose-200', border: 'border-rose-400' },
   hemorragia: { label: 'HEMORRAGIA', bg: 'bg-[#7f1d1d]', text: 'text-red-100', border: 'border-red-400' },
+  escudo: { label: 'ESCUDO', bg: 'bg-[#0369a1]', text: 'text-sky-100', border: 'border-sky-300' },
   enfraquecido: { label: 'ENFRAQUECER', bg: 'bg-[#581c2c]', text: 'text-rose-200', border: 'border-rose-500' },
   enfraquecer: { label: 'ENFRAQUECER', bg: 'bg-[#581c2c]', text: 'text-rose-200', border: 'border-rose-500' },
+  berserker: { label: 'BERSERKER', bg: 'bg-[#9a3412]', text: 'text-orange-100', border: 'border-orange-400' },
+  check_mate: { label: 'CHECK MATE', bg: 'bg-[#7f1d1d]', text: 'text-amber-200', border: 'border-amber-400' },
 };
 
 export const CARD_FILENAME_MAP: Record<string, string> = {
@@ -410,6 +415,12 @@ export const CARD_ART_ALIASES: Record<string, string[]> = {
     '/cards/m_atlaziel.jpg',
     '/cards/atlaziel.jpg',
   ],
+  g_daniel_divino: [
+    '/cards/g_daniel_divino.jpg',
+    '/cards/daniel_divino.jpg',
+    '/cards/g_daniel.jpg',
+    '/cards/daniel.jpg',
+  ],
   n_barelio: ['/cards/n_barelio.jpg', '/cards/barelio.jpg', '/cards/g_barelio.jpg', '/cards/m_barelio.jpg'],
   g_gangnyr: ['/cards/g_gangnyr.jpg', '/cards/gangnyr.jpg', '/cards/m_gangnyr.jpg', '/cards/n_gangnyr.jpg'],
   m_hamelia: ['/cards/m_hamelia.jpg', '/cards/hamelia.jpg', '/cards/g_hamelia.jpg', '/cards/n_hamelia.jpg'],
@@ -477,6 +488,7 @@ export interface ResolveCardArtOptions {
   isLvl2?: boolean;
   isRevealedFaleziel?: boolean;
   isRedeemedAtlaziel?: boolean;
+  isDivineDaniel?: boolean;
   isPack?: boolean;
   name?: string;
 }
@@ -489,6 +501,8 @@ export function getCardArtPrimaryId(templateId: string, options?: ResolveCardArt
     ? 'm_faleziel'
     : options?.isRedeemedAtlaziel
     ? 'm_atlaziel_redimido'
+    : options?.isDivineDaniel
+    ? 'g_daniel_divino'
     : CARD_FILENAME_MAP[templateId] || templateId;
   const primaryId = options?.isLvl2 ? `${mappedBase}_lvl2` : mappedBase;
   return { baseId: mappedBase, primaryId };
@@ -513,6 +527,8 @@ export function getCardArtCandidates(templateId: string, options?: ResolveCardAr
     ? [CARD_ART_ALIASES[primaryId], CARD_ART_ALIASES[`${templateId}_lvl2`]]
     : options?.isRedeemedAtlaziel
     ? [CARD_ART_ALIASES['m_atlaziel_redimido'], CARD_ART_ALIASES[templateId], CARD_ART_ALIASES['m_atlaziel']]
+    : options?.isDivineDaniel
+    ? [CARD_ART_ALIASES['g_daniel_divino'], CARD_ART_ALIASES[templateId], CARD_ART_ALIASES['g_daniel']]
     : [CARD_ART_ALIASES[primaryId], CARD_ART_ALIASES[templateId], CARD_ART_ALIASES[baseId]];
 
   for (const group of primaryAliasGroups) {
@@ -809,6 +825,143 @@ export const THEMATIC_CARD_ART: Record<string, ThematicCardArt> = {
     ringColor: 'border-lime-400/85',
     glowColor: 'rgba(132, 204, 22, 0.72)',
     tagLabel: 'Fada Pútrida',
+  },
+  n_valtrax: {
+    icon: '🐉',
+    secondaryRune: '🔥',
+    backdropClass: 'from-orange-950/95 via-red-950/90 to-stone-950',
+    ringColor: 'border-amber-400/85',
+    glowColor: 'rgba(249, 115, 22, 0.78)',
+    tagLabel: 'Dragão da Égide Solar',
+  },
+  g_arbitro_cosmos: {
+    icon: '⚖️',
+    secondaryRune: '🌌',
+    backdropClass: 'from-indigo-950/95 via-violet-950/90 to-slate-950',
+    ringColor: 'border-indigo-300/85',
+    glowColor: 'rgba(129, 140, 248, 0.78)',
+    tagLabel: 'Árbitro do Éter',
+  },
+  token_drenar_eter: {
+    icon: '💎',
+    secondaryRune: '🌌',
+    backdropClass: 'from-violet-900/95 via-indigo-950/95 to-black',
+    ringColor: 'border-cyan-300/85',
+    glowColor: 'rgba(56, 189, 248, 0.75)',
+    tagLabel: 'Sifão Etéreo · Fugaz',
+  },
+  // Expansão Tier 1 Elemental
+  g_olga: {
+    icon: '🔥',
+    secondaryRune: '💥',
+    backdropClass: 'from-red-950/95 via-orange-950/90 to-stone-950',
+    ringColor: 'border-orange-400/85',
+    glowColor: 'rgba(234, 88, 12, 0.78)',
+    tagLabel: 'Piromante Ígnea',
+  },
+  n_hylz: {
+    icon: '☀️',
+    secondaryRune: '💚',
+    backdropClass: 'from-amber-950/95 via-orange-950/90 to-stone-950',
+    ringColor: 'border-amber-300/85',
+    glowColor: 'rgba(245, 158, 11, 0.78)',
+    tagLabel: 'Chama Purificadora',
+  },
+  m_nakar: {
+    icon: '🌊',
+    secondaryRune: '💠',
+    backdropClass: 'from-sky-950/95 via-cyan-950/90 to-slate-950',
+    ringColor: 'border-cyan-400/85',
+    glowColor: 'rgba(6, 182, 212, 0.78)',
+    tagLabel: 'Oráculo da Maré',
+  },
+  n_nelar: {
+    icon: '💧',
+    secondaryRune: '✨',
+    backdropClass: 'from-blue-950/95 via-sky-950/90 to-slate-950',
+    ringColor: 'border-sky-300/85',
+    glowColor: 'rgba(56, 189, 248, 0.76)',
+    tagLabel: 'Espelho Aquático',
+  },
+  n_wolem: {
+    icon: '❄️',
+    secondaryRune: '🧊',
+    backdropClass: 'from-cyan-950/95 via-sky-950/90 to-slate-950',
+    ringColor: 'border-cyan-300/85',
+    glowColor: 'rgba(34, 211, 238, 0.78)',
+    tagLabel: 'Sentinela Glacial',
+  },
+  m_calimar: {
+    icon: '🧊',
+    secondaryRune: '💎',
+    backdropClass: 'from-indigo-950/95 via-cyan-950/90 to-slate-950',
+    ringColor: 'border-sky-300/85',
+    glowColor: 'rgba(14, 165, 233, 0.78)',
+    tagLabel: 'Ceifador de Éter',
+  },
+  n_florelia: {
+    icon: '🌺',
+    secondaryRune: '🌿',
+    backdropClass: 'from-emerald-950/95 via-green-950/90 to-stone-950',
+    ringColor: 'border-emerald-400/85',
+    glowColor: 'rgba(16, 185, 129, 0.78)',
+    tagLabel: 'Guardiã Botânica',
+  },
+  token_planta_carnivora: {
+    icon: '🪴',
+    secondaryRune: '🧪',
+    backdropClass: 'from-lime-950/95 via-emerald-950/90 to-black',
+    ringColor: 'border-lime-400/85',
+    glowColor: 'rgba(132, 204, 22, 0.78)',
+    tagLabel: 'Brote Corrosivo',
+  },
+  g_leya: {
+    icon: '🐉',
+    secondaryRune: '🛡️',
+    backdropClass: 'from-emerald-950/95 via-amber-950/85 to-stone-950',
+    ringColor: 'border-emerald-300/85',
+    glowColor: 'rgba(52, 211, 153, 0.78)',
+    tagLabel: 'Dragoa do Baluarte',
+  },
+  n_wattax: {
+    icon: '🐉',
+    secondaryRune: '⚡',
+    backdropClass: 'from-yellow-950/95 via-amber-950/90 to-slate-950',
+    ringColor: 'border-yellow-300/90',
+    glowColor: 'rgba(250, 204, 21, 0.82)',
+    tagLabel: 'Dragão Voltaico',
+  },
+  m_syn: {
+    icon: '⚡',
+    secondaryRune: '🌩️',
+    backdropClass: 'from-amber-950/95 via-purple-950/90 to-slate-950',
+    ringColor: 'border-yellow-400/85',
+    glowColor: 'rgba(234, 179, 8, 0.80)',
+    tagLabel: 'Catalisadora Elétrica',
+  },
+  g_oder: {
+    icon: '🔮',
+    secondaryRune: '☄️',
+    backdropClass: 'from-purple-950/95 via-fuchsia-950/90 to-slate-950',
+    ringColor: 'border-fuchsia-300/85',
+    glowColor: 'rgba(192, 38, 211, 0.82)',
+    tagLabel: 'Obelisco Imóvel',
+  },
+  n_kadegron: {
+    icon: '🐉',
+    secondaryRune: '✨',
+    backdropClass: 'from-violet-950/95 via-purple-950/90 to-slate-950',
+    ringColor: 'border-purple-300/90',
+    glowColor: 'rgba(168, 85, 247, 0.82)',
+    tagLabel: 'Dragão Rúnico',
+  },
+  m_carmen: {
+    icon: '🛡️',
+    secondaryRune: '🌑',
+    backdropClass: 'from-violet-950/95 via-purple-950/90 to-black',
+    ringColor: 'border-purple-400/85',
+    glowColor: 'rgba(147, 51, 234, 0.85)',
+    tagLabel: 'Protetora Sombria',
   },
 };
 

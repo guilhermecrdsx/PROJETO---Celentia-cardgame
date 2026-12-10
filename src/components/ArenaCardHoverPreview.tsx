@@ -5,6 +5,7 @@ import { getCardClasses } from '../logic/combat';
 import { ELEMENT_CONFIG } from '../utils/cardVisuals';
 import { getForgedPalette } from '../utils/cardForgeTheme';
 import { getCardConditionItems } from '../utils/conditionEffectsConfig';
+import { getCardStatColors } from '../utils/statColors';
 import { FormattedCardDescription } from './FormattedCardDescription';
 
 export interface ArenaCardHoverPreviewProps {
@@ -198,25 +199,48 @@ export const ArenaCardHoverPreview: React.FC<ArenaCardHoverPreviewProps> = ({
             </div>
 
             {/* Live Compact Unit Stats */}
-            {card.type === 'unit' && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pt-0.5 text-[11px] font-mono font-bold tabular-nums text-stone-200">
-                <span className="text-amber-300" title="Ataque">
-                  ⚔️ {card.atk}
-                </span>
-                <span className="text-sky-300" title="Defesa">
-                  🛡️ {card.def}
-                </span>
-                <span className="text-purple-300" title="Poder">
-                  ✦ {card.power}
-                </span>
-                <span
-                  className={card.hp < card.maxHp ? 'text-rose-300' : 'text-emerald-300'}
-                  title="Vida"
-                >
-                  ❤️ {card.hp}/{card.maxHp}
-                </span>
-              </div>
-            )}
+            {card.type === 'unit' && (() => {
+              const statColors = getCardStatColors(card);
+              const isInfiniteSol = card.templateId === 'g_osol' && card.level === 2;
+              const isInfiniteLua = card.templateId === 'g_alua' && card.level === 2;
+              return (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pt-0.5 text-[11px] font-mono font-bold tabular-nums text-stone-200">
+                  <span
+                    title={card.element === 'Cósmico' ? 'Sapiência' : 'Vida'}
+                  >
+                    {card.element === 'Cósmico' ? '🔮' : '❤️'}{' '}
+                    {isInfiniteSol ? (
+                      <span className="text-amber-300">∞</span>
+                    ) : isInfiniteLua ? (
+                      <span className="text-pink-300">∞</span>
+                    ) : (
+                      <>
+                        <span className={statColors.hpClass}>{card.hp}</span>
+                        <span className="text-stone-400">/</span>
+                        <span className={statColors.maxHpClass}>{card.maxHp}</span>
+                      </>
+                    )}
+                  </span>
+                  {card.element !== 'Cósmico' && (
+                    <span className={isInfiniteSol ? 'text-amber-300' : statColors.atkClass} title="Ataque">
+                      ⚔️ {isInfiniteSol ? '∞' : card.atk}
+                    </span>
+                  )}
+                  <span
+                    className={
+                      isInfiniteSol
+                        ? 'text-amber-300'
+                        : isInfiniteLua
+                        ? 'text-pink-300'
+                        : statColors.powerClass
+                    }
+                    title="Poder"
+                  >
+                    ⚡ {isInfiniteSol || isInfiniteLua ? '∞' : card.power}
+                  </span>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Silenced Status Warning */}

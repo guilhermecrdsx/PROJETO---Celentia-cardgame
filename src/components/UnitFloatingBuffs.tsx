@@ -2,8 +2,8 @@ import React from 'react';
 import { CardInstance } from '../types/game';
 import { CARD_TEMPLATES } from '../data/cards';
 import {
+  computeUnifiedExtraHpForPower,
   getEffectivePower,
-  getIceBonusDefenseValue,
   getSombrioCritBonusDamage,
   hasAliancaAngiris,
   hasCardClass,
@@ -35,13 +35,7 @@ export const UnitFloatingBuffs: React.FC<UnitFloatingBuffsProps> = ({
       (card.votoSilencioRoundsRemaining ?? 0) > 0);
   const isInfiniteScale = card.hp >= 999999 || card.atk >= 999999 || card.power >= 999999;
 
-  // 1. Bônus de dano da Classe Gelo (baseado no Pico de Defesa registrado)
-  const isIceBonusActive = hasCardClass(card, 'Gelo') && !isSilenced;
-  const icePeakDef = isIceBonusActive ? getIceBonusDefenseValue(card) : 0;
-  const iceBonusDmg = isIceBonusActive ? Math.floor(icePeakDef * 0.25) : 0;
-  const isPeakAboveCurrent = isIceBonusActive && icePeakDef > card.def;
-
-  // 1b. Bônus Crítico da Classe Sombrio (50% do Poder atual direto na Vida)
+  // 1. Bônus Verdadeiro/Direto da Classe Sombrio (50% do Poder atual direto na Vida)
   const isSombrioActive = hasCardClass(card, 'Sombrio') && !isSilenced && !isVotoBlocked;
   const sombrioCritDmg = isSombrioActive ? getSombrioCritBonusDamage(card, votoSilencioActive) : 0;
 
@@ -96,7 +90,6 @@ export const UnitFloatingBuffs: React.FC<UnitFloatingBuffsProps> = ({
 
   // 6. Bônus de Atributos recebidos de outras cartas / buffs acumulados acima do valor base do template
   let atkBonus = 0;
-  let defBonus = 0;
   let permPowerBonus = 0;
   let hpBonus = 0;
 
@@ -104,40 +97,19 @@ export const UnitFloatingBuffs: React.FC<UnitFloatingBuffsProps> = ({
     const tpl = CARD_TEMPLATES.find((t) => t.id === card.templateId);
     if (tpl) {
       const hasClassPowerBonus = !isVotoBlocked && !isSilenced;
-      const teluricoHp =
-        hasClassPowerBonus && (hasCardClass(card, 'Telúrico') || hasCardClass(card, 'Terra'))
-          ? card.teluricoPowerHpGranted ??
-            (tpl.element === 'Telúrico' || tpl.element === 'Terra' ? Math.floor(tpl.power * 0.5) : 0)
-          : 0;
-      const teluricoDef =
-        hasClassPowerBonus && (hasCardClass(card, 'Telúrico') || hasCardClass(card, 'Terra'))
-          ? card.teluricoPowerDefGranted ??
-            (tpl.element === 'Telúrico' || tpl.element === 'Terra' ? Math.floor(tpl.power * 0.5) : 0)
-          : 0;
-      const geloDef =
-        hasClassPowerBonus && hasCardClass(card, 'Gelo')
-          ? card.icePowerDefGranted ?? (tpl.element === 'Gelo' ? Math.floor(tpl.power * 0.5) : 0)
-          : 0;
-      const neutroHp =
-        hasClassPowerBonus && hasCardClass(card, 'Neutro')
-          ? card.neutroPowerHpGranted ?? (tpl.element === 'Neutro' ? Math.floor(tpl.power) : 0)
-          : 0;
+      const extraHpGranted = hasClassPowerBonus
+        ? card.unifiedExtraHpGranted ?? computeUnifiedExtraHpForPower(card, tpl.power)
+        : 0;
       const neutroAtk =
         hasClassPowerBonus && hasCardClass(card, 'Neutro')
           ? card.neutroPowerAtkGranted ?? (tpl.element === 'Neutro' ? Math.floor(tpl.power) : 0)
           : 0;
-      const neutroDef =
-        hasClassPowerBonus && hasCardClass(card, 'Neutro')
-          ? card.neutroPowerDefGranted ?? (tpl.element === 'Neutro' ? Math.floor(tpl.power) : 0)
-          : 0;
 
-      const expectedHp = tpl.hp + teluricoHp + neutroHp;
+      const expectedHp = tpl.hp + extraHpGranted;
       const expectedAtk = tpl.atk + neutroAtk;
-      const expectedDef = tpl.def + teluricoDef + geloDef + neutroDef;
       const expectedPower = tpl.power;
 
       atkBonus = Math.max(0, card.atk - expectedAtk);
-      defBonus = Math.max(0, card.def - expectedDef);
       permPowerBonus = hasClassPowerBonus
         ? Math.max(0, card.power - expectedPower - tempPowerAmt)
         : 0;
@@ -151,10 +123,6 @@ export const UnitFloatingBuffs: React.FC<UnitFloatingBuffsProps> = ({
     statTokens.push(`+${atkBonus}⚔️`);
     statTooltipParts.push(`+${atkBonus} Ataque`);
   }
-  if (defBonus > 0) {
-    statTokens.push(`+${defBonus}🛡️`);
-    statTooltipParts.push(`+${defBonus} Defesa`);
-  }
   if (permPowerBonus > 0) {
     statTokens.push(`+${permPowerBonus}⚡`);
     statTooltipParts.push(`+${permPowerBonus} Poder`);
@@ -166,7 +134,6 @@ export const UnitFloatingBuffs: React.FC<UnitFloatingBuffsProps> = ({
 
   const hasMulticlass = Boolean(card.extraElements && card.extraElements.length > 0);
   const hasAnyIndicator =
-    (isIceBonusActive && icePeakDef > 0) ||
     sombrioCritDmg > 0 ||
     hasMulticlass ||
     angirisActive ||
@@ -197,30 +164,14 @@ export const UnitFloatingBuffs: React.FC<UnitFloatingBuffsProps> = ({
           <span>+{card.extraElements!.join('/')}</span>
         </div>
       )}
-      {/* Indicador Flutuante da Classe Sombrio: 50% do Poder como Dano Crítico */}
+      {/* Indicador Flutuante da Classe Sombrio: 50% do Poder como Dano Verdadeiro/Direto */}
       {sombrioCritDmg > 0 && (
         <div
           className="flex items-center gap-0.5 px-1.5 py-[1px] rounded-full bg-purple-950/95 border border-fuchsia-400/90 text-[8.5px] font-mono font-black text-fuchsia-200 shadow-[0_0_10px_rgba(192,38,211,0.75)] whitespace-nowrap"
-          title={`Classe Sombrio: Causa +${sombrioCritDmg} de Dano Crítico (50% do Poder atual) diretamente à Vida da unidade atacada!`}
+          title={`Classe Sombrio: Causa +${sombrioCritDmg} de Dano Verdadeiro/Direto (50% do Poder atual) na Vida — ignora Escudo, Tenacidade e mitigadores (exceto Barreira)!`}
         >
           <span>🌑</span>
           <span>+{sombrioCritDmg}🎯</span>
-        </div>
-      )}
-      {/* Indicador Flutuante da Classe Gelo: Pico de Defesa Registrado + Dano Adicional */}
-      {isIceBonusActive && icePeakDef > 0 && (
-        <div
-          className={`flex items-center gap-1 px-1.5 py-[1px] rounded-full bg-cyan-950/95 border text-[8.5px] font-mono font-black text-cyan-100 whitespace-nowrap transition-all ${
-            isPeakAboveCurrent
-              ? 'border-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.9)] ring-1 ring-cyan-300/60'
-              : 'border-cyan-400/85 shadow-[0_0_8px_rgba(6,182,212,0.65)]'
-          }`}
-          title={`Classe Gelo: Pico de Defesa registrado = ${icePeakDef} (Defesa atual: ${card.def}) → +${iceBonusDmg} de Dano adicional (25% do pico)`}
-        >
-          <span className="leading-none">❄️</span>
-          <span>
-            Pico {icePeakDef} (+{iceBonusDmg})
-          </span>
         </div>
       )}
 
@@ -277,8 +228,8 @@ export const UnitFloatingBuffs: React.FC<UnitFloatingBuffsProps> = ({
             className="flex items-center gap-0.5 px-1.5 py-[1px] rounded-full bg-rose-950/95 border border-rose-400/95 text-[8.5px] font-mono font-black text-rose-100 shadow-[0_0_10px_rgba(244,63,94,0.85)] whitespace-nowrap"
             title={
               hasSangramento
-                ? `Sangramento ativo (${sangramentoRounds}r): Causa 10% da Vida Máxima (-${bleedPerRound} HP direto na Vida, ignora Defesa) por rodada. Marcas acumuladas: ${sangramentoMarks}/4 (na 4ª vez ativa Hemorragia e causa +30% da Vida Máxima = -${hemorrhageDmg} HP direto na Vida!)`
-                : `Marcas de Sangramento acumuladas: ${sangramentoMarks}/4 (na 4ª marca ativa Hemorragia causando 30% da Vida Máxima = -${hemorrhageDmg} HP direto na Vida, ignorando Defesa!)`
+                ? `Sangramento ativo (${sangramentoRounds}r): Causa 10% da Vida Máxima (-${bleedPerRound} HP direto na Vida, ignora Escudo) por rodada. Marcas acumuladas: ${sangramentoMarks}/4 (na 4ª vez ativa Hemorragia e causa +30% da Vida Máxima = -${hemorrhageDmg} HP direto na Vida!)`
+                : `Marcas de Sangramento acumuladas: ${sangramentoMarks}/4 (na 4ª marca ativa Hemorragia causando 30% da Vida Máxima = -${hemorrhageDmg} HP direto na Vida, ignorando Escudo!)`
             }
           >
             <span>🩸</span>
@@ -351,7 +302,7 @@ export const UnitFloatingBuffs: React.FC<UnitFloatingBuffsProps> = ({
       {powerAlwaysActiveBuff && (
         <div
           className="flex items-center gap-0.5 px-1.5 py-[1px] rounded-full bg-amber-950/95 border border-yellow-400/85 text-[8.5px] font-mono font-black text-yellow-200 shadow-[0_0_8px_rgba(250,204,21,0.6)] whitespace-nowrap"
-          title={`Poder Sempre Ativo: +${getEffectivePower(card, votoSilencioActive)} Poder somado ao Dano e à Resistência`}
+          title={`Poder Sempre Ativo: +${getEffectivePower(card, votoSilencioActive)} Poder somado ao Dano`}
         >
           <span>⚡</span>
           <span>+Poder</span>

@@ -1,6 +1,6 @@
 import { CardInstance, ElementType, PlayerState } from '../types/game';
 import { canReceiveMulticlass, isTierAllowedInRound } from './combat';
-import { canAffordManaCost, getSkillManaCost } from './manaSystem';
+import { canAffordManaCost, getManaCostReductionFromBoard, getSkillManaCost } from './manaSystem';
 
 const MULTICLASS_SPELL_ELEMENT: Record<string, ElementType> = {
   n_apoteose: 'Divino',
@@ -28,7 +28,7 @@ export function decideAiTurnAction(
   hasAttackedThisRound: boolean,
   freeSkillMana: boolean = false
 ): AiAction {
-  // 1. Draw a card if not drawn yet this round (Sacerdote Daniel expands hand limit by +3 per active copy)
+  // 1. Draw a card if not drawn yet this round (Pontífice Daniel expands hand limit by +3 per active copy)
   const activeAiDaniels = ai.board.filter(
     (c) =>
       (c.templateId === 'g_daniel' || c.name.toLowerCase().includes('daniel')) &&
@@ -40,7 +40,7 @@ export function decideAiTurnAction(
     return { type: 'draw' };
   }
 
-  // 2. Play units: respect Summon Limit (3 if Craff is on board, else 2, minus 1 per enemy Sacerdote Daniel, min 1) + Tier-by-Round unlock
+  // 2. Play units: respect Summon Limit (3 if Craff is on board, else 2, minus 1 per enemy Pontífice Daniel, min 1) + Tier-by-Round unlock
   const hasCraff = ai.board.some(
     (c) =>
       (c.templateId === 'g_craff' || c.name.toLowerCase().includes('craff')) &&
@@ -85,12 +85,14 @@ export function decideAiTurnAction(
       );
       const chosenUnit =
         fusionPiece ||
-        [...playableUnits].sort((a, b) => b.atk + b.def - (a.atk + a.def))[0];
+        [...playableUnits].sort((a, b) => b.atk + b.power + b.hp - (a.atk + a.power + a.hp))[0];
 
       // If board is full, choose weakest board card to discard
       let discardId: string | undefined = undefined;
       if (ai.board.length >= maxSlots) {
-        const weakest = [...ai.board].sort((a, b) => a.hp + a.def - (b.hp + b.def))[0];
+        const weakest = [...ai.board].sort(
+          (a, b) => a.hp + (a.shieldAmount ?? 0) - (b.hp + (b.shieldAmount ?? 0))
+        )[0];
         discardId = weakest.instanceId;
       }
 
@@ -142,12 +144,18 @@ export function decideAiTurnAction(
       'g_subjugar',
     ]);
 
+    const aiManaReduction = getManaCostReductionFromBoard(ai.board);
     const playableSpells = ai.hand.filter((c) => {
       if (c.type !== 'skill') return false;
       // Veto do Indômito can only be used in the Counter-Response window
       if (c.templateId === 'n_veto_do_indomito') return false;
       if (!isTierAllowedInRound(c.tier, round, c)) return false;
-      if (!freeSkillMana && !canAffordManaCost(ai, c.tier, 'skill', true, c)) return false;
+      if (!freeSkillMana && !canAffordManaCost(ai, c.tier, 'skill', true, c, aiManaReduction)) return false;
+
+      if (c.templateId === 'token_drenar_eter') {
+        const enemyManaTotal = (opponent.mana ?? 0) + (opponent.skillMana ?? 0);
+        return enemyManaTotal > 0;
+      }
 
       if (c.templateId === 'm_reencarnacao') {
         return ai.graveyard.length > 0 && ai.hand.length < 8;
@@ -181,6 +189,9 @@ export function decideAiTurnAction(
       }
 
       if (ENEMY_TARGET_SPELLS.has(c.templateId)) {
+        if (c.templateId === 'm_destino_fatal') {
+          return opponent.board.some((e) => e.hp > 0 && e.tier <= 3);
+        }
         return opponent.board.length > 0;
       }
 
@@ -203,7 +214,7 @@ export function decideAiTurnAction(
       const spell = [...playableSpells].sort((a, b) => {
         const fugazDiff = (b.isFugaz ? 1 : 0) - (a.isFugaz ? 1 : 0);
         if (fugazDiff !== 0) return fugazDiff;
-        return getSkillManaCost(b) - getSkillManaCost(a);
+        return getSkillManaCost(b, aiManaReduction) - getSkillManaCost(a, aiManaReduction);
       })[0];
       let targetId: string | undefined = undefined;
 
@@ -241,7 +252,7 @@ export function decideAiTurnAction(
                 (ally) => (ally.templateId === 'm_atlaziel' || ally.name.toLowerCase().includes('atlaziel')) && !ally.isArchangel
               );
               const mostDamaged = [...validAllies].sort(
-                (a, b) => (b.maxHp - b.hp + Math.max(0, b.baseDef - b.def)) - (a.maxHp - a.hp + Math.max(0, a.baseDef - a.def))
+                (a, b) => (b.maxHp - b.hp) - (a.maxHp - a.hp)
               )[0];
               targetId = (cavaleiro || atlazielUnawakened || mostDamaged).instanceId;
             } else {
@@ -259,10 +270,16 @@ export function decideAiTurnAction(
             const strongestEnemy = [...opponent.board].sort((a, b) => b.atk + b.power - (a.atk + a.power))[0];
             targetId = (stunnedEnemy || strongestEnemy).instanceId;
           } else if (spell.templateId === 'm_destino_fatal') {
-            const nonImmune = opponent.board.filter((e) => !e.conditions.has('imunidade'));
-            const pool = nonImmune.length > 0 ? nonImmune : opponent.board;
-            const best = [...pool].sort((a, b) => b.hp + b.def + b.power - (a.hp + a.def + a.power))[0];
-            targetId = best.instanceId;
+            const tierValid = opponent.board.filter((e) => e.hp > 0 && e.tier <= 3);
+            const nonImmune = tierValid.filter((e) => !e.conditions.has('imunidade'));
+            const pool = nonImmune.length > 0 ? nonImmune : tierValid;
+            if (pool.length > 0) {
+              const best = [...pool].sort(
+                (a, b) =>
+                  b.hp + (b.shieldAmount ?? 0) + b.power - (a.hp + (a.shieldAmount ?? 0) + a.power)
+              )[0];
+              targetId = best.instanceId;
+            }
           } else {
             const strongestEnemy = [...opponent.board].sort((a, b) => b.atk + b.power - (a.atk + a.power))[0];
             targetId = strongestEnemy.instanceId;
@@ -291,6 +308,7 @@ export function decideAiTurnAction(
         !c.conditions.has('dormindo') &&
         !c.conditions.has('imovel') &&
         c.templateId !== 'm_lamina_inverno' &&
+        c.templateId !== 'g_oder' &&
         c.templateId !== 'n_pedrinha'
     );
 
@@ -319,7 +337,9 @@ export function decideAiDefense(
         !c.conditions.has('atordoado') &&
         !c.conditions.has('dormindo') &&
         !c.conditions.has('imovel') &&
-        c.templateId !== 'm_lamina_inverno'
+        c.templateId !== 'm_lamina_inverno' &&
+        c.templateId !== 'g_oder' &&
+        !(c.templateId === 'm_syn' && c.silencedRounds === 0)
     ),
   ];
 
@@ -348,8 +368,10 @@ export function decideAiDefense(
     });
 
     if (eligible.length > 0) {
-      // Prioritize defender with highest durability (HP + DEF)
-      const best = [...eligible].sort((a, b) => b.hp + b.def - (a.hp + a.def))[0];
+      // Prioritize defender with highest durability (Vida + optional Escudo condition)
+      const best = [...eligible].sort(
+        (a, b) => b.hp + (b.shieldAmount ?? 0) - (a.hp + (a.shieldAmount ?? 0))
+      )[0];
 
       blocks[attacker.instanceId] = best.instanceId;
       // Remove used defender so 1 card defends 1 attacker

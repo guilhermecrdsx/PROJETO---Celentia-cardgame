@@ -1,5 +1,6 @@
-import { CARD_TEMPLATES, isCardDisabled } from '../data/cards.ts';
+import { CARD_TEMPLATES, isCardDisabled, isTestingArenaOnlyCard } from '../data/cards.ts';
 import type { CardInstance, CardTemplate, ConditionEffect, ConditionSourceInfo } from '../types/game.ts';
+import { roundGameValue } from './combat.ts';
 
 let instanceCounter = 1;
 
@@ -18,29 +19,40 @@ export function createCardInstance(template: CardTemplate): CardInstance {
   const conditions = new Set<ConditionEffect>();
   const conditionSources: Partial<Record<string, ConditionSourceInfo>> = {};
 
-  // Patch 1.4: Unidades Telúricas recebem +50% Poder como Vida e +50% Poder como Defesa
-  const isTelurico = template.element === 'Telúrico' || template.element === 'Terra';
-  const teluricoHpBonus = isTelurico ? Math.floor(template.power * 0.5) : 0;
-  const teluricoDefBonus = isTelurico ? Math.floor(template.power * 0.5) : 0;
-  const effectiveHp = template.hp + teluricoHpBonus;
+  // Vida Unificada: Vida Extra dinâmica baseada no Poder inicial da unidade
+  // Gelo: +20% Poder | Água: +50% Poder | Telúrico: +75% Poder | Neutro: +100% Poder (Vida e Ataque)
+  const rawPwr = Math.max(0, template.power);
+  let unifiedExtraHp = 0;
+  if (template.type === 'unit' && rawPwr > 0) {
+    if (template.element === 'Gelo') {
+      unifiedExtraHp = roundGameValue(rawPwr * 0.20);
+    } else if (template.element === 'Água') {
+      unifiedExtraHp = roundGameValue(rawPwr * 0.50);
+    } else if (template.element === 'Telúrico' || template.element === 'Terra') {
+      unifiedExtraHp = roundGameValue(rawPwr * 0.75);
+    } else if (template.element === 'Neutro') {
+      unifiedExtraHp = roundGameValue(rawPwr);
+    }
+  }
 
-  // Nova Classe: Gelo - Unidades GELO recebem 50% do seu Poder como Defesa extra
-  const isGelo = template.element === 'Gelo';
-  const geloDefBonus = isGelo ? Math.floor(template.power * 0.5) : 0;
+  const isNeutro = template.type === 'unit' && template.element === 'Neutro';
+  const neutroAtkBonus = isNeutro ? roundGameValue(rawPwr) : 0;
 
-  // Classe Neutra: Unidades Neutras recebem 100% do seu Poder somado a Vida, Ataque e Defesa
-  const isNeutro = template.element === 'Neutro';
-  const neutroBonus = isNeutro ? Math.max(0, Math.floor(template.power)) : 0;
-
-  const totalEffectiveHp = effectiveHp + neutroBonus;
-  const effectiveAtk = template.atk + neutroBonus;
-  const effectiveDef = template.def + teluricoDefBonus + geloDefBonus + neutroBonus;
+  const totalEffectiveHp = template.hp + unifiedExtraHp;
+  const effectiveAtk = template.atk + neutroAtkBonus;
 
   // Inherent conditions from templates
-  if (template.id === 'g_corcel' || template.id === 'm_finn') {
+  if (template.id === 'm_finn') {
     conditions.add('furtividade');
     conditionSources['furtividade'] = {
-      kind: template.id === 'g_corcel' ? 'passiva_propria' : 'efeito_unico_proprio',
+      kind: 'efeito_unico_proprio',
+      sourceName: template.name,
+    };
+  }
+  if (template.id === 'g_corcel') {
+    conditions.add('etereo');
+    conditionSources['etereo'] = {
+      kind: 'efeito_unico_proprio',
       sourceName: template.name,
     };
   }
@@ -66,7 +78,7 @@ export function createCardInstance(template: CardTemplate): CardInstance {
       sourceName: template.name,
     };
   }
-  if (template.id === 'm_lamina_inverno') {
+  if (template.id === 'm_lamina_inverno' || template.id === 'g_oder') {
     conditions.add('imovel');
     conditionSources['imovel'] = { kind: 'passiva_propria', sourceName: template.name };
   }
@@ -106,19 +118,12 @@ export function createCardInstance(template: CardTemplate): CardInstance {
     hp: totalEffectiveHp,
     maxHp: totalEffectiveHp,
     atk: effectiveAtk,
-    def: effectiveDef,
     power: template.power,
     baseAtk: effectiveAtk,
-    baseDef: effectiveDef,
     basePower: template.power,
     peakPower: template.power,
-    icePeakDefense: effectiveDef,
-    icePowerDefGranted: geloDefBonus,
-    teluricoPowerHpGranted: teluricoHpBonus,
-    teluricoPowerDefGranted: teluricoDefBonus,
-    neutroPowerHpGranted: neutroBonus,
-    neutroPowerAtkGranted: neutroBonus,
-    neutroPowerDefGranted: neutroBonus,
+    unifiedExtraHpGranted: unifiedExtraHp,
+    neutroPowerAtkGranted: neutroAtkBonus,
     sapience: template.sapience ?? (template.element === 'Cósmico' ? template.hp : undefined),
     baseSapience: template.sapience ?? (template.element === 'Cósmico' ? template.hp : undefined),
     isToken: template.isToken,
@@ -140,6 +145,17 @@ export function createCardInstance(template: CardTemplate): CardInstance {
     attackCount: template.attackCount ?? (template.id === 'n_seniel' || template.id === 'n_saniel' ? 0 : undefined),
     isArchangel: template.isArchangel ?? (template.id === 'n_zael' || template.id === 'm_inariel' || template.id === 'm_umael' || template.id === 'n_seniel' || template.id === 'n_saniel' || template.id === 'n_polus' || template.id === 'n_torvyx' || template.id === 'm_fanx'),
     isFairy: template.isFairy,
+    isDragon:
+      template.isDragon ??
+      (template.id === 'g_targor' ||
+        template.id === 'n_wyr' ||
+        template.id === 'n_gohr' ||
+        template.id === 'm_juci' ||
+        template.id === 'g_zyk' ||
+        template.id === 'n_valtrax' ||
+        template.id === 'g_leya' ||
+        template.id === 'n_wattax' ||
+        template.id === 'n_kadegron'),
     burnTurnsRemaining: 0,
     curaTurnsRemaining: template.id === 'n_gambeta' ? 4 : template.id === 'n_yuh' ? 3 : 0,
     entorpecerRoundsRemaining: 0,
@@ -157,6 +173,7 @@ export function createCardInstance(template: CardTemplate): CardInstance {
     enfraquecidoRoundsRemaining: 0,
     helioFirstAttackTriggered: template.id === 'n_helio' ? false : undefined,
     lunarioLetargiaCounter: template.id === 'g_lunario' ? 0 : undefined,
+    berserkerRoundsRemaining: 0,
   };
 }
 
@@ -170,7 +187,7 @@ export const PRESET_FIRE_LIGHTNING = {
   name: 'Tríade Elemental: Fogo, Raiz & Trovão',
   subtitle: 'Deck Inicial Oficial · Fogo, Telúrico & Elétrico (T1–T4)',
   description:
-    'Gael e Vilma espalham Queimadura e dano em área para ativar o bônus de +30% de dano de Inariel. Bart e Mara aceleram compras e concedem Poder (que aumenta Dano em Fogo/Elétrico e Vida/Defesa em Telúricos). Kyn, Bimo e Sebastian controlam o campo com Atordoamento e Ataque-Duplo, Milton amplifica os Telúricos em +30%, Virtus fortalece toda a mesa e a dupla Tier 4 (General Bor e Karaty) finaliza a partida.',
+    'Gael e Vilma espalham Queimadura e dano em área para ativar o bônus de +30% de dano de Inariel. Bart e Mara aceleram compras e concedem Poder (que aumenta Dano em Fogo/Elétrico e Vida Extra em Telúricos). Kyn, Bimo e Sebastian controlam o campo com Atordoamento e Ataque-Duplo, Milton amplifica os Telúricos em +30%, Virtus fortalece toda a mesa e a dupla Tier 4 (General Bor e Karaty) finaliza a partida.',
   cardIds: [
     // Tier 1 (8 cartas: 4 Fogo, 3 Elétrico, 1 Telúrico)
     'g_gael', 'g_gael',
@@ -226,7 +243,7 @@ export const AI_DECK_POOL: AiDeckPreset[] = [
   {
     id: 'ai_muralha_glacial',
     name: 'Muralha Glacial',
-    subtitle: 'Gelo & Controle de Defesa',
+    subtitle: 'Gelo & Controle de Vida Extra',
     cardIds: [
       'g_glauco', 'g_glauco',
       'n_polus', 'n_polus',
@@ -393,13 +410,21 @@ export function buildDeckFromTemplateIds(cardIds: string[]): CardInstance[] {
       continue;
     }
     const template = map.get(id);
-    if (template && !isCardDisabled(template)) {
+    if (template && !isCardDisabled(template) && !isTestingArenaOnlyCard(template)) {
       instances.push(createCardInstance(template));
     }
   }
 
   // If less than 20 for any reason, pad with default collectible cards
-  const fallbackPool = CARD_TEMPLATES.filter((t) => !t.isSpecialSummon && !t.isToken && !t.isSecret && !isCardDisabled(t) && t.id !== 'dummy_target');
+  const fallbackPool = CARD_TEMPLATES.filter(
+    (t) =>
+      !t.isSpecialSummon &&
+      !t.isToken &&
+      !t.isSecret &&
+      !isCardDisabled(t) &&
+      !isTestingArenaOnlyCard(t) &&
+      t.id !== 'dummy_target'
+  );
   while (instances.length < 20 && fallbackPool.length > 0) {
     const fallbackTemplate = fallbackPool[instances.length % fallbackPool.length];
     instances.push(createCardInstance(fallbackTemplate));

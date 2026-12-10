@@ -10,7 +10,7 @@ export type ConditionSourceType =
   | 'negativo';        // Vermelho (todo efeito negativo recebido)
 
 export interface ConditionConfig {
-  key: ConditionEffect | 'silencio' | 'alianca_angiris' | 'irmaos' | 'corte_das_fadas' | 'pele_de_prata';
+  key: ConditionEffect | 'silencio' | 'alianca_angiris' | 'irmaos' | 'corte_das_fadas' | 'pele_de_prata' | 'furia_do_dragao' | 'cura_instantanea';
   name: string;
   category: ConditionCategory;
   categoryName: string;
@@ -120,22 +120,51 @@ export const CONDITIONS_REGISTRY: Record<string, ConditionConfig> = {
       'Passiva — Pele de Prata: O brilho lunar metálico envolve Lunario e reduz em 15% todo dano recebido de ataques e habilidades inimigas.',
     visualDesc: 'Escamação lunar prateada refletindo impactos com clarão argênteo.',
   },
+  furia_do_dragao: {
+    key: 'furia_do_dragao',
+    name: 'Fúria do Dragão',
+    category: 'combate',
+    categoryName: 'Passiva Especial',
+    categoryColor: 'text-amber-300',
+    categoryBg: 'bg-amber-950/65',
+    categoryBorder: 'border-amber-400/85',
+    icon: '🐉',
+    shortDesc: 'Sempre ativa nos Dragões: eliminar unidade concede +5 Poder e Berserker até o fim da rodada seguinte.',
+    fullDesc:
+      'Passiva — Fúria do Dragão (Targor, Wyr, Gohr, Juci, Zyk e Valtrax): Sempre ativa nos Dragões. Cada eliminação (atacando ou defendendo) concede +5 de Poder permanente ao dragão algoz e ativa/renova BERSERKER até o fim da rodada seguinte.',
+    visualDesc: 'Rugido dracônico elemental envolvendo o dragão ao desencadear sua fúria imortal.',
+  },
 
   // 1. PROTEÇÃO (Verde Lima)
   cura: {
     key: 'cura',
-    name: 'Cura',
+    name: 'Regeneração',
     category: 'protecao',
     categoryName: 'Proteção',
     categoryColor: 'text-lime-400',
     categoryBg: 'bg-lime-950/50',
     categoryBorder: 'border-lime-500/70',
     icon: '💚',
-    shortDesc: 'Regenera +9 de Vida a cada rodada.',
+    shortDesc: 'Regenera 25% da Vida Máxima por rodada.',
     fullDesc:
-      'Regenera 9 de Vida a cada rodada que o efeito estiver ativo. Se a unidade atingir seu valor de Vida Máxima, o excesso é absorvido.',
+      'Regeneração (💚): Recupera 25% da Vida Máxima da unidade no início de cada rodada em que o efeito estiver ativo (diferente de Cura ❤️, que restaura 60% da Vida Máxima instantaneamente). Bloqueada por Corrosão.',
     visualDesc: 'Faixas de luz verde esmeralda descem sobre a carta e a banham ("molham").',
     defaultDuration: '2 rodadas ou enquanto mantido',
+  },
+  cura_instantanea: {
+    key: 'cura_instantanea',
+    name: 'Cura',
+    category: 'protecao',
+    categoryName: 'Proteção',
+    categoryColor: 'text-rose-400',
+    categoryBg: 'bg-rose-950/50',
+    categoryBorder: 'border-rose-500/70',
+    icon: '❤️',
+    shortDesc: 'Regenera 60% da Vida Máxima instantaneamente.',
+    fullDesc:
+      'Cura (❤️): Regenera 60% da Vida Máxima da unidade instantaneamente no momento do efeito (diferente de Regeneração 💚, que recupera 25% por rodada). Bloqueada por Corrosão.',
+    visualDesc: 'Feixes de luz rubi e dourada restauram instantaneamente a Vida da unidade.',
+    defaultDuration: 'Instantâneo (60% Vida Máx.)',
   },
   tenacidade: {
     key: 'tenacidade',
@@ -146,10 +175,24 @@ export const CONDITIONS_REGISTRY: Record<string, ConditionConfig> = {
     categoryBg: 'bg-lime-950/50',
     categoryBorder: 'border-lime-500/70',
     icon: '🛡️',
-    shortDesc: 'Reduz todo o dano sofrido em 35%.',
+    shortDesc: 'Reduz todo o dano normal sofrido em 35%.',
     fullDesc:
-      'Reduz todo o dano sofrido em 35%.',
+      'Reduz todo o dano normal sofrido em 35% (não reduz dano Verdadeiro/Direto de Crítico ou Sombrio).',
     visualDesc: 'Um escudo rúnico reluzente se ergue e ancora na base da carta.',
+  },
+  escudo: {
+    key: 'escudo',
+    name: 'Escudo',
+    category: 'protecao',
+    categoryName: 'Proteção',
+    categoryColor: 'text-lime-400',
+    categoryBg: 'bg-lime-950/50',
+    categoryBorder: 'border-lime-500/70',
+    icon: '🛡️',
+    shortDesc: 'Sobrevida permanente e acumulável que absorve dano antes da Vida até quebrar.',
+    fullDesc:
+      'Concede a unidade uma sobrevida permanente e acumulável que absorve todo tipo de dano antes de atingir a Vida da unidade. Dura até que seja quebrado ou removido.',
+    visualDesc: 'Escudo rúnico exibido na barra de condições ativas da carta.',
   },
   barreira: {
     key: 'barreira',
@@ -174,9 +217,9 @@ export const CONDITIONS_REGISTRY: Record<string, ConditionConfig> = {
     categoryBg: 'bg-lime-950/50',
     categoryBorder: 'border-lime-500/70',
     icon: '🌟',
-    shortDesc: 'Imune a todos os 7 efeitos negativos.',
+    shortDesc: 'Imune a todos os efeitos negativos.',
     fullDesc:
-      'Torna a unidade totalmente IMUNE a todos os efeitos NEGATIVOS (Queimadura, Sono, Congelar, Eletrificado, Torpor, Atordoamento e Silêncio). Bloqueia a anulação da Jurisdição de Saniel.',
+      'Torna a unidade totalmente IMUNE a todos os efeitos NEGATIVOS (Queimadura, Sono, Congelar, Eletrificado, Torpor, Atordoamento, Silêncio, Praga, Corrosão, Sangramento e Enfraquecer). Bloqueia a anulação da Jurisdição de Saniel.',
     visualDesc: 'Aura cósmica dourada giratória de Sabedoria Cósmica envolvendo a moldura.',
   },
   ressurreicao: {
@@ -190,7 +233,7 @@ export const CONDITIONS_REGISTRY: Record<string, ConditionConfig> = {
     icon: '🕊️',
     shortDesc: 'Retorna totalmente restaurada da morte uma vez.',
     fullDesc:
-      'A unidade retorna totalmente restaurada da morte, uma vez. Restaura Vida Máxima, Defesa e atributos originais.',
+      'A unidade retorna totalmente restaurada da morte, uma vez. Restaura Vida Máxima e atributos originais.',
     visualDesc: 'Feixes de luz divina dourada e asas de fênix revitalizando a carta.',
   },
 
@@ -307,7 +350,7 @@ export const CONDITIONS_REGISTRY: Record<string, ConditionConfig> = {
     icon: '💀',
     shortDesc: 'Elimina instantaneamente; efeitos de morte e Ressurreição ocorrem.',
     fullDesc:
-      'Elimina a unidade instantaneamente ignorando Vida e Defesa (respeitando Imunidade). Diferente de OBLITERAR, efeitos de Ressurreição ou habilidades engatilhadas pela morte ocorrem normalmente.',
+      'Elimina a unidade instantaneamente ignorando Vida e Escudo (respeitando Imunidade). Diferente de OBLITERAR, efeitos de Ressurreição ou habilidades engatilhadas pela morte ocorrem normalmente.',
     visualDesc: 'Lâmina carmesim de sentença fatal descendo sobre a carta condenada.',
   },
   praga: {
@@ -321,7 +364,7 @@ export const CONDITIONS_REGISTRY: Record<string, ConditionConfig> = {
     icon: '☠️',
     shortDesc: 'Reduz todos os atributos da unidade em 25% (mín. 1; nunca mata).',
     fullDesc:
-      'Unidades afetadas por Praga ficam com todos os seus atributos (Vida, Ataque, Defesa e Poder) reduzidos em 25% enquanto o efeito durar. A redução respeita o mínimo de 1 e jamais mata a unidade.',
+      'Unidades afetadas por Praga ficam com todos os seus atributos (Vida, Ataque e Poder) reduzidos em 25% enquanto o efeito durar. A redução respeita o mínimo de 1 e jamais mata a unidade.',
     visualDesc: 'Miasma sombrio púrpura-esverdeado e esporos pestilentos corroendo os atributos da carta.',
     defaultDuration: '2 rodadas',
   },
@@ -355,6 +398,20 @@ export const CONDITIONS_REGISTRY: Record<string, ConditionConfig> = {
     visualDesc: 'Setas descendentes carmesim-sombrias e fissuras de perda de força drenando o ataque da carta.',
     defaultDuration: '2 rodadas',
   },
+  check_mate: {
+    key: 'check_mate',
+    name: 'CHECK MATE',
+    category: 'negativo',
+    categoryName: 'Negativos',
+    categoryColor: 'text-rose-300',
+    categoryBg: 'bg-gradient-to-br from-red-950/90 via-rose-950/85 to-amber-950/75',
+    categoryBorder: 'border-amber-400/90',
+    icon: '♚',
+    shortDesc: 'Derrote O REI e vença a partida.',
+    fullDesc: 'Derrote O REI e vença a partida.',
+    visualDesc: 'Coroa real flutuante com alvo de Xeque-Mate e aura escarlate-dourada marcando O REI.',
+    defaultDuration: '1 rodada',
+  },
 
   // 3. COMBATE (Laranja)
   bravura: {
@@ -368,7 +425,7 @@ export const CONDITIONS_REGISTRY: Record<string, ConditionConfig> = {
     icon: '🎺',
     shortDesc: 'Dano excedente causa 1 de dano direto à Vida do líder.',
     fullDesc:
-      'O dano excedente à RESISTÊNCIA da unidade atacada atinge a vida do jogador adversário, causando 1 de dano como um ataque direto.',
+      'O dano excedente à VIDA (e eventual condição Escudo) da unidade atacada atinge a vida do jogador adversário, causando 1 de dano como um ataque direto.',
     visualDesc: 'Labaredas douradas de incentivo bélico e impulso combativo (Levantar Moral).',
   },
   enfrentar: {
@@ -422,9 +479,9 @@ export const CONDITIONS_REGISTRY: Record<string, ConditionConfig> = {
     categoryBg: 'bg-orange-950/50',
     categoryBorder: 'border-orange-500/70',
     icon: '🎯',
-    shortDesc: 'Dano atinge diretamente a Vida, ignorando Defesa.',
+    shortDesc: '+50% do Dano Total como dano extra Verdadeiro/Direto na Vida.',
     fullDesc:
-      'O dano é causado diretamente na VIDA da unidade atacada, ignorando sua defesa por completo.',
+      'Causa +50% do Dano Total como dano extra VERDADEIRO/DIRETO diretamente na VIDA da unidade atacada, ignorando Escudo, Tenacidade e passivas de redução de dano (exceto Barreira).',
     visualDesc: 'Um dardo de PRATA cintilante atinge em alta velocidade diretamente o coração de Vida da carta.',
   },
   obliteracao: {
@@ -468,6 +525,21 @@ export const CONDITIONS_REGISTRY: Record<string, ConditionConfig> = {
     fullDesc:
       'A unidade executa um segundo ataque na unidade causando 60% do seu dano original no mesmo ato de combate.',
     visualDesc: 'Duas lâminas espectrais velozes cruzam a unidade com efeito sonoro duplo de estilhaço.',
+  },
+  berserker: {
+    key: 'berserker',
+    name: 'Berserker',
+    category: 'combate',
+    categoryName: 'Combate',
+    categoryColor: 'text-orange-300',
+    categoryBg: 'bg-orange-950/65',
+    categoryBorder: 'border-orange-500/85',
+    icon: '💢',
+    shortDesc: 'Imortal enquanto ativo (Vida limitada a 1); apenas OBLITERAR ou Silêncio superam.',
+    fullDesc:
+      'Berserker (Combate): A unidade se torna imortal enquanto o efeito estiver ativo. Ela ainda pode sofrer dano e perder Vida, mas fica limitada a no mínimo 1 de Vida. Apenas OBLITERAR supera diretamente a imortalidade de Berserker; os demais tipos de dano ou habilidades não conseguem matar a unidade, sendo necessário silenciá-la para eliminá-la.',
+    visualDesc: 'Aura ardente laranja-carmesim de fúria indomável sustentando a unidade em 1 de Vida.',
+    defaultDuration: 'Até o fim da rodada seguinte',
   },
 
   // 4. SITUACIONAIS (Azul Claro)
@@ -522,10 +594,10 @@ export const CONDITIONS_REGISTRY: Record<string, ConditionConfig> = {
     categoryBg: 'bg-lime-950/60',
     categoryBorder: 'border-lime-400/75',
     icon: '🧪',
-    shortDesc: 'Causa 1 de dano direto na Vida a cada TURNO das rodadas ativo e corta toda cura.',
+    shortDesc: 'Causa 1 de dano direto na Vida a cada TURNO das rodadas ativo e corta toda cura/regeneração.',
     fullDesc:
-      'Unidades afetadas por Corrosão recebem 1 de dano diretamente na sua Vida a cada TURNO das rodadas em que permanecer ativo. Além disso, corta toda a cura recebida pela unidade.',
-    visualDesc: 'Vapor ácido cáustico verde-esmeralda que corrói a vitalidade e bloqueia qualquer regeneração.',
+      'Unidades afetadas por Corrosão recebem 1 de dano diretamente na sua Vida a cada TURNO das rodadas em que permanecer ativo. Além disso, corta toda a cura instantânea e regeneração recebida pela unidade.',
+    visualDesc: 'Vapor ácido cáustico verde-esmeralda que corrói a vitalidade e bloqueia qualquer cura ou regeneração.',
   },
   sangramento: {
     key: 'sangramento',
@@ -536,9 +608,9 @@ export const CONDITIONS_REGISTRY: Record<string, ConditionConfig> = {
     categoryBg: 'bg-rose-950/60',
     categoryBorder: 'border-rose-400/75',
     icon: '🩸',
-    shortDesc: 'Causa 10% da Vida Máxima direto na Vida por rodada (ignora Defesa). 4 sangramentos ativam Hemorragia (+30%).',
+    shortDesc: 'Causa 10% da Vida Máxima direto na Vida por rodada (ignora Escudo). 4 sangramentos ativam Hemorragia (+30%).',
     fullDesc:
-      'Causa 10% da Vida Máxima da unidade (arredondado para cima, mín. 1) diretamente na Vida a cada rodada ativo, ignorando Defesa. A 1ª marca de Hemorragia só é acumulada ao sofrer dano de Sangramento ou ao receber uma renovação enquanto Sangramento já estiver ativo (+1 marca por golpe de renovação; Ataque-Duplo acelera ainda mais). Ao sangrar 4 vezes (seguidas ou intercaladas), ativa Hemorragia causando +30% da Vida Máxima (40% no total na rodada do gatilho) direto na Vida, ignorando Defesa, e reseta as marcas.',
+      'Causa 10% da Vida Máxima da unidade (mín. 1) diretamente na Vida a cada rodada ativo, ignorando Escudo. A 1ª marca de Hemorragia só é acumulada ao sofrer dano de Sangramento ou ao receber uma renovação enquanto Sangramento já estiver ativo (+1 marca por golpe de renovação; Ataque-Duplo acelera ainda mais). Ao sangrar 4 vezes (seguidas ou intercaladas), ativa Hemorragia causando +30% da Vida Máxima (40% no total na rodada do gatilho) direto na Vida, ignorando Escudo, e reseta as marcas.',
     visualDesc: 'Cortes carmesins gotejantes que drenam 10% da Vida Máxima por rodada até a ruptura de Hemorragia.',
   },
   hemorragia: {
@@ -550,9 +622,9 @@ export const CONDITIONS_REGISTRY: Record<string, ConditionConfig> = {
     categoryBg: 'bg-red-950/70',
     categoryBorder: 'border-red-500/80',
     icon: '💔',
-    shortDesc: 'Ativa ao completar 4 marcas de Sangramento: causa 30% da Vida Máxima direto na Vida (ignora Defesa) e reseta.',
+    shortDesc: 'Ativa ao completar 4 marcas de Sangramento: causa 30% da Vida Máxima direto na Vida (ignora Escudo) e reseta.',
     fullDesc:
-      'Só acumula sua 1ª marca ao receber dano de Sangramento (ou ao renovar Sangramento já ativo). Ao atingir 4 marcas (seguidas ou intercaladas), causa 30% da Vida Máxima da unidade (arredondado para cima, mín. 1) diretamente na Vida, ignorando Defesa — somando-se aos 10% do 4º Sangramento (40% no total) — e reseta o contador para 0.',
+      'Só acumula sua 1ª marca ao receber dano de Sangramento (ou ao renovar Sangramento já ativo). Ao atingir 4 marcas (seguidas ou intercaladas), causa 30% da Vida Máxima da unidade (mín. 1) diretamente na Vida, ignorando Escudo — somando-se aos 10% do 4º Sangramento (40% no total) — e reseta o contador para 0.',
     visualDesc: 'Ruptura sanguínea escarlate que drena 30% da Vida Máxima direto na Vida e desperta o Ataque-Duplo de Gangnyr.',
   },
   imovel: {
@@ -726,8 +798,33 @@ export function isCardIrmaos(card: CardInstance): boolean {
   );
 }
 
+export function isCardDragon(card: CardInstance): boolean {
+  if (card.type === 'skill') return false;
+  const cardNameLower = (card.name || '').toLowerCase();
+  const templateId = (card.templateId || '').toLowerCase();
+  return (
+    Boolean(card.isDragon) ||
+    templateId === 'g_targor' ||
+    templateId === 'n_wyr' ||
+    templateId === 'n_gohr' ||
+    templateId === 'm_juci' ||
+    templateId === 'g_zyk' ||
+    templateId === 'n_valtrax' ||
+    templateId === 'g_leya' ||
+    templateId === 'n_wattax' ||
+    templateId === 'n_kadegron' ||
+    cardNameLower.includes('dragão') ||
+    cardNameLower.includes('dragao') ||
+    cardNameLower.includes('dragoa') ||
+    cardNameLower.includes('valtrax') ||
+    cardNameLower.includes('voltrax') ||
+    cardNameLower.includes('wattax') ||
+    cardNameLower.includes('kadegron')
+  );
+}
+
 export function isCardAngirisOrIrmaos(card: CardInstance): boolean {
-  return isCardArchangel(card) || isCardIrmaos(card) || isCardFairy(card);
+  return isCardArchangel(card) || isCardIrmaos(card) || isCardFairy(card) || isCardDragon(card);
 }
 
 /**
@@ -758,18 +855,20 @@ export function getConditionSourceStyle(
   const isNative = nature === 'passivo' || nature === 'unico';
   const priorityOrder = nature === 'passivo' ? 1 : nature === 'unico' ? 2 : 3;
 
-  // Special golden border: exclusively for the independent passives Aliança Angiris (👼), Irmãos (👥), Corte das Fadas (🧚), and Pele de Prata (🌔)
+  // Special golden border: exclusively for independent passives Aliança Angiris (👼), Irmãos (👥), Corte das Fadas (🧚), Pele de Prata (🌔), and Fúria do Dragão (🐉)
   if (
     normKey === 'alianca_angiris' ||
     normKey === 'irmaos' ||
     normKey === 'corte_das_fadas' ||
-    normKey === 'pele_de_prata'
+    normKey === 'pele_de_prata' ||
+    normKey === 'furia_do_dragao'
   ) {
     const labelMap: Record<string, string> = {
       alianca_angiris: 'Passiva — Aliança Angiris',
       irmaos: 'Passiva — Irmãos',
       corte_das_fadas: 'Passiva — Corte das Fadas',
       pele_de_prata: 'Passiva — Pele de Prata',
+      furia_do_dragao: 'Passiva — Fúria do Dragão',
     };
     return {
       sourceType: 'passivo_especial',
@@ -840,9 +939,9 @@ export function getConditionSourceStyle(
 }
 
 const PASSIVE_NATIVE_KEYS: Record<string, string[]> = {
-  g_corcel: ['furtividade'],
   g_bor: ['cura', 'bravura'],
   m_lamina_inverno: ['imovel'],
+  g_oder: ['imovel'],
   m_moira: ['ataque_duplo', 'sangramento'],
   m_tiryu: ['sangramento'],
   m_titano: ['ataque_duplo'],
@@ -933,6 +1032,18 @@ const UNIQUE_CARD_CONDITIONS: Record<string, string[]> = {
   n_barelio: ['capturar'],
   g_gangnyr: ['sangramento', 'hemorragia', 'ataque_duplo'],
   m_hamelia: ['furtividade', 'corrosao'],
+  // Expansão Fogo & Cósmico
+  n_valtrax: ['escudo'],
+  // Expansão Tier 1 Elemental
+  g_olga: ['enfraquecido'],
+  n_hylz: ['cura'],
+  n_wolem: ['atordoado'],
+  token_planta_carnivora: ['corrosao'],
+  g_leya: ['escudo'],
+  n_wattax: ['enfraquecido'],
+  m_carmen: ['imunidade', 'escudo'],
+  g_daniel: ['cura_instantanea'],
+  g_corcel: ['etereo', 'furtividade'],
 };
 
 /**
@@ -958,7 +1069,7 @@ export function getCardConditionItems(card: CardInstance, includeUniquePreview: 
         ]
   );
 
-  // Independent Passives: Aliança Angiris (👼), Irmãos (👥), and Corte das Fadas (🧚) are separate passives!
+  // Independent Passives: Aliança Angiris (👼), Irmãos (👥), Corte das Fadas (🧚), and Fúria do Dragão (🐉)
   if (card.type === 'unit') {
     if (isCardArchangel(card)) {
       passiveList.add('alianca_angiris');
@@ -969,14 +1080,23 @@ export function getCardConditionItems(card: CardInstance, includeUniquePreview: 
     if (isCardFairy(card)) {
       passiveList.add('corte_das_fadas');
     }
+    if (isCardDragon(card)) {
+      passiveList.add('furia_do_dragao');
+    }
   }
 
   const nativePill = card.conditionPill?.toLowerCase();
   const resolvedNativePillKey = nativePill && CONDITIONS_REGISTRY[nativePill] ? CONDITIONS_REGISTRY[nativePill].key : undefined;
   if (resolvedNativePillKey) {
-    // If the card already has independent passives (like Archangels with Aliança Angiris / Irmãos / Fairies) or is in uniqueList,
+    // If the card already has independent passives (like Archangels / Fairies / Dragons) or is in uniqueList,
     // keep the condition as its separate 2º Único effect instead of merging it into 1º Passivo!
-    if (uniqueList.has(resolvedNativePillKey) || isCardArchangel(card) || isCardIrmaos(card) || isCardFairy(card)) {
+    if (
+      uniqueList.has(resolvedNativePillKey) ||
+      isCardArchangel(card) ||
+      isCardIrmaos(card) ||
+      isCardFairy(card) ||
+      isCardDragon(card)
+    ) {
       uniqueList.add(resolvedNativePillKey);
     } else {
       passiveList.add(resolvedNativePillKey);
@@ -1047,6 +1167,14 @@ export function getCardConditionItems(card: CardInstance, includeUniquePreview: 
         originBadgeType: 'proprio',
         originKindLabel: 'Passiva Exclusiva da Unidade',
         originDetail: 'Passiva exclusiva de Lunario: reduz em 15% todo dano recebido de ataques e habilidades inimigas.',
+      };
+    }
+    if (configKey === 'furia_do_dragao') {
+      return {
+        originBadgeType: 'proprio',
+        originKindLabel: 'Passiva Exclusiva dos Dragões',
+        originDetail:
+          'Passiva sempre ativa em Targor, Wyr, Gohr, Juci, Zyk e Valtrax: eliminar uma unidade (atacando ou defendendo) concede +5 de Poder permanente e ativa/renova BERSERKER até o fim da rodada seguinte.',
       };
     }
     if (card.type === 'skill') {
@@ -1157,6 +1285,17 @@ export function getCardConditionItems(card: CardInstance, includeUniquePreview: 
           return withVisibility(formatRoundsDuration(card.tenacidadeRoundsRemaining));
         }
         return withVisibility(permanentDuration());
+      case 'escudo':
+        if (card.shieldAmount && card.shieldAmount > 0) {
+          return withVisibility({
+            isPermanent: true,
+            remainingRounds: card.shieldAmount,
+            shortBadge: `+${card.shieldAmount}`,
+            detailLabel: `${card.shieldAmount} de Escudo restante (permanente até quebrar)`,
+            subNote: 'Efeito de condição acumulável: absorve dano normal antes da Vida.',
+          });
+        }
+        return withVisibility(permanentDuration());
       case 'congelado':
         if (card.freezeRoundsRemaining && card.freezeRoundsRemaining > 0) {
           return withVisibility(formatRoundsDuration(card.freezeRoundsRemaining));
@@ -1231,9 +1370,13 @@ export function getCardConditionItems(card: CardInstance, includeUniquePreview: 
         }
         return withVisibility(permanentDuration());
       case 'furtividade': {
+        const recordedFurtivSource = card.conditionSources?.['furtividade']?.sourceName?.toLowerCase() || '';
         if (
           card.conditions?.has('furtividade') &&
-          (originBadgeType === 'habilidade' || tidLower === 'm_finn')
+          (originBadgeType === 'habilidade' ||
+            tidLower === 'm_finn' ||
+            tidLower === 'g_corcel' ||
+            recordedFurtivSource.includes('corcel'))
         ) {
           return withVisibility(formatRoundsDuration(1));
         }
@@ -1245,6 +1388,23 @@ export function getCardConditionItems(card: CardInstance, includeUniquePreview: 
         }
         return withVisibility(permanentDuration());
       }
+      case 'berserker': {
+        if (card.berserkerRoundsRemaining && card.berserkerRoundsRemaining > 0) {
+          return withVisibility(
+            formatRoundsDuration(
+              card.berserkerRoundsRemaining,
+              'Imortal (mín. 1 de Vida; apenas OBLITERAR ou Silêncio superam)'
+            )
+          );
+        }
+        return withVisibility(permanentDuration());
+      }
+      case 'check_mate':
+        return withVisibility({
+          isPermanent: false,
+          shortBadge: 'O REI · 1r',
+          detailLabel: 'Dura apenas nesta rodada (O REI — Xeque-Mate)',
+        });
       default:
         return withVisibility(permanentDuration());
     }
@@ -1303,12 +1463,25 @@ export function getCardConditionItems(card: CardInstance, includeUniquePreview: 
     return Boolean(card.conditions?.has(key as ConditionEffect));
   };
 
+  // Helper: Escudo só existe visualmente em cartas de unidade em campo enquanto a sobrevida for > 0
+  const hasActiveShieldValue = Boolean(
+    card.conditions?.has('escudo') && typeof card.shieldAmount === 'number' && card.shieldAmount > 0
+  );
+  const shouldHideDepletedShield = (key: string): boolean =>
+    !includeUniquePreview && card.type === 'unit' && key.toLowerCase() === 'escudo' && !hasActiveShieldValue;
+
   // 1. Passivos (1º na ordem)
   if (!isSilenced || includeUniquePreview) {
     passiveList.forEach((k) => {
+      if (shouldHideDepletedShield(k)) return;
       const cfg = CONDITIONS_REGISTRY[k.toLowerCase()];
       const isNeg = cfg?.category === 'negativo';
-      const isSpecialPassive = k === 'alianca_angiris' || k === 'irmaos' || k === 'corte_das_fadas' || k === 'pele_de_prata';
+      const isSpecialPassive =
+        k === 'alianca_angiris' ||
+        k === 'irmaos' ||
+        k === 'corte_das_fadas' ||
+        k === 'pele_de_prata' ||
+        k === 'furia_do_dragao';
       if (isNeg && card.type === 'unit' && isAfflictedByNegative(cfg.key) && !includeUniquePreview) {
         return; // Let step 3/4 render it as an active received debuff if the unit is currently suffering from it
       }
@@ -1332,6 +1505,7 @@ export function getCardConditionItems(card: CardInstance, includeUniquePreview: 
     });
   } else if (!isSilenced) {
     uniqueList.forEach((k) => {
+      if (shouldHideDepletedShield(k)) return;
       const cfg = CONDITIONS_REGISTRY[k.toLowerCase()];
       const isNeg = cfg?.category === 'negativo';
       if (isNeg && card.type === 'unit' && !isAfflictedByNegative(cfg.key)) {
@@ -1349,6 +1523,7 @@ export function getCardConditionItems(card: CardInstance, includeUniquePreview: 
   if (card.conditions) {
     card.conditions.forEach((cond) => {
       const norm = cond.toLowerCase();
+      if (shouldHideDepletedShield(norm)) return;
       const config = CONDITIONS_REGISTRY[norm];
       if (!config || processedKeys.has(config.key)) return;
       const isPass = passiveList.has(config.key);
@@ -1391,6 +1566,9 @@ export function getCardConditionItems(card: CardInstance, includeUniquePreview: 
   }
   if (card.enfraquecidoRoundsRemaining && card.enfraquecidoRoundsRemaining > 0 && !processedKeys.has('enfraquecido')) {
     pushItem('enfraquecido', 'recebido', `Enfraquecer (${card.enfraquecidoRoundsRemaining} rodada(s) · -40% Dano)`);
+  }
+  if (card.berserkerRoundsRemaining && card.berserkerRoundsRemaining > 0 && !processedKeys.has('berserker')) {
+    pushItem('berserker', 'recebido', `Berserker (${card.berserkerRoundsRemaining} rodada(s) · Imortal em 1 ❤️)`);
   }
 
   // Sort strictly: 1º Passivos -> 2º Únicos -> 3º Recebidos

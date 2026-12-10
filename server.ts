@@ -12,6 +12,7 @@ import {
 } from './src/utils/rankMath.ts';
 import { type PackType, PACK_MAP } from './src/data/packs.ts';
 import type { CurrencyType } from './src/data/economy.ts';
+import { isTestingArenaOnlyCard } from './src/data/cards.ts';
 import {
   type AuthRequest,
   requireAuth,
@@ -438,6 +439,13 @@ async function startServer() {
         });
       }
 
+      if (cardIds.some((id) => isTestingArenaOnlyCard(id))) {
+        return res.status(400).json({
+          error:
+            'As novas cartas Tier 1 em revisão são exclusivas da Arena de Testes e não podem ser adicionadas a baralhos.',
+        });
+      }
+
       const player = await savePlayerDeckSlotByUid(
         req.user.uid,
         {
@@ -481,6 +489,12 @@ async function startServer() {
         currency: result.currency,
       });
     } catch (error: any) {
+      if (error?.message === 'TESTING_ARENA_ONLY_CARD') {
+        return res.status(400).json({
+          error:
+            'Esta carta está em revisão e está disponível exclusivamente para testes na Arena de Testes.',
+        });
+      }
       if (error?.message === 'EVENT_EXCLUSIVE_CARD') {
         return res.status(400).json({
           error:
