@@ -12,7 +12,7 @@ import {
 } from './src/utils/rankMath.ts';
 import { type PackType, PACK_MAP } from './src/data/packs.ts';
 import type { CurrencyType } from './src/data/economy.ts';
-import { isTestingArenaOnlyCard } from './src/data/cards.ts';
+import { CARD_TEMPLATES, isTestingArenaOnlyCard } from './src/data/cards.ts';
 import {
   type AuthRequest,
   requireAuth,
@@ -443,6 +443,16 @@ async function startServer() {
         return res.status(400).json({
           error:
             'As novas cartas Tier 1 em revisão são exclusivas da Arena de Testes e não podem ser adicionadas a baralhos.',
+        });
+      }
+
+      const structureCount = cardIds.reduce((acc: number, id: string) => {
+        const tpl = CARD_TEMPLATES.find((t) => t.id === id);
+        return acc + (tpl?.type === 'structure' ? 1 : 0);
+      }, 0);
+      if (structureCount > 2) {
+        return res.status(400).json({
+          error: 'O baralho pode conter no máximo 2 cartas de Estrutura.',
         });
       }
 

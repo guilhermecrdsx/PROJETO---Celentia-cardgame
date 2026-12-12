@@ -2676,7 +2676,12 @@ class SoundSystem {
       | 'dragon_fury_roar'
       | 'arbitro_ether_drain'
       | 'oder_arcane_laser'
-      | 'xadrez_checkmate_mark',
+      | 'xadrez_checkmate_mark'
+      | 'nelar_shadow_eclipse'
+      | 'hylz_solar_core_detonation'
+      | 'florelia_floral_bloom'
+      | 'forja_temper_complete'
+      | 'mythic_weapon_bind',
     powerValue?: number,
     elementHint?: string
   ) {
@@ -3566,6 +3571,135 @@ class SoundSystem {
         [587.33, 739.99, 880.0, 1174.66].forEach((f, i) =>
           tone(f, f * 1.02, 0.62, 'sine', 0.12, 0.46 + i * 0.05)
         );
+        break;
+      }
+      case 'nelar_shadow_eclipse': {
+        // Nelar (Tier 3 Sombrio): Eclipse de Espelho Sombrio -> Onda Arcana Enfraquecedora -> Reflexo Espectral
+        // 1. Sub-bass eclipse singularity swell + obsidian glass shimmer
+        tone(130.81, 55.0, 0.68, 'sawtooth', 0.2, 0);
+        tone(98.0, 49.0, 0.78, 'sine', 0.22, 0.03);
+        [622.25, 932.33, 1244.51].forEach((f, i) =>
+          tone(f, f * 0.94, 0.32, 'sine', 0.09, 0.06 + i * 0.055)
+        );
+        // 2. Sweeping dark-magic shadow wave across enemy board
+        noise(0.72, 'bandpass', 1800, 420, 0.24, 0.24);
+        tone(311.13, 146.83, 0.56, 'triangle', 0.17, 0.32);
+        // 3. Impact: crimson-violet mirror shatter & weakening pulse (0.48 impact)
+        noise(0.28, 'highpass', 3600, 1100, 0.18, 0.52);
+        [415.3, 349.23, 277.18].forEach((f, i) =>
+          tone(f, f * 0.82, 0.38, 'triangle', 0.14, 0.52 + i * 0.055)
+        );
+        // 4. Spectral card reflection chime flourish
+        [587.33, 783.99, 1174.66].forEach((f, i) =>
+          tone(f, f * 1.03, 0.42, 'sine', 0.1, 0.88 + i * 0.065)
+        );
+        break;
+      }
+      case 'hylz_solar_core_detonation': {
+        // Hylz, o Ídolo do Sol (Estrutura Tier 2 - Fogo): Carga do Núcleo Solar -> Supernova Cataclísmica -> Rajada de Fogo Solar
+        // 1. Core overload & rising solar idol resonance (0..0.38s)
+        tone(82.41, 220.0, 0.42, 'sawtooth', 0.2, 0);
+        tone(110.0, 329.63, 0.38, 'triangle', 0.16, 0.04);
+        [440.0, 554.37, 659.25, 880.0].forEach((f, i) =>
+          tone(f, f * 1.18, 0.28, 'sine', 0.1, 0.05 + i * 0.065)
+        );
+        // 2. Cataclysmic solar core detonation boom (0.38s)
+        tone(140.0, 36.0, 0.62, 'sine', 0.32, 0.36);
+        tone(95.0, 32.0, 0.55, 'sawtooth', 0.22, 0.37);
+        noise(0.85, 'lowpass', 2400, 180, 0.34, 0.37);
+        // 3. Sweeping solar flame wave & searing burn crackle (0.48..1.25s)
+        noise(0.75, 'bandpass', 1900, 520, 0.26, 0.48);
+        noise(0.52, 'highpass', 3400, 1200, 0.17, 0.62);
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) =>
+          tone(f, f * 0.78, 0.46, 'triangle', 0.12, 0.52 + i * 0.07)
+        );
+        // 4. Molten solar harmonic ring-out
+        [329.63, 440.0, 659.25].forEach((f, i) =>
+          tone(f, f * 0.98, 0.65, 'sine', 0.09, 0.96 + i * 0.08)
+        );
+        break;
+      }
+      case 'florelia_floral_bloom': {
+        // Florélia, o Coração da Flora (Estrutura Telúrica): Pulso orgânico -> Voo do Bulbo -> Desabrochar Mágico
+        // 1. Living heart-of-flora root pulse & gentle wind-rustle (0..0.48s)
+        tone(110.0, 164.81, 0.48, 'triangle', 0.16, 0);
+        tone(164.81, 220.0, 0.42, 'sine', 0.12, 0.05);
+        noise(0.55, 'bandpass', 950, 1800, 0.14, 0.06);
+        // 2. Ascending botanical harp arpeggio as the magical bulb travels along the vines (0.10..0.55s)
+        [329.63, 392.0, 493.88, 587.33, 659.25].forEach((f, i) =>
+          tone(f, f * 1.04, 0.34, 'sine', 0.1, 0.1 + i * 0.075)
+        );
+        // 3. Magical bulb burst & layered petal bloom climax (0.56s)
+        tone(220.0, 440.0, 0.38, 'triangle', 0.19, 0.54);
+        noise(0.58, 'bandpass', 1650, 680, 0.22, 0.54);
+        noise(0.42, 'highpass', 3200, 1800, 0.13, 0.62);
+        [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) =>
+          tone(f, f * 1.02, 0.56, 'sine', 0.11, 0.56 + i * 0.055)
+        );
+        // 4. Shimmering bioluminescent pollen bell tail (0.95..1.45s)
+        [880.0, 1174.66, 1567.98].forEach((f, i) =>
+          tone(f, f * 0.99, 0.55, 'sine', 0.075, 0.96 + i * 0.09)
+        );
+        break;
+      }
+      case 'forja_temper_complete': {
+        // Forja Primordial — Têmpera Concluída: Fole da Fornalha -> 3 Marteladas na Bigorna -> Têmpera a Vapor -> Fanfarra Mítica
+        // 1. Deep primordial furnace rumble & molten roar
+        tone(62, 118, 1.35, 'sawtooth', 0.16, 0);
+        tone(92, 148, 1.25, 'triangle', 0.13, 0.04);
+        noise(1.15, 'bandpass', 420, 1250, 0.17, 0.02);
+
+        // 2. Three escalating celestial anvil hammer strikes (0.28s, 0.64s, 1.04s)
+        [
+          { at: 0.28, pitch: 1.0, power: 0.85 },
+          { at: 0.64, pitch: 1.14, power: 0.98 },
+          { at: 1.04, pitch: 1.32, power: 1.18 },
+        ].forEach(({ at, pitch, power }) => {
+          // Heavy iron thud
+          tone(185 * pitch, 46, 0.26, 'sine', 0.30 * power, at);
+          // Ringing metallic anvil overtones (inharmonic steel)
+          [980, 1520, 2290, 3410].forEach((freq, idx) => {
+            tone(
+              freq * pitch,
+              freq * pitch * 0.985,
+              0.42 - idx * 0.06,
+              idx % 2 === 0 ? 'triangle' : 'sine',
+              (0.14 / (1 + idx * 0.45)) * power,
+              at + 0.005
+            );
+          });
+          // Incandescent spark burst hiss
+          noise(0.24, 'highpass', 3600, 1900, 0.14 * power, at + 0.01);
+        });
+
+        // 3. Quench steam hiss & mythic energy release (1.22s)
+        noise(0.72, 'bandpass', 2400, 720, 0.24, 1.18);
+        tone(146.83, 293.66, 0.55, 'sawtooth', 0.14, 1.18);
+
+        // 4. Triumphant Mythic Relic ascension chord (1.28s..2.35s)
+        [293.66, 440.0, 587.33, 739.99, 880.0, 1174.66].forEach((f, i) => {
+          tone(f, f * 1.015, 0.92, i < 3 ? 'triangle' : 'sine', 0.12, 1.28 + i * 0.065);
+        });
+        break;
+      }
+      case 'mythic_weapon_bind': {
+        // Vínculo de Arma Mítica: Descida Celestial -> Desembainhar Metálico -> Impacto de Selo -> Ressonância de Afinidade
+        // 1. Celestial steel descent whoosh (0.00..0.46s)
+        noise(0.46, 'bandpass', 700, 3200, 0.19, 0);
+        tone(1180, 360, 0.42, 'triangle', 0.15, 0.03);
+        tone(1760, 520, 0.38, 'sine', 0.11, 0.06);
+
+        // 2. Heavy mythic lock-in impact at 0.46s
+        tone(190, 38, 0.52, 'sine', 0.36, 0.45);
+        noise(0.45, 'bandpass', 1850, 540, 0.25, 0.45);
+        [880, 1318.5, 1975.5, 2637.0].forEach((f, idx) => {
+          tone(f, f * 0.99, 0.58 - idx * 0.07, idx % 2 === 0 ? 'triangle' : 'sine', 0.14 / (1 + idx * 0.35), 0.46);
+        });
+
+        // 3. Sacred rune harmonic shimmer & golden Affinity fanfare (0.64..1.85s)
+        [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((f, i) => {
+          tone(f, f * 1.01, 0.78, 'sine', 0.10, 0.62 + i * 0.07);
+        });
         break;
       }
     }

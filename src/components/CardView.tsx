@@ -6,11 +6,17 @@ import { getCardConditionItems } from '../utils/conditionEffectsConfig';
 import { getCardClasses, getValtraxShieldDamageBonus, isDivineDanielCard } from '../logic/combat';
 import { CardBackTheme, useVisualPreferences } from '../utils/visualTheme';
 import { HIDE_TIER_6_BORDER } from '../data/cards';
-import { getForgedPalette } from '../utils/cardForgeTheme';
-import { CardFiligreeCorners, CardFiligreeDivider, FacetedGemMedallion } from './CardFiligreeSVG';
+import { getForgedPalette, StructureBorderModel, useStructureBorderModel } from '../utils/cardForgeTheme';
+import { CardFiligreeCorners, CardFiligreeDivider, FacetedGemMedallion, SkillGrimoireFrame, StructureCardFrame } from './CardFiligreeSVG';
 import { CardBackArt } from './CardBackArt';
 import { getSkillManaCost, isGeneratedUnitSkill } from '../logic/manaSystem';
 import { getCardStatColors } from '../utils/statColors';
+import {
+  FORJA_TEMPER_ROUNDS,
+  getMythicWeaponSpecByClass,
+  getMythicWeaponSpecById,
+  isForjaPrimordialCard,
+} from '../logic/mythicWeapons';
 
 interface CardViewProps {
   card: CardInstance;
@@ -32,6 +38,7 @@ interface CardViewProps {
   isValtraxDragonBuffed?: boolean;
   isValtraxSelfShieldBuffed?: boolean;
   isSynElectricBuffed?: boolean;
+  isHylzFireBuffed?: boolean;
   isLockedByTier?: boolean;
   size?: 'sm' | 'md' | 'lg';
   onClick?: () => void;
@@ -43,6 +50,7 @@ interface CardViewProps {
   manaMode?: boolean;
   canAffordMana?: boolean;
   manaCostReduction?: number;
+  structureModelOverride?: StructureBorderModel;
 }
 
 export const CardView: React.FC<CardViewProps> = ({
@@ -65,6 +73,7 @@ export const CardView: React.FC<CardViewProps> = ({
   isValtraxDragonBuffed = false,
   isValtraxSelfShieldBuffed = false,
   isSynElectricBuffed = false,
+  isHylzFireBuffed = false,
   hasOVazioActive = false,
   size = 'md',
   onClick,
@@ -75,7 +84,10 @@ export const CardView: React.FC<CardViewProps> = ({
   manaMode = false,
   canAffordMana = true,
   manaCostReduction = 0,
+  structureModelOverride,
 }) => {
+  const [storedStructureModel] = useStructureBorderModel();
+  const activeStructureModel = structureModelOverride ?? storedStructureModel;
   const [imageError, setImageError] = useState(false);
   const [artCandidateIndex, setArtCandidateIndex] = useState(0);
   const [artAspectRatio, setArtAspectRatio] = useState(1);
@@ -121,7 +133,7 @@ export const CardView: React.FC<CardViewProps> = ({
         theme={cardBackOverride ?? cardBack}
         context="live"
         compact={size === 'sm'}
-        className={`${dimClass} rounded-2xl shadow-2xl cursor-default transition-transform ${
+        className={`${dimClass} rounded-[3px] shadow-2xl cursor-default transition-transform ${
           isNewDrawn ? 'animate-in fade-in slide-in-from-top-6 duration-300' : ''
         }`}
       />
@@ -136,6 +148,7 @@ export const CardView: React.FC<CardViewProps> = ({
   }[size];
 
   const isSkill = card.type === 'skill';
+  const isStructure = card.type === 'structure';
   const hasBerserkerImmortal =
     !isSkill &&
     card.hp > 0 &&
@@ -229,6 +242,8 @@ export const CardView: React.FC<CardViewProps> = ({
     isLevel2,
     isFugaz: card.isFugaz,
     isSkill,
+    isStructure,
+    structureModel: activeStructureModel,
   });
   const medallionSizePx = size === 'sm' ? 26 : size === 'lg' ? 42 : 31;
 
@@ -469,7 +484,7 @@ export const CardView: React.FC<CardViewProps> = ({
           onInspect(e);
         }
       }}
-      className={`group relative select-none transition-all duration-300 overflow-hidden rounded-2xl ${
+      className={`group relative select-none transition-all duration-300 overflow-hidden rounded-[3px] ${
         size === 'sm' ? 'p-[2.5px]' : 'p-[3px]'
       } ${sizeClasses} tcg-card-3d celentia-forged-card ${showLevelUpAnim ? 'animate-card-levelup-ascension z-40' : ''} ${
         hasBerserkerImmortal && !isEffectivelyDying ? 'berserker-immortal-frame' : ''
@@ -515,7 +530,7 @@ export const CardView: React.FC<CardViewProps> = ({
     >
       {/* Inner Dark-Steel Engraved Card Chassis */}
       <div
-        className="relative w-full h-full rounded-[13px] overflow-hidden flex flex-col justify-between bg-[#0c0a12]"
+        className="relative w-full h-full rounded-[2px] overflow-hidden flex flex-col justify-between bg-[#0c0a12]"
         style={{
           border: `1px solid ${
             hasCheckMateKing && !isEffectivelyDying
@@ -536,37 +551,52 @@ export const CardView: React.FC<CardViewProps> = ({
 
       {/* Universal Level-Up Ascension Effects Overlay (Shockwave + Light Beam + Floating Badge) */}
       {showLevelUpAnim && (
-        <div className="pointer-events-none absolute inset-0 z-50 overflow-hidden rounded-[13px]">
+        <div className="pointer-events-none absolute inset-0 z-50 overflow-hidden rounded-[2px]">
           <div className="absolute inset-0 bg-gradient-to-t from-amber-500/45 via-yellow-300/65 to-white/40 animate-levelup-beam mix-blend-screen" />
-          <div className="absolute inset-2 rounded-xl border-4 border-amber-300 animate-levelup-shockwave shadow-[0_0_30px_rgba(251,191,36,1)]" />
+          <div className="absolute inset-2 rounded-[2px] border-4 border-amber-300 animate-levelup-shockwave shadow-[0_0_30px_rgba(251,191,36,1)]" />
           <div className="absolute top-1/2 left-1/2 animate-levelup-badge px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-500 text-stone-950 font-serif font-black text-[9px] tracking-wider uppercase shadow-[0_0_20px_rgba(251,191,36,1)] border border-white whitespace-nowrap">
             👑 NÍVEL 2!
           </div>
         </div>
       )}
 
-      {/* Forged Celestial Filigree Corner Scrollwork */}
-      <CardFiligreeCorners
-        color={forged.filigreeStroke}
-        glowColor={forged.filigreeGlow}
-        sizeClass={size === 'sm' ? 'w-3.5 h-3.5' : size === 'lg' ? 'w-6 h-6' : 'w-4 h-4'}
-      />
+      {/* Card-Type Dedicated Border Ornament: Structure (4 Models) | Skill (Arcane Grimoire) | Unit (Celestial Filigree) */}
+      {isStructure ? (
+        <StructureCardFrame
+          model={activeStructureModel}
+          accentColor={forged.filigreeStroke}
+          glowColor={forged.filigreeGlow}
+          size={size}
+        />
+      ) : isSkill ? (
+        <SkillGrimoireFrame
+          color={forged.filigreeStroke}
+          glowColor={forged.filigreeGlow}
+          size={size}
+        />
+      ) : (
+        <CardFiligreeCorners
+          color={forged.filigreeStroke}
+          glowColor={forged.filigreeGlow}
+          sizeClass={size === 'sm' ? 'w-3.5 h-3.5' : size === 'lg' ? 'w-6 h-6' : 'w-4 h-4'}
+        />
+      )}
 
       {/* Evolved Level 2 Imperial Sun Hairline Glow */}
       {isLevel2 && (
-        <div className="absolute inset-[1.5px] rounded-[11px] border border-amber-300/55 pointer-events-none z-20 shadow-[inset_0_0_12px_rgba(251,191,36,0.35)]" />
+        <div className="absolute inset-[1.5px] rounded-[2px] border border-amber-300/55 pointer-events-none z-20 shadow-[inset_0_0_12px_rgba(251,191,36,0.35)]" />
       )}
 
       {/* Fugaz smoky pulsating vapor border & aura */}
       {card.isFugaz && (
-        <div className="absolute inset-0 pointer-events-none z-20 rounded-[13px] border-2 border-amber-400/90 animate-pulse shadow-[inset_0_0_24px_rgba(245,158,11,0.55),0_0_30px_rgba(239,68,68,0.7)] mix-blend-screen bg-gradient-to-t from-amber-500/15 via-transparent to-red-500/15" />
+        <div className="absolute inset-0 pointer-events-none z-20 rounded-[2px] border-2 border-amber-400/90 animate-pulse shadow-[inset_0_0_24px_rgba(245,158,11,0.55),0_0_30px_rgba(239,68,68,0.7)] mix-blend-screen bg-gradient-to-t from-amber-500/15 via-transparent to-red-500/15" />
       )}
 
       {/* Berserker Immortality blazing golden-crimson frame overlay */}
       {hasBerserkerImmortal && !isEffectivelyDying && (
         <div
           aria-hidden="true"
-          className="berserker-immortal-inner-blaze pointer-events-none absolute inset-0 z-22 rounded-[13px] border-2 border-amber-300/90 shadow-[inset_0_0_20px_rgba(220,38,38,0.72),inset_0_0_8px_rgba(251,191,36,0.85)] bg-gradient-to-t from-red-700/18 via-transparent to-amber-400/14"
+          className="berserker-immortal-inner-blaze pointer-events-none absolute inset-0 z-22 rounded-[2px] border-2 border-amber-300/90 shadow-[inset_0_0_20px_rgba(220,38,38,0.72),inset_0_0_8px_rgba(251,191,36,0.85)] bg-gradient-to-t from-red-700/18 via-transparent to-amber-400/14"
         />
       )}
 
@@ -574,10 +604,10 @@ export const CardView: React.FC<CardViewProps> = ({
       {hasCheckMateKing && !isEffectivelyDying && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-24 rounded-[13px] overflow-hidden"
+          className="pointer-events-none absolute inset-0 z-24 rounded-[2px] overflow-hidden"
         >
           {/* Aura escarlate-dourada pulsante */}
-          <div className="checkmate-king-aura absolute inset-0 rounded-[13px] border-2 border-amber-300/95 shadow-[inset_0_0_26px_rgba(220,38,38,0.82),inset_0_0_12px_rgba(251,191,36,0.88)] bg-gradient-to-b from-red-600/20 via-transparent to-amber-500/20" />
+          <div className="checkmate-king-aura absolute inset-0 rounded-[2px] border-2 border-amber-300/95 shadow-[inset_0_0_26px_rgba(220,38,38,0.82),inset_0_0_12px_rgba(251,191,36,0.88)] bg-gradient-to-b from-red-600/20 via-transparent to-amber-500/20" />
 
           {/* Mira giratória de Xeque-Mate sobre o centro da arte */}
           <div className="absolute inset-x-0 top-[22%] flex items-center justify-center">
@@ -636,6 +666,194 @@ export const CardView: React.FC<CardViewProps> = ({
         </div>
       )}
 
+      {/* AURA SOLAR DE HYLZ, O ÍDOLO DO SOL (+25% Dano em aliados de Fogo) */}
+      {isHylzFireBuffed && card.hp > 0 && card.type === 'unit' && (
+        <div
+          className="pointer-events-none absolute inset-0 z-[26] overflow-visible rounded-[3px]"
+          aria-hidden="true"
+        >
+          {/* Halo perimetral solar pulsante */}
+          <div
+            className="hylz-solar-card-aura absolute inset-0 rounded-[3px] border border-amber-300/80"
+            style={{
+              background:
+                'radial-gradient(ellipse at 50% 88%, rgba(251, 146, 60, 0.24) 0%, rgba(250, 204, 21, 0.08) 45%, transparent 74%)',
+            }}
+          />
+
+          {/* Brasas e fagulhas solares ascendendo pelas bordas da unidade */}
+          <span
+            className="hylz-solar-spark absolute bottom-8 left-1.5 w-[5px] h-[5px] rounded-full bg-gradient-to-t from-orange-500 via-amber-300 to-yellow-100 shadow-[0_0_8px_rgba(251,191,36,0.95)]"
+            style={{ animationDelay: '0s', ['--spark-drift' as string]: '-4px' }}
+          />
+          <span
+            className="hylz-solar-spark absolute bottom-6 right-2 w-[5.5px] h-[5.5px] rounded-full bg-gradient-to-t from-red-500 via-orange-400 to-yellow-100 shadow-[0_0_8px_rgba(249,115,22,0.95)]"
+            style={{ animationDelay: '0.45s', ['--spark-drift' as string]: '5px' }}
+          />
+          <span
+            className="hylz-solar-spark absolute bottom-10 left-[32%] w-[4px] h-[4px] rounded-full bg-gradient-to-t from-amber-500 to-yellow-100 shadow-[0_0_6px_rgba(253,224,71,0.95)]"
+            style={{ animationDelay: '0.85s', ['--spark-drift' as string]: '3px' }}
+          />
+          <span
+            className="hylz-solar-spark absolute bottom-9 right-[30%] w-[4.5px] h-[4.5px] rounded-full bg-gradient-to-t from-orange-600 via-amber-400 to-yellow-100 shadow-[0_0_7px_rgba(251,146,60,0.95)]"
+            style={{ animationDelay: '1.2s', ['--spark-drift' as string]: '-5px' }}
+          />
+          <span
+            className="hylz-solar-spark absolute bottom-12 left-2.5 w-[3.5px] h-[3.5px] rounded-full bg-yellow-200 shadow-[0_0_6px_rgba(254,240,138,0.95)]"
+            style={{ animationDelay: '1.5s', ['--spark-drift' as string]: '4px' }}
+          />
+
+          {/* Selo Solar Flutuante (+25% Dano Solar de Hylz) com coroa giratória */}
+          <div
+            className={`hylz-solar-badge-pulse absolute ${
+              size === 'sm' ? 'bottom-[34px] right-1' : size === 'lg' ? 'bottom-[52px] right-1.5' : 'bottom-[40px] right-1'
+            } flex items-center gap-0.5 px-1.5 py-0.5 rounded-[2px] bg-gradient-to-r from-amber-950/95 via-orange-900/95 to-red-950/95 border border-amber-300/95 shadow-[0_0_10px_rgba(249,115,22,0.9)]`}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className={`hylz-solar-sun-spin shrink-0 ${
+                size === 'sm' ? 'w-2.5 h-2.5' : size === 'lg' ? 'w-3.5 h-3.5' : 'w-3 h-3'
+              }`}
+            >
+              <circle cx="12" cy="12" r="4.5" fill="#fef08a" stroke="#f97316" strokeWidth="1.5" />
+              <g stroke="#fde047" strokeWidth="1.8" strokeLinecap="round">
+                <line x1="12" y1="1.5" x2="12" y2="4.5" />
+                <line x1="12" y1="19.5" x2="12" y2="22.5" />
+                <line x1="1.5" y1="12" x2="4.5" y2="12" />
+                <line x1="19.5" y1="12" x2="22.5" y2="12" />
+                <line x1="4.6" y1="4.6" x2="6.8" y2="6.8" />
+                <line x1="17.2" y1="17.2" x2="19.4" y2="19.4" />
+                <line x1="19.4" y1="4.6" x2="17.2" y2="6.8" />
+                <line x1="6.8" y1="17.2" x2="4.6" y2="19.4" />
+              </g>
+            </svg>
+            <span
+              className={`font-mono font-black tracking-tight text-amber-200 leading-none ${
+                size === 'sm' ? 'text-[7px]' : size === 'lg' ? 'text-[10px]' : 'text-[8px]'
+              }`}
+            >
+              +25%
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* FORJA PRIMORDIAL — Indicador de Têmpera (3 cargas) na Carta */}
+      {isStructure && isForjaPrimordialCard(card) && card.hp > 0 && !isEffectivelyDying && (() => {
+        const targetSpec = getMythicWeaponSpecByClass(card.forjaTargetClass);
+        const progress = Math.max(0, card.forjaTemperProgress ?? 0);
+        const target = card.forjaTemperTarget || FORJA_TEMPER_ROUNDS;
+        const isIdle = !card.forjaTargetClass && card.silencedRounds === 0;
+        return (
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute z-[27] inset-x-1.5 ${
+              size === 'sm' ? 'bottom-[34px]' : size === 'lg' ? 'bottom-[54px]' : 'bottom-[40px]'
+            } flex flex-col items-center gap-0.5`}
+          >
+            <div
+              className={`w-full px-1.5 py-0.5 rounded-[3px] border backdrop-blur-sm flex items-center justify-between gap-1 shadow-lg ${
+                isIdle
+                  ? 'bg-amber-950/95 border-amber-300/90 animate-pulse'
+                  : 'bg-stone-950/92 border-amber-400/80'
+              }`}
+              style={
+                targetSpec
+                  ? {
+                      borderColor: `${targetSpec.accentHex}cc`,
+                      boxShadow: `0 0 12px ${targetSpec.accentHex}66`,
+                    }
+                  : undefined
+              }
+            >
+              <span
+                className={`font-serif font-black uppercase tracking-tight truncate leading-none ${
+                  size === 'sm' ? 'text-[6.5px]' : size === 'lg' ? 'text-[9.5px]' : 'text-[7.5px]'
+                }`}
+                style={{ color: targetSpec ? targetSpec.ringHex : '#fde68a' }}
+              >
+                {targetSpec
+                  ? `⚒️ ${targetSpec.icon} ${targetSpec.element}`
+                  : '⚒️ ESCOLHER CLASSE'}
+              </span>
+              {targetSpec && (
+                <div className="flex items-center gap-0.5 shrink-0">
+                  {Array.from({ length: target }).map((_, idx) => (
+                    <span
+                      key={idx}
+                      className={`rounded-[1px] border ${
+                        size === 'sm' ? 'w-2 h-1.5' : size === 'lg' ? 'w-3 h-2' : 'w-2.5 h-1.5'
+                      }`}
+                      style={{
+                        borderColor: idx < progress ? targetSpec.ringHex : 'rgba(255,255,255,0.22)',
+                        backgroundColor: idx < progress ? targetSpec.accentHex : 'rgba(28,25,23,0.85)',
+                        boxShadow: idx < progress ? `0 0 6px ${targetSpec.glowHex}` : 'none',
+                      }}
+                    />
+                  ))}
+                  <span
+                    className={`font-mono font-black leading-none ml-0.5 ${
+                      size === 'sm' ? 'text-[6.5px]' : size === 'lg' ? 'text-[9px]' : 'text-[7.5px]'
+                    }`}
+                    style={{ color: targetSpec.ringHex }}
+                  >
+                    {progress}/{target}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ARMA MÍTICA VINCULADA — Brasão e Aura da Relíquia Forjada */}
+      {!isSkill && !isStructure && card.mythicWeaponId && card.hp > 0 && !isEffectivelyDying && (() => {
+        const wSpec = getMythicWeaponSpecById(card.mythicWeaponId);
+        if (!wSpec) return null;
+        const isAff = Boolean(card.mythicWeaponAffinityActive);
+        return (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[27] overflow-hidden rounded-[2px]"
+          >
+            <div
+              className="absolute inset-0 rounded-[2px]"
+              style={{
+                boxShadow: isAff
+                  ? `inset 0 0 18px ${wSpec.accentHex}95, inset 0 0 8px rgba(253, 224, 71, 0.8)`
+                  : `inset 0 0 12px ${wSpec.accentHex}66`,
+              }}
+            />
+            <div
+              className={`absolute ${
+                size === 'sm' ? 'bottom-[34px] left-1 max-w-[82%]' : size === 'lg' ? 'bottom-[54px] left-1.5 max-w-[88%]' : 'bottom-[40px] left-1 max-w-[85%]'
+              } flex items-center gap-0.5 px-1.5 py-0.5 rounded-[3px] border shadow-lg backdrop-blur-sm`}
+              style={{
+                background: isAff
+                  ? `linear-gradient(90deg, rgba(28,18,6,0.96), ${wSpec.accentHex}55, rgba(28,18,6,0.96))`
+                  : 'rgba(12, 10, 18, 0.92)',
+                borderColor: isAff ? '#fde047' : `${wSpec.accentHex}cc`,
+                boxShadow: isAff
+                  ? `0 0 10px ${wSpec.accentHex}aa, 0 0 6px rgba(253,224,71,0.75)`
+                  : `0 0 8px ${wSpec.accentHex}70`,
+              }}
+            >
+              <span className={size === 'sm' ? 'text-[8px] leading-none' : size === 'lg' ? 'text-[11px] leading-none' : 'text-[9px] leading-none'}>
+                {wSpec.secondaryRune}
+              </span>
+              <span
+                className={`font-serif font-black tracking-tight truncate leading-none ${
+                  size === 'sm' ? 'text-[6.5px]' : size === 'lg' ? 'text-[9px]' : 'text-[7.5px]'
+                }`}
+                style={{ color: isAff ? '#fef08a' : wSpec.ringHex }}
+              >
+                {isAff ? `✨ ${wSpec.name}` : wSpec.name}
+              </span>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* ========================================================
           1. TOP HEADER (Forged Metal Plate + Faceted Medallions)
       ======================================================== */}
@@ -661,8 +879,18 @@ export const CardView: React.FC<CardViewProps> = ({
           >
             {card.name}
           </h3>
-          <div className="text-[7px] sm:text-[8px] font-sans font-medium text-stone-300/90 truncate leading-none mt-0.5">
-            {isSkill ? 'Carta de habilidade' : isArchangel ? '🪽 Unidade Arcanjo' : 'Carta de Unidade'}
+          <div
+            className={`text-[7px] sm:text-[8px] font-sans font-medium truncate leading-none mt-0.5 ${
+              isStructure ? 'text-amber-200/95 font-bold tracking-wide' : 'text-stone-300/90'
+            }`}
+          >
+            {isSkill
+              ? 'Carta de habilidade'
+              : isStructure
+              ? '🏛️ Carta de Estrutura'
+              : isArchangel
+              ? '🪽 Unidade Arcanjo'
+              : 'Carta de Unidade'}
           </div>
           <div className={`text-[8px] sm:text-[9px] font-serif font-extrabold truncate leading-none mt-0.5 ${kingdomColor} drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]`}>
             {kingdomLabel}
@@ -704,6 +932,7 @@ export const CardView: React.FC<CardViewProps> = ({
           gemBottom={forged.gemBottom}
           gemSize={size === 'sm' ? 'xs' : size === 'lg' ? 'md' : 'sm'}
           positionClass="-bottom-[5px]"
+          variant={isSkill ? 'skill' : isStructure ? 'structure' : 'unit'}
         />
       </div>
 
@@ -997,7 +1226,120 @@ export const CardView: React.FC<CardViewProps> = ({
       {/* ========================================================
           3. ADAPTIVE BOTTOM BAR (Forged Metal Engraved Stat Wells)
       ======================================================== */}
-      {card.type === 'unit' ? (
+      {card.type === 'structure' ? (
+        (() => {
+          const statColors = getCardStatColors(card, {
+            isMiltonTelluricBuffed: false,
+            isValtraxDragonBuffed: false,
+            isValtraxSelfShieldBuffed: false,
+            isSynElectricBuffed: false,
+          });
+          const hpWellBorder =
+            statColors.hpState === 'below_base'
+              ? 'rgba(220, 38, 38, 0.8)'
+              : statColors.hpState === 'damaged_above_base'
+              ? 'rgba(252, 165, 165, 0.65)'
+              : statColors.hpState === 'buffed'
+              ? 'rgba(52, 211, 153, 0.55)'
+              : forged.statWellBorder;
+          return (
+            <div
+              className={`relative z-25 w-full ${
+                hasRealArt ? 'flex-1' : 'shrink-0'
+              } celentia-forged-engrave grid grid-cols-2 gap-1.5 px-2.5 py-1 text-center shadow-[0_-4px_14px_rgba(0,0,0,0.88)]`}
+              style={{
+                minHeight: `${minBarHeightPx}px`,
+                background: forged.footerBg,
+                borderTop: `1px solid ${forged.headerDividerColor}`,
+              }}
+            >
+              <CardFiligreeDivider
+                lineColor={forged.headerDividerColor}
+                gemTop={forged.gemTop}
+                gemMid={forged.gemMid}
+                gemBottom={forged.gemBottom}
+                gemSize={size === 'sm' ? 'xs' : 'sm'}
+                positionClass="-top-[5px]"
+                variant="structure"
+              />
+              {/* ESTRUTURA SLOT 1: VIDA */}
+              <div
+                className="relative flex flex-col items-center justify-center rounded-[2px] border px-1"
+                style={{
+                  backgroundColor: forged.statWellBg,
+                  borderColor: hpWellBorder,
+                }}
+                title={`Vida da Estrutura: ${card.hp}/${card.maxHp} (Base: ${statColors.origHp})`}
+              >
+                <div className="flex items-center gap-0.5 leading-none">
+                  <svg
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    className={`shrink-0 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] ${
+                      size === 'sm' ? 'w-2.5 h-2.5' : size === 'lg' ? 'w-3.5 h-3.5' : 'w-3 h-3'
+                    }`}
+                  >
+                    <path
+                      d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
+                      fill="#ef4444"
+                      stroke="#fecaca"
+                      strokeWidth="1.2"
+                    />
+                  </svg>
+                  {size !== 'sm' && (
+                    <span className={`font-black uppercase tracking-wider text-stone-300 leading-none ${size === 'lg' ? 'text-[9px]' : 'text-[7px]'}`}>
+                      Vida
+                    </span>
+                  )}
+                </div>
+                <span
+                  className={`font-mono font-black tabular-nums leading-none mt-0.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] ${
+                    size === 'sm' ? 'text-[10.5px]' : size === 'lg' ? 'text-base' : 'text-xs'
+                  }`}
+                >
+                  {size === 'sm' ? (
+                    <span className={statColors.hpClass}>{card.hp}</span>
+                  ) : (
+                    <>
+                      <span className={statColors.hpClass}>{card.hp}</span>
+                      <span className="text-stone-400/90">/</span>
+                      <span className={statColors.maxHpClass}>{card.maxHp}</span>
+                    </>
+                  )}
+                </span>
+              </div>
+
+              {/* ESTRUTURA SLOT 2: PODER */}
+              <div
+                className="relative flex flex-col items-center justify-center rounded-[2px] border px-1"
+                style={{
+                  backgroundColor: forged.statWellBg,
+                  borderColor: forged.statWellBorder,
+                }}
+                title={`Poder da Estrutura: ${card.power} (Base: ${statColors.origPower})`}
+              >
+                <div className="flex items-center gap-0.5 leading-none">
+                  <span className={`text-amber-300 leading-none select-none drop-shadow ${size === 'sm' ? 'text-[9px]' : size === 'lg' ? 'text-xs' : 'text-[10px]'}`}>
+                    ⚡
+                  </span>
+                  {size !== 'sm' && (
+                    <span className={`font-black uppercase tracking-wider text-amber-200/90 leading-none ${size === 'lg' ? 'text-[9px]' : 'text-[7px]'}`}>
+                      Poder
+                    </span>
+                  )}
+                </div>
+                <span
+                  className={`font-mono font-black tabular-nums leading-none mt-0.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] ${statColors.powerClass} ${
+                    size === 'sm' ? 'text-[10.5px]' : size === 'lg' ? 'text-base' : 'text-xs'
+                  }`}
+                >
+                  {card.power}
+                </span>
+              </div>
+            </div>
+          );
+        })()
+      ) : card.type === 'unit' ? (
         card.element === 'Cósmico' ? (
           (() => {
             const statColors = getCardStatColors(card, {
@@ -1005,6 +1347,7 @@ export const CardView: React.FC<CardViewProps> = ({
               isValtraxDragonBuffed,
               isValtraxSelfShieldBuffed,
               isSynElectricBuffed,
+              isHylzFireBuffed,
             });
             return (
               <div
@@ -1026,7 +1369,7 @@ export const CardView: React.FC<CardViewProps> = ({
                   positionClass="-top-[5px]"
                 />
                 <div
-                  className="relative flex flex-col items-center justify-center px-1 rounded-md border"
+                  className="relative flex flex-col items-center justify-center px-1 rounded-[2px] border"
                   style={{ backgroundColor: 'rgba(15, 13, 40, 0.85)', borderColor: 'rgba(129, 140, 248, 0.35)' }}
                   title={`Sapiência (Vida Cósmica): ${card.hp}/${card.maxHp}`}
                 >
@@ -1040,7 +1383,7 @@ export const CardView: React.FC<CardViewProps> = ({
                 </div>
 
                 <div
-                  className={`relative flex flex-col items-center justify-center px-1 rounded-md border ${
+                  className={`relative flex flex-col items-center justify-center px-1 rounded-[2px] border ${
                     isValtraxDragonBuffed
                       ? 'valtrax-atk-buff-well'
                       : card.rainhaLizBuffed && card.hp > 0
@@ -1104,6 +1447,7 @@ export const CardView: React.FC<CardViewProps> = ({
               isValtraxDragonBuffed,
               isValtraxSelfShieldBuffed,
               isSynElectricBuffed,
+              isHylzFireBuffed,
             });
             const hasValtraxFlameAtk = isValtraxDragonBuffed || isValtraxSelfShieldBuffed;
             const valtraxSelfBonusPct = isValtraxSelfShieldBuffed ? getValtraxShieldDamageBonus(card).bonusPercent : 0;
@@ -1136,7 +1480,7 @@ export const CardView: React.FC<CardViewProps> = ({
                 />
                 {/* SLOT 1 (VIDA): Atributo único de sobrevivência [VIDA | ATAQUE | PODER] */}
                 <div
-                  className="relative flex flex-col items-center justify-center rounded-md border"
+                  className="relative flex flex-col items-center justify-center rounded-[2px] border"
                   style={{
                     backgroundColor: forged.statWellBg,
                     borderColor: hpWellBorder,
@@ -1182,9 +1526,11 @@ export const CardView: React.FC<CardViewProps> = ({
 
                 {/* SLOT 2 (ATAQUE) */}
                 <div
-                  className={`relative flex flex-col items-center justify-center rounded-md border ${
+                  className={`relative flex flex-col items-center justify-center rounded-[2px] border ${
                     hasValtraxFlameAtk
                       ? 'valtrax-atk-buff-well'
+                      : isHylzFireBuffed
+                      ? 'hylz-atk-buff-well'
                       : isSynElectricBuffed
                       ? 'syn-atk-buff-well'
                       : isMiltonTelluricBuffed
@@ -1195,6 +1541,8 @@ export const CardView: React.FC<CardViewProps> = ({
                     backgroundColor: forged.statWellBg,
                     borderColor: hasValtraxFlameAtk
                       ? 'rgba(249, 115, 22, 0.88)'
+                      : isHylzFireBuffed
+                      ? 'rgba(250, 204, 21, 0.9)'
                       : isSynElectricBuffed
                       ? 'rgba(250, 204, 21, 0.85)'
                       : isMiltonTelluricBuffed
@@ -1208,6 +1556,8 @@ export const CardView: React.FC<CardViewProps> = ({
                       ? `Ataque: ${card.atk} (🛡️🔥 Égide Flamejante de Valtrax: +${valtraxSelfBonusPct}% Dano Geral)`
                       : isValtraxDragonBuffed
                       ? `Ataque: ${card.atk} (🐉🔥 Potencializado por Valtrax: +20% Dano Dracônico)`
+                      : isHylzFireBuffed
+                      ? `Ataque: ${card.atk} (☀️🔥 Potencializado por Hylz, o Ídolo do Sol: +25% Dano Solar)`
                       : isSynElectricBuffed
                       ? `Ataque: ${card.atk} (⚡ Potencializado por Syn: +30% Dano Elétrico)`
                       : isMiltonTelluricBuffed
@@ -1219,7 +1569,7 @@ export const CardView: React.FC<CardViewProps> = ({
                       : `Ataque: ${card.atk} (Base: ${statColors.origAtk})`
                   }
                 >
-                  {hasValtraxFlameAtk && (
+                  {(hasValtraxFlameAtk || isHylzFireBuffed) && (
                     <div className="pointer-events-none absolute -inset-1.5 z-30 overflow-visible" aria-hidden="true">
                       <span className="valtrax-ember-a absolute -top-0.5 -left-0.5 w-[6px] h-[6px] rounded-full bg-gradient-to-br from-yellow-200 via-orange-500 to-red-700 border border-amber-200/85 shadow-[0_0_7px_rgba(249,115,22,0.95)]" />
                       <span
@@ -1236,7 +1586,7 @@ export const CardView: React.FC<CardViewProps> = ({
                       />
                     </div>
                   )}
-                  {isMiltonTelluricBuffed && !hasValtraxFlameAtk && (
+                  {isMiltonTelluricBuffed && !hasValtraxFlameAtk && !isHylzFireBuffed && (
                     <div className="pointer-events-none absolute -inset-1.5 z-30 overflow-visible" aria-hidden="true">
                       <span className="milton-pebble-a absolute -top-0.5 -left-0.5 w-[6px] h-[5px] rounded-[40%_60%_55%_45%] bg-gradient-to-br from-amber-300 via-stone-400 to-stone-700 border border-lime-300/75 shadow-[0_0_5px_rgba(163,230,53,0.85)]" />
                       <span
@@ -1261,7 +1611,7 @@ export const CardView: React.FC<CardViewProps> = ({
 
                 {/* SLOT 3 (PODER) */}
                 <div
-                  className={`relative flex flex-col items-center justify-center rounded-md border ${
+                  className={`relative flex flex-col items-center justify-center rounded-[2px] border ${
                     card.rainhaLizBuffed && card.hp > 0 ? 'liz-power-buff-well' : ''
                   }`}
                   style={{
@@ -1316,6 +1666,7 @@ export const CardView: React.FC<CardViewProps> = ({
               gemBottom={forged.gemBottom}
               gemSize={size === 'sm' ? 'xs' : 'sm'}
               positionClass="-top-[5px]"
+              variant="skill"
             />
             <div className="w-full flex items-center justify-center gap-1.5">
               <div
@@ -1330,7 +1681,7 @@ export const CardView: React.FC<CardViewProps> = ({
                 }`}
               />
               <div
-                className={`flex flex-col items-center justify-center shrink-0 rounded border shadow-inner ${
+                className={`flex flex-col items-center justify-center shrink-0 rounded-[2px] border shadow-inner ${
                   size === 'sm' ? 'px-2 py-[1.5px] gap-[1px]' : size === 'lg' ? 'px-3.5 py-1 gap-0.5' : 'px-2.5 py-[2px] gap-[1.5px]'
                 } ${
                   !canAffordMana

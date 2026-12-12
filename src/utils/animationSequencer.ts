@@ -17,6 +17,7 @@ export const UNIT_VFX_IMPACT_PROGRESS: Partial<Record<UnitVfxType, number>> = {
   salazar_torpor: 0.42,
   tyn_lightning_dodge: 0.45,
   gangnyr_hemorrhage_burst: 0.46,
+  nelar_shadow_eclipse: 0.48,
 
   // Tier 4 modernized & new animations
   lamina_criogenese: 0.44,
@@ -77,6 +78,10 @@ export const UNIT_VFX_IMPACT_PROGRESS: Partial<Record<UnitVfxType, number>> = {
   pcie_shield_block: 0.38,
   oder_arcane_laser: 0.72,
   xadrez_checkmate_mark: 0.46,
+  hylz_solar_core_detonation: 0.42,
+  florelia_floral_bloom: 0.50,
+  forja_temper_complete: 0.48,
+  mythic_weapon_bind: 0.46,
 };
 
 export function getUnitVfxImpactProgress(type: UnitVfxType, override?: number): number {

@@ -1145,6 +1145,23 @@ export async function savePlayerDeckSlotByUid(
     if (!isEmpty && payload.cardIds.some((id) => isTestingArenaOnlyCard(id))) {
       throw new Error('TESTING_ARENA_ONLY_CARD_IN_DECK');
     }
+    if (!isEmpty) {
+      const hasNonDeckableToken = payload.cardIds.some((id) => {
+        if (id === 'token_planta_carnivora' || id.startsWith('token_')) return true;
+        const tpl = CARD_TEMPLATES.find((t) => t.id === id);
+        return Boolean(tpl?.isToken || tpl?.isSpecialSummon);
+      });
+      if (hasNonDeckableToken) {
+        throw new Error('TOKEN_CARD_IN_DECK');
+      }
+      const structureCount = payload.cardIds.reduce((acc, id) => {
+        const tpl = CARD_TEMPLATES.find((t) => t.id === id);
+        return acc + (tpl?.type === 'structure' ? 1 : 0);
+      }, 0);
+      if (structureCount > 2) {
+        throw new Error('MAX_STRUCTURES_EXCEEDED');
+      }
+    }
     const cleanName = isEmpty
       ? `Espaço Vazio ${slotId}`
       : (payload.name || `Baralho Personalizado ${slotId}`).trim().slice(0, 40);

@@ -23,7 +23,7 @@ export function createCardInstance(template: CardTemplate): CardInstance {
   // Gelo: +20% Poder | Água: +50% Poder | Telúrico: +75% Poder | Neutro: +100% Poder (Vida e Ataque)
   const rawPwr = Math.max(0, template.power);
   let unifiedExtraHp = 0;
-  if (template.type === 'unit' && rawPwr > 0) {
+  if ((template.type === 'unit' || template.type === 'structure') && rawPwr > 0) {
     if (template.element === 'Gelo') {
       unifiedExtraHp = roundGameValue(rawPwr * 0.20);
     } else if (template.element === 'Água') {
@@ -39,7 +39,7 @@ export function createCardInstance(template: CardTemplate): CardInstance {
   const neutroAtkBonus = isNeutro ? roundGameValue(rawPwr) : 0;
 
   const totalEffectiveHp = template.hp + unifiedExtraHp;
-  const effectiveAtk = template.atk + neutroAtkBonus;
+  const effectiveAtk = template.type === 'structure' ? 0 : template.atk + neutroAtkBonus;
 
   // Inherent conditions from templates
   if (template.id === 'm_finn') {
@@ -78,7 +78,7 @@ export function createCardInstance(template: CardTemplate): CardInstance {
       sourceName: template.name,
     };
   }
-  if (template.id === 'm_lamina_inverno' || template.id === 'g_oder') {
+  if (template.id === 'm_lamina_inverno') {
     conditions.add('imovel');
     conditionSources['imovel'] = { kind: 'passiva_propria', sourceName: template.name };
   }
@@ -410,7 +410,14 @@ export function buildDeckFromTemplateIds(cardIds: string[]): CardInstance[] {
       continue;
     }
     const template = map.get(id);
-    if (template && !isCardDisabled(template) && !isTestingArenaOnlyCard(template)) {
+    if (
+      template &&
+      !template.isToken &&
+      !template.isSpecialSummon &&
+      !template.id.startsWith('token_') &&
+      !isCardDisabled(template) &&
+      !isTestingArenaOnlyCard(template)
+    ) {
       instances.push(createCardInstance(template));
     }
   }

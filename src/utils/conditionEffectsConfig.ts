@@ -1035,15 +1035,27 @@ const UNIQUE_CARD_CONDITIONS: Record<string, string[]> = {
   // Expansão Fogo & Cósmico
   n_valtrax: ['escudo'],
   // Expansão Tier 1 Elemental
+  g_rainha_liz: ['cura'],
   g_olga: ['enfraquecido'],
-  n_hylz: ['cura'],
+  n_hylz: ['cura', 'queimadura'],
   n_wolem: ['atordoado'],
   token_planta_carnivora: ['corrosao'],
+  token_lirio_mistico: ['cura'],
   g_leya: ['escudo'],
   n_wattax: ['enfraquecido'],
   m_carmen: ['imunidade', 'escudo'],
   g_daniel: ['cura_instantanea'],
   g_corcel: ['etereo', 'furtividade'],
+  // Armas Míticas (Forja Primordial)
+  token_arma_fogo: ['queimadura'],
+  token_arma_agua: ['cura', 'roubo_de_vida'],
+  token_arma_gelo: ['barreira', 'congelado'],
+  token_arma_telurico: ['escudo', 'tenacidade'],
+  token_arma_eletrico: ['ataque_duplo', 'eletrificado'],
+  token_arma_cosmico: ['critico'],
+  token_arma_divino: ['imunidade', 'ressurreicao'],
+  token_arma_sombrio: ['furtividade', 'corrosao', 'sangramento'],
+  token_arma_neutro: ['bravura', 'enfrentar'],
 };
 
 /**

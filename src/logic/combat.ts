@@ -54,6 +54,43 @@ export function isWeakAgainst(_attackerElem: ElementType, _defenderElem: Element
   return false;
 }
 
+export function isStructureCard(
+  c?: Pick<CardInstance, 'type'> | null
+): boolean {
+  return Boolean(c && c.type === 'structure');
+}
+
+export function isUnitCard(
+  c?: Pick<CardInstance, 'type'> | null
+): boolean {
+  return Boolean(c && c.type === 'unit');
+}
+
+export function isBoardCard(
+  c?: Pick<CardInstance, 'type'> | null
+): boolean {
+  return Boolean(c && (c.type === 'unit' || c.type === 'structure'));
+}
+
+export function getBoardUnits(board?: CardInstance[] | null): CardInstance[] {
+  if (!board || board.length === 0) return [];
+  return board.filter((c) => c.type === 'unit');
+}
+
+export function getActiveStructure(board?: CardInstance[] | null): CardInstance | null {
+  if (!board || board.length === 0) return null;
+  return board.find((c) => c.type === 'structure' && c.hp > 0) ?? null;
+}
+
+export function getUnitBoardCount(board?: CardInstance[] | null): number {
+  if (!board || board.length === 0) return 0;
+  return board.filter((c) => c.type === 'unit').length;
+}
+
+export function canParticipateInDirectCombat(c?: CardInstance | null): boolean {
+  return Boolean(c && c.type === 'unit' && c.hp > 0);
+}
+
 export function normalizeClassElement(el: ElementType): ElementType {
   return el === 'Terra' ? 'Telúrico' : el;
 }
@@ -609,7 +646,7 @@ export function computeCriticoTrueDamage(totalOutgoingDamage: number): number {
  */
 export function syncClassPowerBonuses(card: CardInstance): void {
   if (
-    card.type !== 'unit' ||
+    card.type === 'skill' ||
     card.silencedRounds > 0 ||
     isOSolLevel2Immortal(card) ||
     isALuaLevel2Supreme(card)
@@ -664,8 +701,8 @@ export function syncClassPowerBonuses(card: CardInstance): void {
   }
   card.unifiedExtraHpGranted = expectedExtraHp;
 
-  // 2. Classe Neutra: +100% Poder em Ataque (sem Defesa)
-  if (hasCardClass(card, 'Neutro')) {
+  // 2. Classe Neutra: +100% Poder em Ataque (sem Defesa; apenas unidades possuem Ataque)
+  if (card.type === 'unit' && hasCardClass(card, 'Neutro')) {
     const expectedAtkBonus = roundGameValue(currentPwr);
     const prevAtkGranted =
       card.neutroPowerAtkGranted ??
@@ -917,7 +954,17 @@ export function calculateCombatDamage(
     damage = roundGameValue(damage * 1.25);
   }
 
-  // Olga (Fogo): Atacar inimigos ENFRAQUECIDOS detona explosão ígnea causando +75% do seu valor de Poder
+  // Arma Mítica (Gelo) — Alabarda do Inverno Absoluto: +25% de dano contra alvos CONGELADOS
+  if (
+    attacker.mythicWeaponId === 'token_arma_gelo' &&
+    attacker.silencedRounds === 0 &&
+    defender &&
+    (defender.conditions.has('congelado') || (defender.freezeRoundsRemaining != null && defender.freezeRoundsRemaining > 0))
+  ) {
+    damage = roundGameValue(damage * 1.25);
+  }
+
+  // Olga (Sombrio): Atacar inimigos ENFRAQUECIDOS detona explosão sombria causando +75% do seu valor de Poder
   const defenderIsEnfraquecido = Boolean(
     defender &&
       (defender.conditions.has('enfraquecido') ||
@@ -935,6 +982,11 @@ export function calculateCombatDamage(
   // Aura de Syn (Elétrico): Enquanto Syn estiver na mesa, aumenta o dano de unidades elétricas aliadas em +30%
   if (isSynElectricBuffActive(attacker, attackerBoard)) {
     damage = roundGameValue(damage * 1.30);
+  }
+
+  // Aura de Hylz, o Ídolo do Sol (Estrutura - Fogo): Enquanto Hylz estiver na mesa, aumenta o dano de aliados da classe Fogo em +25%
+  if (isHylzFireDamageBuffActive(attacker, attackerBoard)) {
+    damage = roundGameValue(damage * 1.25);
   }
 
   // Valtrax, o Dragão: Escala de dano geral conforme a integridade do ESCUDO ativo
@@ -1041,7 +1093,7 @@ export function isOlgaCard(c?: CardInstance | null): boolean {
 
 export function isHylzCard(c?: CardInstance | null): boolean {
   if (!c || c.type === 'skill') return false;
-  return c.templateId === 'n_hylz' || c.name.trim().toLowerCase() === 'hylz';
+  return c.templateId === 'n_hylz' || c.name.trim().toLowerCase().startsWith('hylz');
 }
 
 export function isNelarCard(c?: CardInstance | null): boolean {
@@ -1062,13 +1114,29 @@ export function isCalimarCard(c?: CardInstance | null): boolean {
 export function isFloreliaCard(c?: CardInstance | null): boolean {
   if (!c || c.type === 'skill') return false;
   const nm = c.name.trim().toLowerCase();
-  return c.templateId === 'n_florelia' || nm === 'florélia' || nm === 'florelia';
+  return c.templateId === 'n_florelia' || nm.startsWith('florélia') || nm.startsWith('florelia');
 }
 
 export function isPlantaCarnivoraCard(c?: CardInstance | null): boolean {
   if (!c || c.type === 'skill') return false;
   const nm = c.name.trim().toLowerCase();
   return c.templateId === 'token_planta_carnivora' || nm.includes('planta carnívora') || nm.includes('planta carnivora');
+}
+
+export function isLirioMisticoCard(c?: CardInstance | null): boolean {
+  if (!c || c.type === 'skill') return false;
+  const nm = c.name.trim().toLowerCase();
+  return (
+    c.templateId === 'token_lirio_mistico' ||
+    nm.includes('lírio místico') ||
+    nm.includes('lirio mistico') ||
+    nm.includes('líria místico') ||
+    nm.includes('liria mistico')
+  );
+}
+
+export function isFloreliaPlantCard(c?: CardInstance | null): boolean {
+  return isPlantaCarnivoraCard(c) || isLirioMisticoCard(c);
 }
 
 export function isLeyaCard(c?: CardInstance | null): boolean {
@@ -1139,7 +1207,7 @@ export function isDivineDanielCard(
  */
 export function getXadrezCourtPieces(board: CardInstance[]): CardInstance[] | null {
   if (!board || board.length < 5) return null;
-  const alive = board.filter((c) => c.type === 'unit' && c.hp > 0);
+  const alive = board.filter((c) => c.type !== 'skill' && c.hp > 0);
   const rei = alive.find(
     (c) => c.templateId === 'm_rei_mauricio' || c.name.trim().toLowerCase() === 'rei mauricio'
   );
@@ -1181,6 +1249,7 @@ export function selectXadrezKingTarget(enemyBoard: CardInstance[]): CardInstance
 export function isUnitImmobile(c?: CardInstance | null): boolean {
   if (!c || c.type === 'skill') return false;
   return (
+    c.type === 'structure' ||
     c.templateId === 'm_lamina_inverno' ||
     isOderCard(c) ||
     c.conditions.has('imovel')
@@ -1189,7 +1258,7 @@ export function isUnitImmobile(c?: CardInstance | null): boolean {
 
 export function isUnitBlockedFromDefending(c?: CardInstance | null): boolean {
   if (!c || c.type === 'skill') return false;
-  return isUnitImmobile(c) || (isSynCard(c) && c.silencedRounds === 0);
+  return c.type === 'structure' || isUnitImmobile(c) || (isSynCard(c) && c.silencedRounds === 0);
 }
 
 export function isKadegronMagicImmune(c?: CardInstance | null): boolean {
@@ -1205,6 +1274,16 @@ export function isSynElectricBuffActive(
   if (!card || card.type === 'skill' || card.hp <= 0 || !hasCardClass(card, 'Elétrico')) return false;
   if (!board || board.length === 0) return false;
   return board.some((c) => isSynCard(c) && c.hp > 0 && c.silencedRounds === 0);
+}
+
+// Helper: verifica se unidade de Fogo está recebendo a aura de +25% de dano de Hylz, o Ídolo do Sol na mesa
+export function isHylzFireDamageBuffActive(
+  card?: CardInstance | null,
+  board?: CardInstance[] | null
+): boolean {
+  if (!card || card.type !== 'unit' || card.hp <= 0 || !hasCardClass(card, 'Fogo')) return false;
+  if (!board || board.length === 0) return false;
+  return board.some((c) => isHylzCard(c) && c.hp > 0 && c.silencedRounds === 0);
 }
 
 // Helper: verifica se outro Dragão aliado está recebendo a aura de +20% de dano de Valtrax na mesa
@@ -1280,6 +1359,9 @@ export function syncDynamicBoardAuras(
   const activeHylz = board.some(
     (u) => isHylzCard(u) && u.hp > 0 && u.silencedRounds === 0
   );
+  const activeLirioMistico = board.some(
+    (u) => isLirioMisticoCard(u) && u.hp > 0 && u.silencedRounds === 0
+  );
 
   // Compute each Óder's own power (excluding any shared delta from another Óder) to avoid infinite feedback loops
   const oderShares = activeOders.map((oder) => {
@@ -1325,12 +1407,25 @@ export function syncDynamicBoardAuras(
     const needsAddHylzRegen = shouldHaveHylzRegen && (!u.conditions.has('cura') || !hadHylzRegen);
     const needsRemoveHylzRegen = !shouldHaveHylzRegen && hadHylzRegen;
 
+    // 4. Lírio Místico dynamic Regeneration aura on all Telluric allies (units + Telluric structures)
+    const shouldHaveLirioRegen =
+      activeLirioMistico &&
+      (u.type === 'unit' || u.type === 'structure') &&
+      u.hp > 0 &&
+      hasCardClass(u, 'Telúrico') &&
+      !isCardConditionsSilencedByVoto(u);
+    const hadLirioRegen = Boolean(u.lirioRegenAuraApplied);
+    const needsAddLirioRegen = shouldHaveLirioRegen && (!u.conditions.has('cura') || !hadLirioRegen);
+    const needsRemoveLirioRegen = !shouldHaveLirioRegen && hadLirioRegen;
+
     if (
       powerDiff === 0 &&
       desiredOderDelta === prevOderDelta &&
       desiredKadegronDelta === prevKadegronDelta &&
       !needsAddHylzRegen &&
-      !needsRemoveHylzRegen
+      !needsRemoveHylzRegen &&
+      !needsAddLirioRegen &&
+      !needsRemoveLirioRegen
     ) {
       return u;
     }
@@ -1356,15 +1451,41 @@ export function syncDynamicBoardAuras(
       clone.hylzRegenAuraApplied = true;
       if (!clone.conditions.has('cura')) {
         clone.conditions.add('cura');
-        setCardConditionSource(clone, 'cura', 'unidade_compartilhada', 'Hylz');
+        setCardConditionSource(clone, 'cura', 'unidade_compartilhada', 'Hylz, o Ídolo do Sol');
         clone.curaTurnsRemaining = Math.max(clone.curaTurnsRemaining ?? 0, 1);
       }
     } else if (needsRemoveHylzRegen) {
       clone.hylzRegenAuraApplied = false;
-      if (clone.conditionSources?.cura?.sourceName === 'Hylz') {
-        clone.conditions.delete('cura');
-        removeCardConditionSource(clone, 'cura');
-        clone.curaTurnsRemaining = 0;
+      const srcName = clone.conditionSources?.cura?.sourceName;
+      if (srcName === 'Hylz' || srcName === 'Hylz, o Ídolo do Sol') {
+        if (shouldHaveLirioRegen) {
+          setCardConditionSource(clone, 'cura', 'unidade_compartilhada', 'Lírio Místico');
+        } else {
+          clone.conditions.delete('cura');
+          removeCardConditionSource(clone, 'cura');
+          clone.curaTurnsRemaining = 0;
+        }
+      }
+    }
+
+    if (needsAddLirioRegen) {
+      clone.lirioRegenAuraApplied = true;
+      if (!clone.conditions.has('cura')) {
+        clone.conditions.add('cura');
+        setCardConditionSource(clone, 'cura', 'unidade_compartilhada', 'Lírio Místico');
+        clone.curaTurnsRemaining = Math.max(clone.curaTurnsRemaining ?? 0, 1);
+      }
+    } else if (needsRemoveLirioRegen) {
+      clone.lirioRegenAuraApplied = false;
+      const srcName = clone.conditionSources?.cura?.sourceName;
+      if (srcName === 'Lírio Místico') {
+        if (shouldHaveHylzRegen) {
+          setCardConditionSource(clone, 'cura', 'unidade_compartilhada', 'Hylz, o Ídolo do Sol');
+        } else {
+          clone.conditions.delete('cura');
+          removeCardConditionSource(clone, 'cura');
+          clone.curaTurnsRemaining = 0;
+        }
       }
     }
 
@@ -2102,15 +2223,17 @@ export function resolveCombatPair(
   }
 
   // Tiryu: Auto-flagelar (Sempre que ataca ou defende, perde 5 de Sapiência)
+  // Nota: o auto-flagelo do atacante é aplicado após o verificador pré-rebote de Roubo de Vida e Berserker
   let tiryuAttackerSelfHarm = false;
   let tiryuDefenderSelfHarm = false;
-  if (attacker.templateId === 'm_tiryu' && attacker.silencedRounds === 0) {
-    attacker.hp = Math.max(0, attacker.hp - 5);
-    attacker.sapience = attacker.hp;
-    tiryuAttackerSelfHarm = true;
-  }
   if (defender.templateId === 'm_tiryu' && defender.silencedRounds === 0) {
-    defender.hp = Math.max(0, defender.hp - 5);
+    const tiryuDefBerserker = hasActiveBerserker(defender) && defender.hp > 0;
+    const rawDefHp = defender.hp - 5;
+    if (tiryuDefBerserker && rawDefHp <= 0) {
+      defender.hp = 1;
+    } else {
+      defender.hp = Math.max(0, rawDefHp);
+    }
     defender.sapience = defender.hp;
     tiryuDefenderSelfHarm = true;
   }
@@ -2263,28 +2386,76 @@ export function resolveCombatPair(
     }
   }
 
-  // Roubo de Vida: Cura 40% do seu dano causado ao ATACAR uma unidade (cura apenas a VIDA).
-  // Na resolução de combate a vida roubada soma-se à VIDA da carta ANTES que o dano do rebote seja aplicado!
+  // Roubo de Vida (Verificador / Somador Pré-Rebote):
+  // Cura 40% do dano causado por cada golpe ao ATACAR (respeitando o limite de Vida Máxima)
+  // e soma instantaneamente à Vida do atacante ANTES de receber rebote ou qualquer outro dano de contra-ataque.
+  // Em Ataque-Duplo, calcula individualmente 40% do 1º golpe (100%) e 40% do 2º golpe (60%), ambos antes do rebote.
   const attackerHasLifeSteal =
     attacker.conditions.has('roubo_de_vida') ||
     attacker.hasLifeSteal ||
     (attacker.templateId === 'g_barao_well' && attacker.level === 2 && attacker.silencedRounds === 0);
 
+  const isDefenderElementallyImmune =
+    isDefenderVilmaImmuneToFire ||
+    isDefenderCeliaImmuneToIce ||
+    isDefenderZaelImmuneToMagicOrCosmic ||
+    isDefenderKadegronImmuneToMagic;
+
+  const strike1EffectiveDamage =
+    isDefenderElementallyImmune || defenderHadBarreira
+      ? 0
+      : singleStrikeDamage + singleSombrioTrueDamage + singleCritTrueDamage;
+  const strike2EffectiveDamage =
+    !hasDoubleAttack || isDefenderElementallyImmune
+      ? 0
+      : secondStrikeDamage + secondSombrioTrueDamage + secondCritTrueDamage;
+
   const extraEffectsDesc: string[] = [];
   let lifeStealHealedAmount = 0;
+  const lifeStealStrikeHeals: number[] = [];
   if (attackerHasLifeSteal && !attackerFriendlyFireTarget && combinedTotalDamage > 0) {
     if (hasCorrosao(attacker)) {
       extraEffectsDesc.push(`[🧪 Corrosão: Cortou toda a cura do Roubo de Vida de ${attacker.name}!]`);
     } else {
-      const lifeStealHeal = roundGameValue(combinedTotalDamage * 0.40);
-      const healAmount = Math.min(attacker.maxHp - attacker.hp, lifeStealHeal);
-      if (healAmount > 0) {
-        lifeStealHealedAmount = healAmount;
-        attacker.hp += healAmount;
-        if (attacker.element === 'Cósmico' || attacker.sapience != null) {
-          attacker.sapience = attacker.hp;
+      const applyPreReboundLifeStealStrike = (strikeDmg: number): number => {
+        if (strikeDmg <= 0) return 0;
+        const rawHeal = roundGameValue(strikeDmg * 0.40);
+        const actualHeal = Math.max(0, Math.min(attacker.maxHp - attacker.hp, rawHeal));
+        if (actualHeal > 0) {
+          attacker.hp += actualHeal;
+          if (attacker.element === 'Cósmico' || attacker.sapience != null) {
+            attacker.sapience = attacker.hp;
+          }
         }
-        extraEffectsDesc.push(`[🩸 Roubo de Vida: +${healAmount} HP restaurados antes do rebote (40% de ${combinedTotalDamage})]`);
+        return actualHeal;
+      };
+
+      const heal1 = applyPreReboundLifeStealStrike(strike1EffectiveDamage);
+      if (strike1EffectiveDamage > 0) {
+        lifeStealStrikeHeals.push(heal1);
+      }
+
+      let heal2 = 0;
+      if (hasDoubleAttack && strike2EffectiveDamage > 0) {
+        heal2 = applyPreReboundLifeStealStrike(strike2EffectiveDamage);
+        lifeStealStrikeHeals.push(heal2);
+      }
+
+      lifeStealHealedAmount = heal1 + heal2;
+      if (lifeStealHealedAmount > 0) {
+        if (hasDoubleAttack && strike1EffectiveDamage > 0 && strike2EffectiveDamage > 0) {
+          extraEffectsDesc.push(
+            `[🩸 Roubo de Vida (Ataque-Duplo): +${heal1} HP (1º golpe: 40% de ${strike1EffectiveDamage}) + +${heal2} HP (2º golpe 60%: 40% de ${strike2EffectiveDamage}) = +${lifeStealHealedAmount} HP somados antes do rebote]`
+          );
+        } else if (hasDoubleAttack && defenderHadBarreira && strike2EffectiveDamage > 0) {
+          extraEffectsDesc.push(
+            `[🩸 Roubo de Vida (2º golpe · 60%): +${lifeStealHealedAmount} HP somados antes do rebote (40% de ${strike2EffectiveDamage})]`
+          );
+        } else {
+          extraEffectsDesc.push(
+            `[🩸 Roubo de Vida: +${lifeStealHealedAmount} HP somados antes do rebote (40% de ${strike1EffectiveDamage})]`
+          );
+        }
       }
     }
   }
@@ -2550,6 +2721,63 @@ export function resolveCombatPair(
         }
       }
     }
+  }
+
+  // Verificador Antecipado — Passiva Fúria do Dragão (Atacante):
+  // Se o ataque garantiu a eliminação do defensor (mesmo que o defensor possua Ressurreição ou O Mesofênix),
+  // ativa +5 de Poder e desperta/renova BERSERKER ANTES do rebote para impedir uma eliminação no contra-ataque.
+  const dragonFuryTriggers: Array<{
+    dragonId: string;
+    dragonName: string;
+    element: ElementType;
+    side: 'attacker' | 'defender';
+    victimName: string;
+  }> = [];
+  let attackerDragonFuryTriggered = false;
+  let berserkerTriggeredPreRebound = false;
+
+  if (
+    defenderDied &&
+    !attackerFriendlyFireTarget &&
+    attacker.hp > 0 &&
+    isDragonCard(attacker) &&
+    attacker.silencedRounds === 0
+  ) {
+    const fury = applyDragonFuryOnKill(attacker, defender.name);
+    if (fury.triggered) {
+      attackerDragonFuryTriggered = true;
+      berserkerTriggeredPreRebound = fury.berserkerApplied;
+      dragonFuryTriggers.push({
+        dragonId: attacker.instanceId,
+        dragonName: attacker.name,
+        element: attacker.element,
+        side: 'attacker',
+        victimName: defender.name,
+      });
+      extraEffectsDesc.push(
+        `[🐉🔥 FÚRIA DO DRAGÃO: ${attacker.name} eliminou ${defender.name}, ganhou +5 de Poder (${fury.powerBefore} → ${fury.powerAfter}) e ${
+          fury.berserkerApplied
+            ? fury.renewed
+              ? 'renovou BERSERKER antes do rebote até o fim da próxima rodada!'
+              : 'despertou BERSERKER antes do rebote até o fim da próxima rodada!'
+            : 'teve Berserker bloqueado pelo Voto do Silêncio!'
+        }]`
+      );
+    }
+  }
+
+  // Tiryu (Atacante): Auto-flagelar (-5 Sapiência) aplicado após Roubo de Vida e eventual Berserker pré-rebote
+  if (attacker.templateId === 'm_tiryu' && attacker.silencedRounds === 0) {
+    const tiryuAtkBerserker = hasActiveBerserker(attacker) && attacker.hp > 0;
+    const rawAtkHp = attacker.hp - 5;
+    if (tiryuAtkBerserker && rawAtkHp <= 0) {
+      attacker.hp = 1;
+      berserkerSavedAttacker = true;
+    } else {
+      attacker.hp = Math.max(0, rawAtkHp);
+    }
+    attacker.sapience = attacker.hp;
+    tiryuAttackerSelfHarm = true;
   }
 
   // Defender applies REBOTE (Contra-ataque com 50% do seu dano calculado, aplicado apenas uma vez mesmo em Ataque Duplo)
@@ -2986,7 +3214,7 @@ export function resolveCombatPair(
     desc += ` [🛡️🔥 Égide Flamejante (${attacker.name}): Escudo ${attackerValtraxShieldSnapshot.shieldAmount}/${attackerValtraxShieldSnapshot.shieldMax} (${attackerValtraxShieldSnapshot.shieldPercent}%) → +${attackerValtraxShieldSnapshot.bonusPercent}% Dano Geral!]`;
   }
   if (olgaIgneousBlastDamage > 0 && !attackerFriendlyFireTarget && combinedTotalDamage > 0) {
-    desc += ` [🔥💥 Explosão Ígnea (Olga): +${olgaIgneousBlastDamage} dano extra (75% do Poder) contra ${defender.name} enfraquecido!]`;
+    desc += ` [🌑💥 Explosão Sombria (Olga): +${olgaIgneousBlastDamage} dano extra (75% do Poder) contra ${defender.name} enfraquecido!]`;
   }
   if (wolemWeakenedBonusTriggered && !attackerFriendlyFireTarget && combinedTotalDamage > 0) {
     if (!defenderDied && !defender.conditions.has('imunidade')) {
@@ -2998,11 +3226,118 @@ export function resolveCombatPair(
       desc += ` [❄️💫 Golpe Glaciante (Wolem): +30% de dano contra ${defender.name} enfraquecido!]`;
     }
   }
+  let plantaCorrosaoAppliedToDefender = false;
+  if (
+    isPlantaCarnivoraCard(attacker) &&
+    attacker.silencedRounds === 0 &&
+    !attackerFriendlyFireTarget &&
+    !defenderDied &&
+    !defender.conditions.has('imunidade')
+  ) {
+    defender.conditions.add('corrosao');
+    defender.corrosaoRoundsRemaining = Math.max(defender.corrosaoRoundsRemaining || 0, 2);
+    setCardConditionSource(defender, 'corrosao', 'unidade_inimiga', attacker.name);
+    plantaCorrosaoAppliedToDefender = true;
+    desc += ` [🪴🧪 Mordida Corrosiva (${attacker.name}): Aplicou CORROSÃO por 2 rodadas em ${defender.name}!]`;
+  }
+
+  // Efeitos de Combate das Armas Míticas (Forja Primordial)
+  const mythicFireSplashTargetIds: string[] = [];
+  let mythicFireSplashDamage = 0;
+  const mythicWeaponEffectsApplied: NonNullable<CombatResultDetail['mythicWeaponEffectsApplied']> = [];
+
+  if (attacker.mythicWeaponId && attacker.silencedRounds === 0 && !attackerFriendlyFireTarget) {
+    const weaponLabel = attacker.mythicWeaponName || 'Arma Mítica';
+    if (attacker.mythicWeaponId === 'token_arma_fogo') {
+      if (!defenderDied && !defender.conditions.has('imunidade')) {
+        defender.conditions.add('queimadura');
+        defender.burnTurnsRemaining = Math.max(defender.burnTurnsRemaining || 0, 2);
+        setCardConditionSource(defender, 'queimadura', 'habilidade', weaponLabel);
+        mythicWeaponEffectsApplied.push({ weaponId: 'token_arma_fogo', effect: 'queimadura' });
+      }
+      const splashBase = Math.max(1, roundGameValue(getEffectivePower(attacker, votoSilencioActive) * 0.30));
+      if (defenderBoard && defenderBoard.length > 0 && splashBase > 0) {
+        const otherEnemies = defenderBoard.filter(
+          (u) => u.instanceId !== defender.instanceId && u.hp > 0
+        );
+        const splashedNames: string[] = [];
+        for (const other of otherEnemies) {
+          if (other.conditions.has('imunidade')) continue;
+          if (other.conditions.has('barreira')) {
+            other.conditions.delete('barreira');
+            removeCardConditionSource(other, 'barreira');
+            splashedNames.push(`${other.name} (Barreira)`);
+            mythicFireSplashTargetIds.push(other.instanceId);
+            continue;
+          }
+          let dmg = splashBase;
+          if (other.conditions.has('congelado')) dmg = roundGameValue(dmg * 1.5);
+          if (other.conditions.has('tenacidade')) dmg = Math.max(1, roundGameValue(dmg * 0.65));
+          const hadBerserker =
+            other.silencedRounds === 0 &&
+            (other.conditions.has('berserker') || (other.berserkerRoundsRemaining ?? 0) > 0);
+          applyUnifiedDamage(other, dmg, false);
+          if (other.hp <= 0 && hadBerserker) {
+            other.hp = 1;
+          } else if (other.hp <= 0 && other.conditions.has('ressurreicao')) {
+            other.hp = other.maxHp;
+            other.conditions.delete('ressurreicao');
+            other.permanentRessurreicao = false;
+            removeCardConditionSource(other, 'ressurreicao');
+          }
+          mythicFireSplashTargetIds.push(other.instanceId);
+          mythicFireSplashDamage = Math.max(mythicFireSplashDamage, dmg);
+          splashedNames.push(`${other.name} (-${dmg})`);
+        }
+        if (splashedNames.length > 0) {
+          desc += ` [🔥🗡️ ${weaponLabel}: Queimadura (2r) + explosão solar (${splashBase}) em ${splashedNames.join(', ')}!]`;
+        } else if (!defenderDied && !defender.conditions.has('imunidade')) {
+          desc += ` [🔥🗡️ ${weaponLabel}: Aplicou QUEIMADURA (2r) em ${defender.name}!]`;
+        }
+      }
+    } else if (attacker.mythicWeaponId === 'token_arma_gelo') {
+      if (!defenderDied && !defender.conditions.has('imunidade')) {
+        defender.conditions.add('congelado');
+        defender.freezeRoundsRemaining = Math.max(defender.freezeRoundsRemaining || 0, 1);
+        setCardConditionSource(defender, 'congelado', 'habilidade', weaponLabel);
+        mythicWeaponEffectsApplied.push({ weaponId: 'token_arma_gelo', effect: 'congelado' });
+        desc += ` [❄️🪓 ${weaponLabel}: Aplicou CONGELAR (1r) em ${defender.name}!]`;
+      }
+    } else if (attacker.mythicWeaponId === 'token_arma_eletrico') {
+      if (!defenderDied && !defender.conditions.has('imunidade')) {
+        defender.conditions.add('eletrificado');
+        defender.eletrificadoRoundsRemaining = Math.max(defender.eletrificadoRoundsRemaining || 0, 2);
+        setCardConditionSource(defender, 'eletrificado', 'habilidade', weaponLabel);
+        mythicWeaponEffectsApplied.push({ weaponId: 'token_arma_eletrico', effect: 'eletrificado' });
+        desc += ` [⚡🔱 ${weaponLabel}: Aplicou ELETRIFICADO (2r) em ${defender.name}!]`;
+      }
+    } else if (attacker.mythicWeaponId === 'token_arma_sombrio') {
+      if (!defenderDied && !defender.conditions.has('imunidade')) {
+        defender.conditions.add('corrosao');
+        defender.corrosaoRoundsRemaining = Math.max(defender.corrosaoRoundsRemaining || 0, 2);
+        setCardConditionSource(defender, 'corrosao', 'habilidade', weaponLabel);
+        defender.conditions.add('sangramento');
+        defender.sangramentoRoundsRemaining = Math.max(defender.sangramentoRoundsRemaining || 0, 2);
+        setCardConditionSource(defender, 'sangramento', 'habilidade', weaponLabel);
+        mythicWeaponEffectsApplied.push(
+          { weaponId: 'token_arma_sombrio', effect: 'corrosao' },
+          { weaponId: 'token_arma_sombrio', effect: 'sangramento' }
+        );
+        desc += ` [🌑⚰️ ${weaponLabel}: Aplicou CORROSÃO (2r) e SANGRAMENTO (2r) em ${defender.name}!]`;
+      }
+    }
+  }
   if (isSynElectricBuffActive(attacker, attackerBoard)) {
     desc += ` [⚡ Aura de Syn: +30% Dano Elétrico em ${attacker.name}!]`;
   }
   if (reboundDamage > 0 && isSynElectricBuffActive(defender, defenderBoard)) {
     desc += ` [⚡ Aura de Syn: +30% Dano Elétrico no rebote de ${defender.name}!]`;
+  }
+  if (isHylzFireDamageBuffActive(attacker, attackerBoard)) {
+    desc += ` [☀️🔥 Aura de Hylz: +25% Dano Solar em ${attacker.name}!]`;
+  }
+  if (reboundDamage > 0 && isHylzFireDamageBuffActive(defender, defenderBoard)) {
+    desc += ` [☀️🔥 Aura de Hylz: +25% Dano Solar no rebote de ${defender.name}!]`;
   }
   if (isValtraxDragonBuffActive(attacker, attackerBoard)) {
     desc += ` [🐉🔥 Aura de Valtrax: +20% Dano Dracônico em ${attacker.name}!]`;
@@ -3178,19 +3513,19 @@ export function resolveCombatPair(
     elementalImmunityTriggers.push({ targetId: attacker.instanceId, element: 'Gelo', side: 'attacker' });
   }
 
-  // Passiva — Fúria do Dragão (Targor, Wyr, Gohr, Juci, Zyk e Valtrax):
-  // Ao eliminar uma unidade (seja atacando ou defendendo), recebe +5 Poder permanente e ativa/renova BERSERKER até o fim da rodada seguinte
-  const dragonFuryTriggers: Array<{
-    dragonId: string;
-    dragonName: string;
-    element: ElementType;
-    side: 'attacker' | 'defender';
-    victimName: string;
-  }> = [];
-
-  if (defenderDied && !attackerFriendlyFireTarget && attacker.hp > 0 && isDragonCard(attacker) && attacker.silencedRounds === 0) {
+  // Passiva — Fúria do Dragão (Fallback pós-rebote apenas caso o defensor tenha morrido por efeito tardio como Hemorragia,
+  // e gatilho defensivo caso o Dragão defensor tenha sobrevivido e eliminado o atacante no rebote):
+  if (
+    !attackerDragonFuryTriggered &&
+    defenderDied &&
+    !attackerFriendlyFireTarget &&
+    attacker.hp > 0 &&
+    isDragonCard(attacker) &&
+    attacker.silencedRounds === 0
+  ) {
     const fury = applyDragonFuryOnKill(attacker, defender.name);
     if (fury.triggered) {
+      attackerDragonFuryTriggered = true;
       dragonFuryTriggers.push({
         dragonId: attacker.instanceId,
         dragonName: attacker.name,
@@ -3320,6 +3655,8 @@ export function resolveCombatPair(
     dragonFuryTriggers: dragonFuryTriggers.length > 0 ? dragonFuryTriggers : undefined,
     berserkerSavedAttacker: berserkerSavedAttacker || undefined,
     berserkerSavedDefender: berserkerSavedDefender || undefined,
+    berserkerTriggeredPreRebound: berserkerTriggeredPreRebound || undefined,
+    lifeStealStrikeHeals: lifeStealStrikeHeals.length > 0 ? lifeStealStrikeHeals : undefined,
     valtraxShieldBonusPercent:
       attackerValtraxShieldSnapshot && attackerValtraxShieldSnapshot.bonusPercent > 0
         ? attackerValtraxShieldSnapshot.bonusPercent
@@ -3332,6 +3669,12 @@ export function resolveCombatPair(
       ? 'attacker'
       : undefined,
     calimarKillTriggers: calimarKillTriggers.length > 0 ? calimarKillTriggers : undefined,
+    plantaCorrosaoAppliedToDefender: plantaCorrosaoAppliedToDefender || undefined,
+    mythicFireSplashTargetIds:
+      mythicFireSplashTargetIds.length > 0 ? mythicFireSplashTargetIds : undefined,
+    mythicFireSplashDamage: mythicFireSplashDamage > 0 ? mythicFireSplashDamage : undefined,
+    mythicWeaponEffectsApplied:
+      mythicWeaponEffectsApplied.length > 0 ? mythicWeaponEffectsApplied : undefined,
     description: desc,
   };
 }
@@ -3447,6 +3790,100 @@ export function triggerKoreDeath(
   }
 
   return { damageDealt: freezeDamage, killedNames, blockedCeliaIds };
+}
+
+// Hylz, o Ídolo do Sol (Estrutura Tier 2 - Fogo) — Detonação do Núcleo Solar ao ser destruído:
+// Emite uma rajada de fogo solar que causa 7 (+35% do Poder) de dano em todos os inimigos e aplica Queimadura por 2 rodadas.
+export function triggerHylzSolarCoreDetonation(
+  hylz: CardInstance,
+  enemyBoard: CardInstance[],
+  votoSilencioActive: boolean = false,
+  enemyTenacidadeActive: boolean = false
+): {
+  explosionDamage: number;
+  damagedEnemyIds: string[];
+  burnedEnemyIds: string[];
+  killedEnemyNames: string[];
+  blockedVilmaIds: string[];
+  damagedEnemyLogs: string[];
+} {
+  if (!isHylzCard(hylz) || hylz.silencedRounds > 0 || hylz.conditions.has('obliteracao')) {
+    return {
+      explosionDamage: 0,
+      damagedEnemyIds: [],
+      burnedEnemyIds: [],
+      killedEnemyNames: [],
+      blockedVilmaIds: [],
+      damagedEnemyLogs: [],
+    };
+  }
+
+  const pwrEffective = getEffectivePower(hylz, votoSilencioActive);
+  const explosionDamage = 7 + roundGameValue(pwrEffective * 0.35);
+
+  const damagedEnemyIds: string[] = [];
+  const burnedEnemyIds: string[] = [];
+  const killedEnemyNames: string[] = [];
+  const blockedVilmaIds: string[] = [];
+  const damagedEnemyLogs: string[] = [];
+
+  for (const enemy of enemyBoard) {
+    if (enemy.hp <= 0) continue;
+    if (
+      isOSolLevel2Immortal(enemy) ||
+      isALuaLevel2Supreme(enemy) ||
+      enemy.conditions.has('imunidade')
+    ) {
+      damagedEnemyLogs.push(`${enemy.name} (Imune)`);
+      continue;
+    }
+    const isVilmaImmune =
+      (enemy.templateId === 'm_vilma' || enemy.name.toLowerCase().includes('vilma')) &&
+      enemy.silencedRounds === 0;
+    if (isVilmaImmune) {
+      blockedVilmaIds.push(enemy.instanceId);
+      damagedEnemyLogs.push(`${enemy.name} (Imune a Fogo)`);
+      continue;
+    }
+    if (enemy.conditions.has('barreira')) {
+      enemy.conditions.delete('barreira');
+      removeCardConditionSource(enemy, 'barreira');
+      damagedEnemyLogs.push(`${enemy.name} (Barreira quebrada)`);
+      continue;
+    }
+
+    let dmg = explosionDamage;
+    if (enemy.conditions.has('congelado')) dmg = roundGameValue(dmg * 1.50);
+    if (enemyTenacidadeActive || enemy.conditions.has('tenacidade')) dmg = roundGameValue(dmg * 0.65);
+    if (hasAliancaAngiris(enemy, enemyBoard)) dmg = roundGameValue(dmg * 0.50);
+    dmg = applyLunarioSilverSkinReduction(enemy, dmg).finalDamage;
+
+    const dmgRes = applyUnifiedDamage(enemy, dmg, false);
+    const totalDmg = dmgRes.shieldAbsorbed + dmgRes.hpDamage;
+    damagedEnemyIds.push(enemy.instanceId);
+
+    if (enemy.hp > 0) {
+      if (!isCardConditionsSilencedByVoto(enemy)) {
+        enemy.conditions.add('queimadura');
+        setCardConditionSource(enemy, 'queimadura', 'unidade_inimiga', hylz.name);
+        enemy.burnTurnsRemaining = Math.max(enemy.burnTurnsRemaining || 0, 2);
+        burnedEnemyIds.push(enemy.instanceId);
+      }
+      damagedEnemyLogs.push(`${enemy.name} (-${totalDmg} + 🔥 Queimadura 2r)`);
+    } else {
+      killedEnemyNames.push(enemy.name);
+      damagedEnemyLogs.push(`${enemy.name} (-${totalDmg})`);
+    }
+  }
+
+  return {
+    explosionDamage,
+    damagedEnemyIds,
+    burnedEnemyIds,
+    killedEnemyNames,
+    blockedVilmaIds,
+    damagedEnemyLogs,
+  };
 }
 
 // Nova Curva de Liberação de Tiers por Rodada:

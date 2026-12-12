@@ -2,7 +2,14 @@ import React from 'react';
 import { CardInstance } from '../types/game';
 import { CardView } from './CardView';
 import { FormattedCardDescription } from './FormattedCardDescription';
-import { X, Target, Trash2 } from 'lucide-react';
+import { X, Target, Trash2, Flame, Sparkles } from 'lucide-react';
+import {
+  FORJA_CLASS_ORDER,
+  FORJA_TEMPER_ROUNDS,
+  MYTHIC_WEAPON_BY_CLASS,
+  type ForjaClassOption,
+} from '../logic/mythicWeapons';
+import { hasCardClass } from '../logic/combat';
 
 interface TargetSelectModalProps {
   isOpen: boolean;
@@ -517,3 +524,164 @@ export const ZykDiscardModal: React.FC<ZykDiscardModalProps> = ({
     </div>
   );
 };
+
+interface ForjaPrimordialModalProps {
+  isOpen: boolean;
+  alliedBoard: CardInstance[];
+  completedCount?: number;
+  allowDefer?: boolean;
+  onSelectClass: (cls: ForjaClassOption) => void;
+  onDefer?: () => void;
+}
+
+export const ForjaPrimordialModal: React.FC<ForjaPrimordialModalProps> = ({
+  isOpen,
+  alliedBoard,
+  completedCount = 0,
+  allowDefer = false,
+  onSelectClass,
+  onDefer,
+}) => {
+  if (!isOpen) return null;
+
+  const livingUnits = alliedBoard.filter((u) => u.type === 'unit' && u.hp > 0);
+
+  return (
+    <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/85 backdrop-blur-md p-3 sm:p-4">
+      <div className="relative w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-2xl border-2 border-amber-500/60 bg-gradient-to-b from-stone-950 via-[#140e0a] to-stone-950 p-4 sm:p-6 shadow-[0_0_60px_rgba(245,158,11,0.32)] text-stone-100 overflow-hidden">
+        {/* Ambient molten forge top glow */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[480px] h-44 rounded-full bg-amber-500/20 blur-3xl"
+        />
+
+        {allowDefer && onDefer && (
+          <button
+            onClick={onDefer}
+            className="absolute top-3.5 right-3.5 z-10 p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-stone-300 transition-colors cursor-pointer"
+            aria-label="Escolher depois"
+            title="Escolher depois clicando na Forja Primordial"
+          >
+            <X size={18} />
+          </button>
+        )}
+
+        <div className="relative z-10 flex items-start gap-3 border-b border-amber-500/25 pb-3.5 mb-3.5 pr-8">
+          <div className="p-2.5 rounded-xl bg-gradient-to-br from-amber-500/30 to-orange-700/30 text-amber-300 border border-amber-400/50 shadow-[0_0_20px_rgba(245,158,11,0.35)] shrink-0">
+            <Flame size={22} />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base sm:text-lg font-serif font-black tracking-wide text-amber-200 uppercase">
+                ⚒️ Forja Primordial — {completedCount > 0 ? 'Nova Têmpera Mítica' : 'Escolha a Classe da Têmpera'}
+              </h3>
+              <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-[10px] font-bold text-amber-200 uppercase tracking-wider">
+                {FORJA_TEMPER_ROUNDS} Cargas · 0 Mana ao Forjar
+              </span>
+            </div>
+            <p className="text-xs text-stone-300/90 mt-1 leading-relaxed">
+              Escolha 1 das 10 classes para temperar. A Forja acumula{' '}
+              <span className="text-amber-300 font-bold">+1 carga a cada início de rodada</span> e{' '}
+              <span className="text-amber-300 font-bold">+1 carga ao usar Habilidades</span>. Ao atingir{' '}
+              <span className="text-amber-200 font-bold">3/3</span>, a Arma Mítica vai para sua mão. Qualquer unidade
+              pode equipá-la — unidades da <span className="text-yellow-300 font-semibold">mesma classe</span> recebem{' '}
+              <span className="text-yellow-200 font-semibold">bônus de Afinidade</span>.
+            </p>
+          </div>
+        </div>
+
+        <div className="relative z-10 flex-1 overflow-y-auto pr-1 custom-scrollbar">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {FORJA_CLASS_ORDER.map((cls) => {
+              const spec = MYTHIC_WEAPON_BY_CLASS[cls];
+              const matchingUnits = livingUnits.filter((u) => hasCardClass(u, cls));
+              const matchingUnequipped = matchingUnits.filter((u) => !u.mythicWeaponId);
+              const hasSynergy = matchingUnequipped.length > 0;
+
+              return (
+                <button
+                  key={cls}
+                  type="button"
+                  onClick={() => onSelectClass(cls)}
+                  className={`group relative text-left rounded-xl p-3 border transition-all duration-150 cursor-pointer hover:scale-[1.012] active:scale-[0.99] ${
+                    hasSynergy
+                      ? 'bg-gradient-to-br from-stone-900/95 via-amber-950/35 to-stone-950/95 border-amber-400/70 shadow-[0_0_18px_rgba(245,158,11,0.22)] hover:border-amber-300'
+                      : 'bg-stone-900/80 border-stone-700/70 hover:border-amber-400/60 hover:bg-stone-900'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className="w-10 h-10 rounded-lg flex items-center justify-center text-xl shrink-0 border shadow-inner relative"
+                        style={{
+                          borderColor: `${spec.accentHex}88`,
+                          background: `radial-gradient(circle at 35% 30%, ${spec.accentHex}44, rgba(12,10,9,0.92))`,
+                          boxShadow: `0 0 12px ${spec.accentHex}35`,
+                        }}
+                      >
+                        <span>{spec.secondaryRune}</span>
+                        <span className="absolute -bottom-1 -right-1 text-[11px] bg-stone-950 rounded-full px-0.5 leading-none border border-white/15">
+                          {spec.icon}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className="text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded border"
+                            style={{
+                              color: spec.ringHex,
+                              borderColor: `${spec.accentHex}66`,
+                              backgroundColor: `${spec.accentHex}22`,
+                            }}
+                          >
+                            {cls}
+                          </span>
+                          {hasSynergy && (
+                            <span className="inline-flex items-center gap-0.5 text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-400/60 text-emerald-200">
+                              <Sparkles size={10} /> {matchingUnequipped.length} na mesa
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-sm font-serif font-bold text-amber-100 group-hover:text-amber-200 truncate mt-0.5">
+                          {spec.name}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+                    <span className="font-semibold text-stone-200">{spec.statSummaryBase}</span>
+                    <span className="text-amber-300/95 font-bold">
+                      · ✨ Afinidade ({cls}): {spec.statSummaryAffinity}
+                    </span>
+                  </div>
+
+                  <p className="mt-1.5 text-[11px] text-stone-400 leading-snug group-hover:text-stone-300">
+                    <span className="text-stone-200 font-semibold">{spec.passiveTitle}:</span>{' '}
+                    {spec.passiveDescription}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {allowDefer && onDefer && (
+          <div className="relative z-10 mt-3.5 pt-3 border-t border-white/10 flex items-center justify-between gap-2">
+            <span className="text-[11px] text-stone-400">
+              Você pode escolher agora ou clicar na Forja Primordial em campo depois.
+            </span>
+            <button
+              type="button"
+              onClick={onDefer}
+              className="px-4 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              Escolher Depois
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+

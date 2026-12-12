@@ -534,7 +534,7 @@ export const ConditionVisualEffectsOverlay: React.FC<ConditionVisualEffectsOverl
       const cardInfo = evt.captureData?.card;
       const tier = cardInfo?.tier ?? 3;
       const tierBorder =
-        tier >= 6 ? '#38bdf8' : tier === 5 ? '#f59e0b' : tier === 4 ? '#c084fc' : tier === 3 ? '#60a5fa' : '#cbd5e1';
+        tier >= 6 ? '#ec4899' : tier === 5 ? '#f59e0b' : tier === 4 ? '#c084fc' : tier === 3 ? '#38bdf8' : tier === 2 ? '#10b981' : '#cbd5e1';
 
       ctx.save();
       ctx.translate(cx, cy);

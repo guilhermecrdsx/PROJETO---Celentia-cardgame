@@ -1,5 +1,12 @@
 import { CardInstance, ElementType, PlayerState } from '../types/game';
-import { canReceiveMulticlass, isTierAllowedInRound } from './combat';
+import {
+  canParticipateInDirectCombat,
+  canReceiveMulticlass,
+  getActiveStructure,
+  getBoardUnits,
+  getUnitBoardCount,
+  isTierAllowedInRound,
+} from './combat';
 import { canAffordManaCost, getManaCostReductionFromBoard, getSkillManaCost } from './manaSystem';
 
 const MULTICLASS_SPELL_ELEMENT: Record<string, ElementType> = {
@@ -40,6 +47,23 @@ export function decideAiTurnAction(
     return { type: 'draw' };
   }
 
+  // 1b. Play Structure card: max 1 Structure summoned per round, independent of unit summon limit and unit board slots.
+  const canAttemptStructureSummon = (ai.structuresSummonedThisRound ?? 0) < 1 && !getActiveStructure(ai.board);
+  if (canAttemptStructureSummon) {
+    const playableStructures = ai.hand.filter(
+      (c) => c.type === 'structure' && isTierAllowedInRound(c.tier, round, c)
+    );
+    if (playableStructures.length > 0) {
+      const chosenStructure = [...playableStructures].sort(
+        (a, b) => b.tier * 20 + b.power + b.hp - (a.tier * 20 + a.power + a.hp)
+      )[0];
+      return {
+        type: 'summon',
+        cardInstanceId: chosenStructure.instanceId,
+      };
+    }
+  }
+
   // 2. Play units: respect Summon Limit (3 if Craff is on board, else 2, minus 1 per enemy Pontífice Daniel, min 1) + Tier-by-Round unlock
   const hasCraff = ai.board.some(
     (c) =>
@@ -58,6 +82,7 @@ export function decideAiTurnAction(
   const canAttemptUnitSummon = ai.summonsThisRound < maxAllowedSummons;
 
   if (canAttemptUnitSummon) {
+    const aiBoardUnits = getBoardUnits(ai.board);
     // Check playable units from hand
     const playableUnits = ai.hand.filter((c) => {
       if (c.type !== 'unit') return false;
@@ -71,7 +96,7 @@ export function decideAiTurnAction(
       const isZyk = c.templateId === 'g_zyk' || c.name.toLowerCase().includes('zyk');
       if (isZyk) {
         const sacrificeCandidates =
-          ai.hand.filter((h) => h.instanceId !== c.instanceId).length + ai.board.length;
+          ai.hand.filter((h) => h.instanceId !== c.instanceId).length + aiBoardUnits.length;
         if (sacrificeCandidates < 2) return false;
       }
 
@@ -87,10 +112,10 @@ export function decideAiTurnAction(
         fusionPiece ||
         [...playableUnits].sort((a, b) => b.atk + b.power + b.hp - (a.atk + a.power + a.hp))[0];
 
-      // If board is full, choose weakest board card to discard
+      // If unit board is full, choose weakest unit on board to discard (never discard a Structure)
       let discardId: string | undefined = undefined;
-      if (ai.board.length >= maxSlots) {
-        const weakest = [...ai.board].sort(
+      if (getUnitBoardCount(ai.board) >= maxSlots && aiBoardUnits.length > 0) {
+        const weakest = [...aiBoardUnits].sort(
           (a, b) => a.hp + (a.shieldAmount ?? 0) - (b.hp + (b.shieldAmount ?? 0))
         )[0];
         discardId = weakest.instanceId;
@@ -172,6 +197,7 @@ export function decideAiTurnAction(
           return pool.some((ally) => canReceiveMulticlass(ally, grantElem));
         }
         const validAllies = ai.board.filter((ally) => {
+          if (ally.type === 'structure') return false;
           if (c.templateId === 'n_escolhido_das_estrelas' || c.templateId === 'n_escolhido_estrelas') {
             return (
               ally.tier === 5 &&
@@ -230,6 +256,7 @@ export function decideAiTurnAction(
           }
         } else {
           const validAllies = ai.board.filter((ally) => {
+            if (ally.type === 'structure') return false;
             if (spell.templateId === 'n_escolhido_das_estrelas' || spell.templateId === 'n_escolhido_estrelas') {
               return (
                 ally.tier === 5 &&
@@ -304,6 +331,7 @@ export function decideAiTurnAction(
   if (canAiAttack && ai.board.length > 0) {
     const readyAttackers = ai.board.filter(
       (c) =>
+        canParticipateInDirectCombat(c) &&
         !c.conditions.has('atordoado') &&
         !c.conditions.has('dormindo') &&
         !c.conditions.has('imovel') &&
@@ -334,6 +362,7 @@ export function decideAiDefense(
   const availableDefenders = [
     ...aiBoard.filter(
       (c) =>
+        canParticipateInDirectCombat(c) &&
         !c.conditions.has('atordoado') &&
         !c.conditions.has('dormindo') &&
         !c.conditions.has('imovel') &&

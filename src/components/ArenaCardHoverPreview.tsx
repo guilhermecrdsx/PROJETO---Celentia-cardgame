@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { CardInstance } from '../types/game';
 import { getCardClasses } from '../logic/combat';
 import { ELEMENT_CONFIG } from '../utils/cardVisuals';
-import { getForgedPalette } from '../utils/cardForgeTheme';
+import { getForgedPalette, useStructureBorderModel } from '../utils/cardForgeTheme';
 import { getCardConditionItems } from '../utils/conditionEffectsConfig';
 import { getCardStatColors } from '../utils/statColors';
 import { FormattedCardDescription } from './FormattedCardDescription';
@@ -32,6 +32,7 @@ export const ArenaCardHoverPreview: React.FC<ArenaCardHoverPreviewProps> = ({
   hasAliancaAngiris = false,
   zone = 'board',
 }) => {
+  const [structureModel] = useStructureBorderModel();
   const panelRef = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState<FloatingPosition | null>(null);
 
@@ -84,10 +85,13 @@ export const ArenaCardHoverPreview: React.FC<ArenaCardHoverPreviewProps> = ({
 
   const isLevel2 = card.type === 'unit' && card.level === 2;
   const isSkill = card.type === 'skill';
+  const isStructure = card.type === 'structure';
   const palette = getForgedPalette(card.tier, {
     isLevel2,
     isFugaz: Boolean(card.isFugaz),
     isSkill,
+    isStructure,
+    structureModel,
   });
   const elemMeta = ELEMENT_CONFIG[card.element];
   const isSilenced = card.silencedRounds > 0;
@@ -100,6 +104,8 @@ export const ArenaCardHoverPreview: React.FC<ArenaCardHoverPreviewProps> = ({
       : card.isFugaz
       ? 'Lenta · Fugaz'
       : 'Habilidade Lenta'
+    : isStructure
+    ? '🏛️ Estrutura'
     : isLevel2
     ? 'Nível 2 · Despertada'
     : 'Nível 1';
@@ -148,7 +154,7 @@ export const ArenaCardHoverPreview: React.FC<ArenaCardHoverPreviewProps> = ({
 
       {/* Forged Celestial Plaque */}
       <div
-        className="relative rounded-2xl overflow-hidden bg-gradient-to-b from-[#171225]/96 via-[#100d1b]/97 to-[#090710]/98 backdrop-blur-md text-stone-100"
+        className="relative rounded-[3px] overflow-hidden bg-gradient-to-b from-[#171225]/96 via-[#100d1b]/97 to-[#090710]/98 backdrop-blur-md text-stone-100"
         style={{
           border: `1.5px solid ${palette.innerFrameBorder}`,
           boxShadow: `0 18px 42px rgba(0, 0, 0, 0.92), 0 0 20px ${palette.filigreeGlow}`,
@@ -198,8 +204,8 @@ export const ArenaCardHoverPreview: React.FC<ArenaCardHoverPreviewProps> = ({
               )}
             </div>
 
-            {/* Live Compact Unit Stats */}
-            {card.type === 'unit' && (() => {
+            {/* Live Compact Unit / Structure Stats */}
+            {(card.type === 'unit' || card.type === 'structure') && (() => {
               const statColors = getCardStatColors(card);
               const isInfiniteSol = card.templateId === 'g_osol' && card.level === 2;
               const isInfiniteLua = card.templateId === 'g_alua' && card.level === 2;
@@ -221,7 +227,7 @@ export const ArenaCardHoverPreview: React.FC<ArenaCardHoverPreviewProps> = ({
                       </>
                     )}
                   </span>
-                  {card.element !== 'Cósmico' && (
+                  {card.type === 'unit' && card.element !== 'Cósmico' && (
                     <span className={isInfiniteSol ? 'text-amber-300' : statColors.atkClass} title="Ataque">
                       ⚔️ {isInfiniteSol ? '∞' : card.atk}
                     </span>

@@ -82,9 +82,26 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
   const [deckName, setDeckName] = useState<string>(activeSlot?.name || `Espaço Vazio ${activeSlotId}`);
   const [saveFeedback, setSaveFeedback] = useState<{ text: string; tone: 'success' | 'warn' } | null>(null);
 
+  const isNonDeckableTokenCard = (cardOrId: string | CardTemplate): boolean => {
+    if (typeof cardOrId === 'string') {
+      if (cardOrId === 'token_planta_carnivora' || cardOrId.startsWith('token_')) return true;
+      const tpl = CARD_TEMPLATES.find((t) => t.id === cardOrId);
+      return Boolean(tpl?.isToken || tpl?.isSpecialSummon);
+    }
+    return Boolean(
+      cardOrId.isToken ||
+        cardOrId.isSpecialSummon ||
+        cardOrId.id === 'token_planta_carnivora' ||
+        cardOrId.id.startsWith('token_')
+    );
+  };
+
+  const sanitizeDeckCardIds = (ids: string[]): string[] =>
+    ids.filter((id) => !isTestingArenaOnlyCard(id) && !isNonDeckableTokenCard(id));
+
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>(() => {
     if (activeSlot && Array.isArray(activeSlot.cardIds) && activeSlot.cardIds.length === 20) {
-      return activeSlot.cardIds.filter((id) => !isTestingArenaOnlyCard(id));
+      return sanitizeDeckCardIds(activeSlot.cardIds);
     }
     return [];
   });
@@ -102,9 +119,7 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
     const slot = accountSlots.find((s) => s.slotId === targetId) || accountSlots[0];
     setActiveSlotState(slot.slotId);
     setDeckName(slot.name);
-    setSelectedCardIds(
-      slot.cardIds.length === 20 ? slot.cardIds.filter((id) => !isTestingArenaOnlyCard(id)) : []
-    );
+    setSelectedCardIds(slot.cardIds.length === 20 ? sanitizeDeckCardIds(slot.cardIds) : []);
   }, [playerState?.uid]);
 
   // Filters
@@ -112,7 +127,7 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
   const [kingdomFilter, setKingdomFilter] = useState<'all' | KingdomType>('all');
   const [tierFilter, setTierFilter] = useState<'all' | TierType>('all');
   const [elementFilter, setElementFilter] = useState<'all' | ElementType>('all');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'unit' | 'skill'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'unit' | 'structure' | 'skill'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Inspected Card
@@ -126,8 +141,11 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
     }, ms);
   };
 
-  // Available collectible cards
-  const collectibleCards = useMemo(() => getCollectibleCards(), []);
+  // Available collectible cards (explicitly excludes summon-only token cards like Planta Carnívora)
+  const collectibleCards = useMemo(
+    () => getCollectibleCards().filter((card) => !isNonDeckableTokenCard(card)),
+    []
+  );
 
   const ownedCollectibleCount = useMemo(
     () => collectibleCards.filter((c) => isCardUnlocked(c.id)).length,
@@ -193,18 +211,29 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
 
     const tierCount: Record<TierType, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
     let units = 0;
+    let structures = 0;
     let spells = 0;
 
     for (const t of templates) {
       tierCount[t.tier] += 1;
       if (t.type === 'unit') units += 1;
+      else if (t.type === 'structure') structures += 1;
       else spells += 1;
     }
 
-    return { tierCount, units, spells };
+    return { tierCount, units, structures, spells };
   }, [selectedCardIds]);
 
   const handleAddCard = (templateId: string) => {
+    if (isNonDeckableTokenCard(templateId)) {
+      sound.playTick();
+      showNotice(
+        'Carta de invocação (token): gerada em combate e não pode ser adicionada ao baralho.',
+        'warn',
+        3200
+      );
+      return;
+    }
     if (isTestingArenaOnlyCard(templateId)) {
       sound.playTick();
       showNotice(
@@ -227,6 +256,12 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
     }
     if (selectedCardIds.length >= 20) {
       sound.playTick();
+      return;
+    }
+    const template = CARD_TEMPLATES.find((t) => t.id === templateId);
+    if (template?.type === 'structure' && deckStats.structures >= 2) {
+      sound.playTick();
+      showNotice('Limite atingido: máximo de 2 cartas de Estrutura por baralho.', 'warn', 3000);
       return;
     }
     const currentCount = cardCounts[templateId] || 0;
@@ -278,14 +313,24 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
 
     const nextSlot = updatedSlots.find((s) => s.slotId === newSlotId) || updatedSlots[0];
     setDeckName(nextSlot.name);
-    setSelectedCardIds(nextSlot.cardIds.length === 20 ? [...nextSlot.cardIds] : []);
+    setSelectedCardIds(nextSlot.cardIds.length === 20 ? sanitizeDeckCardIds(nextSlot.cardIds) : []);
     sound.playDraw();
   };
 
   const handleSaveSlot = () => {
+    if (selectedCardIds.some((id) => isNonDeckableTokenCard(id))) {
+      sound.playTick();
+      showNotice('Cartas de invocação (token) não podem fazer parte do baralho.', 'warn', 3200);
+      return;
+    }
     if (selectedCardIds.length !== 20) {
       sound.playTick();
       showNotice(`Adicione exatamente 20 cartas para salvar (${selectedCardIds.length}/20).`, 'warn');
+      return;
+    }
+    if (deckStats.structures > 2) {
+      sound.playTick();
+      showNotice('Seu baralho excede o limite máximo de 2 cartas de Estrutura.', 'warn', 3200);
       return;
     }
     const cleanName =
@@ -348,7 +393,7 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
               Forja de Baralhos
             </h1>
             <p className="text-[11px] text-stone-400 truncate">
-              Monte exatamente 20 cartas (máximo 2 cópias por carta · 1 cópia para mini-pacote)
+              Monte exatamente 20 cartas (máx. 2 cópias por carta · máx. 2 Estruturas · 1 cópia para mini-pacote)
             </p>
           </div>
         </div>
@@ -526,14 +571,14 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
             <div className="flex items-center justify-between text-[10px] font-serif font-bold uppercase tracking-wider text-stone-400">
               <span>Curva de Tiers</span>
               <span className="font-mono text-stone-300">
-                {deckStats.units} Unid · {deckStats.spells} Hab
+                {deckStats.units} Unid · <span className={deckStats.structures >= 2 ? 'text-amber-300' : 'text-[#d9ab71]'}>{deckStats.structures}/2 Estr</span> · {deckStats.spells} Hab
               </span>
             </div>
             <div className="grid grid-cols-5 gap-1 text-center font-mono tabular-nums font-bold text-xs">
               {[
                 { t: 1 as TierType, cls: 'bg-slate-900 border-slate-700 text-slate-300' },
-                { t: 2 as TierType, cls: 'bg-sky-950/70 border-sky-700/70 text-sky-300' },
-                { t: 3 as TierType, cls: 'bg-amber-950/70 border-amber-700/70 text-amber-300' },
+                { t: 2 as TierType, cls: 'bg-emerald-950/70 border-emerald-700/70 text-emerald-300' },
+                { t: 3 as TierType, cls: 'bg-sky-950/70 border-sky-700/70 text-sky-300' },
                 { t: 4 as TierType, cls: 'bg-purple-950/70 border-purple-700/70 text-purple-300' },
                 { t: 5 as TierType, cls: 'bg-amber-500/15 border-amber-400/60 text-amber-200' },
               ].map((item) => (
@@ -601,13 +646,23 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
                       <button
                         type="button"
                         onClick={() => handleAddCard(id)}
-                        disabled={count >= maxCopies || selectedCardIds.length >= 20}
+                        disabled={
+                          count >= maxCopies ||
+                          selectedCardIds.length >= 20 ||
+                          (template.type === 'structure' && deckStats.structures >= 2)
+                        }
                         className={`w-6 h-6 rounded-md flex items-center justify-center transition-colors ${
-                          count < maxCopies && selectedCardIds.length < 20
+                          count < maxCopies &&
+                          selectedCardIds.length < 20 &&
+                          !(template.type === 'structure' && deckStats.structures >= 2)
                             ? 'bg-stone-800 hover:bg-emerald-900/70 text-stone-200 hover:text-emerald-200 cursor-pointer'
                             : 'bg-stone-950 text-stone-700 cursor-not-allowed'
                         }`}
-                        title={`Adicionar mais 1 cópia (máx ${maxCopies})`}
+                        title={
+                          template.type === 'structure' && deckStats.structures >= 2
+                            ? 'Limite de 2 Estruturas no baralho atingido'
+                            : `Adicionar mais 1 cópia (máx ${maxCopies})`
+                        }
                       >
                         <Plus size={12} />
                       </button>
@@ -751,6 +806,7 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
                   [
                     { id: 'all', label: 'Tipos' },
                     { id: 'unit', label: '🛡️ Unidades' },
+                    { id: 'structure', label: '🏛️ Estruturas' },
                     { id: 'skill', label: '📜 Habilidades' },
                   ] as const
                 ).map((tp) => (
@@ -760,7 +816,9 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
                     onClick={() => setTypeFilter(tp.id)}
                     className={`px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
                       typeFilter === tp.id
-                        ? 'bg-amber-500 text-stone-950'
+                        ? tp.id === 'structure'
+                          ? 'bg-[#c99a5b] text-stone-950'
+                          : 'bg-amber-500 text-stone-950'
                         : 'text-stone-400 hover:text-stone-100'
                     }`}
                   >
@@ -810,7 +868,9 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
                   const unlocked = isCardUnlocked(template.id);
                   const isEventOnly = isEventExclusiveCard(template.id);
                   const unlockCost = getCardUnlockCost(template.id);
-                  const canAdd = unlocked && count < maxAllowed && selectedCardIds.length < 20;
+                  const isStructureCard = template.type === 'structure';
+                  const structureLimitHit = isStructureCard && deckStats.structures >= 2;
+                  const canAdd = unlocked && count < maxAllowed && selectedCardIds.length < 20 && !structureLimitHit;
                   const cardInstance = createCardInstance(template);
 
                   return (
@@ -907,7 +967,9 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({
                                   : 'bg-stone-900 text-stone-700 cursor-not-allowed'
                               }`}
                               title={
-                                count >= maxAllowed
+                                structureLimitHit
+                                  ? 'Limite máximo de 2 cartas de Estrutura por baralho atingido'
+                                  : count >= maxAllowed
                                   ? isPack
                                     ? 'Limite de 1 cópia atingido para o mini-pacote'
                                     : 'Limite de 2 cópias atingido'

@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { CardInstance, ElementType, TierType } from '../types/game';
 import {
+  FORJA_TEMPER_ROUNDS,
+  getMythicWeaponSpecByClass,
+  getMythicWeaponSpecById,
+  isForjaPrimordialCard,
+} from '../logic/mythicWeapons';
+import {
   calculateCombatDamage,
   computeCriticoTrueDamage,
   computeUnifiedExtraHpForPower,
@@ -17,6 +23,7 @@ import {
   isOlgaCard,
   isWolemCard,
   isSynElectricBuffActive,
+  isHylzFireDamageBuffActive,
   isKadegronCard,
   isHylzCard,
   isDivineDanielCard,
@@ -36,8 +43,8 @@ import { CardConditionItem, getCardConditionItems } from '../utils/conditionEffe
 import { CardView } from './CardView';
 import { FormattedCardDescription } from './FormattedCardDescription';
 import { hasCardLevelUpMechanic, getDefaultAwakenedPowerText } from '../utils/levelUpThemes';
-import { getForgedPalette } from '../utils/cardForgeTheme';
-import { CardFiligreeCorners } from './CardFiligreeSVG';
+import { getForgedPalette, useStructureBorderModel } from '../utils/cardForgeTheme';
+import { CardFiligreeCorners, SkillGrimoireFrame, StructureCardFrame } from './CardFiligreeSVG';
 import { getSkillManaCost, isGeneratedUnitSkill } from '../logic/manaSystem';
 import {
   X,
@@ -50,6 +57,7 @@ import {
   Swords,
   Heart,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 
 interface CardModalProps {
@@ -62,6 +70,7 @@ interface CardModalProps {
   playButtonLabel?: string;
   canPlayFromModal?: boolean;
   playDisabledReason?: string;
+  onDestroyStructureFromModal?: () => void;
   manaMode?: boolean;
 }
 
@@ -303,9 +312,11 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
   playButtonLabel,
   canPlayFromModal = false,
   playDisabledReason,
+  onDestroyStructureFromModal,
   manaMode = false,
 }) => {
   const isSkill = card.type === 'skill';
+  const isStructure = card.type === 'structure';
   const hasLevelSystem = hasCardLevelUpMechanic(card);
 
   const [previewLevel, setPreviewLevel] = useState<1 | 2>(!isSkill && card.level === 2 ? 2 : 1);
@@ -407,10 +418,13 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
   const kingdom = KINGDOM_THEMES[displayCard.kingdom];
   const element = ELEMENT_CONFIG[displayCard.element] || ELEMENT_CONFIG.Neutro;
   const tier = TIER_CONFIG[displayCard.tier] || TIER_CONFIG[1];
+  const [structureModel] = useStructureBorderModel();
   const forged = getForgedPalette(displayCard.tier, {
     isLevel2: !isSkill && displayCard.level === 2,
     isFugaz: displayCard.isFugaz,
     isSkill,
+    isStructure,
+    structureModel,
   });
 
   const isLvl2 = displayCard.level === 2;
@@ -484,6 +498,30 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
         defenseValueLabel: 'Efeito Imediato',
         defenseFormulaLines: [
           'Cartas de habilidade não ocupam espaço na mesa e aplicam seu efeito diretamente.',
+        ],
+      };
+    }
+
+    if (isStructure) {
+      const activeShield = getActiveShieldAmount(displayCard);
+      const shieldSuffix = activeShield > 0 ? ` + 🛡️ Escudo (+${activeShield})` : '';
+      return {
+        activeClasses,
+        isMulticlass,
+        isDivinoUnit,
+        damageValueLabel: 'Suporte (Sem Atq)',
+        damageFormulaLines: [
+          'Estruturas não possuem Ataque e não atacam nem defendem combates diretos.',
+          'Ocupam o slot exclusivo de Estrutura na mesa (máx. 1 ativa; 1 invocação/rodada independente de unidades).',
+          'Só podem sofrer dano ou ser destruídas por habilidades e efeitos de dano em área ou alvo (ou demolição voluntária).',
+        ],
+        defenseValueLabel: `${displayCard.hp}/${displayCard.maxHp} Vida · ${pwrEffective} Pod`,
+        defenseFormulaLines: [
+          `Vida da Estrutura: ${displayCard.hp}/${displayCard.maxHp}${shieldSuffix}`,
+          `Poder Atual: ${pwrEffective} (alimenta o efeito único da Estrutura).`,
+          ...(activeShield > 0
+            ? [`🛡️ Condição Escudo ativa (+${activeShield}): absorve dano normal antes da Vida.`]
+            : []),
         ],
       };
     }
@@ -632,9 +670,12 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
     if (isSynElectricBuffActive(displayCard, board)) {
       damageFormulaLines.push('⚡ Aura de Syn: +30% de Dano Elétrico (Syn aliada em campo).');
     }
+    if (isHylzFireDamageBuffActive(displayCard, board)) {
+      damageFormulaLines.push('☀️🔥 Aura de Hylz, o Ídolo do Sol: +25% de Dano Solar (Hylz aliado em campo).');
+    }
     if (isOlgaCard(displayCard) && displayCard.silencedRounds === 0) {
       const blastBonus = roundGameValue(pwrEffective * 0.75);
-      damageFormulaLines.push(`🔥 Explosão Ígnea (Olga): +${blastBonus} de dano (+75% Poder) ao atacar inimigos Enfraquecidos.`);
+      damageFormulaLines.push(`🌑💥 Explosão Sombria (Olga): +${blastBonus} de dano (+75% Poder) ao atacar inimigos Enfraquecidos.`);
     }
     if (isWolemCard(displayCard) && displayCard.silencedRounds === 0) {
       damageFormulaLines.push('❄️ Golpe Glaciante (Wolem): +30% de dano e Atordoamento (2 rodadas) contra inimigos Enfraquecidos.');
@@ -664,8 +705,21 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
       defenseFormulaLines.push('🐉🔮 Escamas Rúnicas: Imune a dano MÁGICO.');
     }
     if (isHylzCard(displayCard) && displayCard.silencedRounds === 0) {
-      const novaHeal = Math.max(1, roundGameValue((displayCard.maxHp || 22) * 0.60));
-      defenseFormulaLines.push(`🔥✨ Supernova Purificadora: Ao morrer cura aliados em +${novaHeal} (60% da Vida Máx. de Hylz).`);
+      const novaDmg = 7 + roundGameValue(pwrEffective * 0.35);
+      defenseFormulaLines.push(
+        `☀️💥 Núcleo Solar (ao ser destruído): Causa ${novaDmg} (7 + 35% Poder) + Queimadura (2r) em todos os inimigos.`
+      );
+    }
+    if (displayCard.mythicWeaponId) {
+      const wSpec = getMythicWeaponSpecById(displayCard.mythicWeaponId);
+      if (wSpec) {
+        const affTag = displayCard.mythicWeaponAffinityActive
+          ? ` ✨ Afinidade (${wSpec.element})`
+          : ` (Classe ${wSpec.element})`;
+        damageFormulaLines.push(
+          `${wSpec.secondaryRune} Arma Mítica — ${wSpec.name}${affTag}: ${wSpec.passiveDescription}`
+        );
+      }
     }
 
     const baseSombrioTrue = roundGameValue(pwrEffective * 0.5);
@@ -691,7 +745,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
       defenseValueLabel,
       defenseFormulaLines,
     };
-  }, [displayCard, isSkill, votoSilencioActive, board, isOSolLvl2, isALuaLvl2]);
+  }, [displayCard, isSkill, isStructure, votoSilencioActive, board, isOSolLvl2, isALuaLvl2]);
 
   // Active Bonuses list (for the bottom-right fixed box "BÔNUS ATIVOS")
   const activeBonuses = useMemo(() => {
@@ -941,6 +995,41 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
       });
     }
 
+    if (displayCard.mythicWeaponId) {
+      const wSpec = getMythicWeaponSpecById(displayCard.mythicWeaponId);
+      if (wSpec) {
+        const isAff = Boolean(displayCard.mythicWeaponAffinityActive);
+        list.push({
+          key: 'mythic_weapon_equipped',
+          icon: wSpec.secondaryRune,
+          label: `${wSpec.name}${isAff ? ' · ✨ Afinidade' : ''}`,
+          origin: `Forja Primordial (${wSpec.element})`,
+          toneClass: isAff
+            ? 'border-amber-300/85 bg-amber-950/65 text-amber-100'
+            : 'border-orange-400/70 bg-stone-900/80 text-orange-100',
+          title: `${isAff ? wSpec.statSummaryAffinity : wSpec.statSummaryBase} — ${wSpec.passiveDescription}`,
+        });
+      }
+    }
+
+    if (isForjaPrimordialCard(displayCard) && !isSilenced) {
+      const fSpec = getMythicWeaponSpecByClass(displayCard.forjaTargetClass);
+      const prog = displayCard.forjaTemperProgress ?? 0;
+      const target = displayCard.forjaTemperTarget || FORJA_TEMPER_ROUNDS;
+      list.push({
+        key: 'forja_temper_status',
+        icon: '⚒️',
+        label: fSpec
+          ? `Temperando ${fSpec.name} (${fSpec.element}): ${prog}/${target}`
+          : 'Pronta para escolher Classe da Têmpera',
+        origin: `Forjadas: ${displayCard.forjaCompletedCount || 0}`,
+        toneClass: 'border-amber-400/80 bg-amber-950/55 text-amber-100',
+        title: fSpec
+          ? `Ganha +1 carga no início de cada rodada e +1 carga ao usar habilidades. Em ${target}/${target} entrega ${fSpec.name} (0 Mana).`
+          : 'Clique na Forja Primordial em campo para escolher a próxima classe.',
+      });
+    }
+
     if (
       (displayCard.templateId === 'm_bonetrus' || displayCard.name.toLowerCase().includes('bonetrus')) &&
       !isSilenced
@@ -1099,7 +1188,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
       const expectedAtk = baseTemplate.atk + neutroAtk;
       const expectedPower = baseTemplate.power;
 
-      const atkGain = Math.max(0, displayCard.atk - expectedAtk);
+      const atkGain = isStructure ? 0 : Math.max(0, displayCard.atk - expectedAtk);
       const pwrGain = hasClassPowerBonus ? Math.max(0, displayCard.power - expectedPower - tempPowerAmt) : 0;
       const hpGain = Math.max(0, displayCard.maxHp - expectedHp);
 
@@ -1280,6 +1369,8 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                 <p className="text-xs text-stone-400 truncate">
                   {isSkill
                     ? `Carta de Habilidade · ${displayCard.speed === 'lenta' ? 'Lenta' : 'Rápida'}`
+                    : isStructure
+                    ? `🏛️ Carta de Estrutura · ${element.name}`
                     : `Carta de Unidade · ${element.name}`}
                 </p>
               </div>
@@ -1565,7 +1656,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
               {/* 1. FIXED ARTWORK SHOWCASE BOX */}
               <div
                 onClick={() => setIsZoomOpen(true)}
-                className="group relative w-full h-[276px] rounded-xl p-[2.5px] overflow-hidden cursor-pointer celentia-forged-card shrink-0"
+                className="group relative w-full h-[276px] rounded-[3px] p-[2.5px] overflow-hidden cursor-pointer celentia-forged-card shrink-0"
                 style={{
                   background: forged.outerMetalGradient,
                   boxShadow: forged.bezelShadow,
@@ -1573,16 +1664,31 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                 title="Clique para ampliar a arte em tela cheia"
               >
                 <div
-                  className="relative w-full h-full rounded-[10px] overflow-hidden bg-[#09080e] flex items-center justify-center"
+                  className="relative w-full h-full rounded-[2px] overflow-hidden bg-[#09080e] flex items-center justify-center"
                   style={{ border: `1px solid ${forged.innerFrameBorder}` }}
                 >
                   {!showInGameFrame ? (
                     <>
-                      <CardFiligreeCorners
-                        color={forged.filigreeStroke}
-                        glowColor={forged.filigreeGlow}
-                        sizeClass="w-5 h-5"
-                      />
+                      {isStructure ? (
+                        <StructureCardFrame
+                          model={structureModel}
+                          accentColor={forged.filigreeStroke}
+                          glowColor={forged.filigreeGlow}
+                          size="md"
+                        />
+                      ) : isSkill ? (
+                        <SkillGrimoireFrame
+                          color={forged.filigreeStroke}
+                          glowColor={forged.filigreeGlow}
+                          size="md"
+                        />
+                      ) : (
+                        <CardFiligreeCorners
+                          color={forged.filigreeStroke}
+                          glowColor={forged.filigreeGlow}
+                          sizeClass="w-5 h-5"
+                        />
+                      )}
                       {!mainArtError && initialArtSrc ? (
                         <img
                           key={`modal_${initialArtSrc}`}
@@ -1628,6 +1734,26 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                       })()}
 
                       {/* Compact Base Stats Scrim along the bottom edge of Gallery Art */}
+                      {displayCard.type === 'structure' && (() => {
+                        const statColors = getCardStatColors(displayCard, {
+                          isMiltonTelluricBuffed: false,
+                          isValtraxDragonBuffed: false,
+                          isValtraxSelfShieldBuffed: false,
+                          isSynElectricBuffed: false,
+                        });
+                        return (
+                          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/92 via-black/75 to-transparent pt-5 pb-1.5 px-4">
+                            <div className="grid grid-cols-2 text-center font-mono text-xs tabular-nums">
+                              <span className={`font-bold ${statColors.hpClass}`}>
+                                ❤️ {displayCard.hp}/{displayCard.maxHp}
+                              </span>
+                              <span className={`font-bold ${statColors.powerClass}`}>
+                                ⚡ {displayCard.power}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })()}
                       {displayCard.type === 'unit' && (() => {
                         const isMiltonOnBoard = Boolean(
                           board &&
@@ -1644,11 +1770,13 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                         const isValtraxSelfActive =
                           isValtraxCard(displayCard) && getValtraxShieldDamageBonus(displayCard).bonusPercent > 0;
                         const isSynActive = isSynElectricBuffActive(displayCard, board);
+                        const isHylzActive = isHylzFireDamageBuffActive(displayCard, board);
                         const statColors = getCardStatColors(displayCard, {
                           isMiltonTelluricBuffed: isMiltonOnBoard,
                           isValtraxDragonBuffed: isValtraxOnBoard,
                           isValtraxSelfShieldBuffed: isValtraxSelfActive,
                           isSynElectricBuffed: isSynActive,
+                          isHylzFireBuffed: isHylzActive,
                         });
                         return (
                           <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/92 via-black/70 to-transparent pt-5 pb-1.5 px-2">
@@ -1688,6 +1816,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                           isValtraxDragonBuffed={isValtraxDragonBuffActive(displayCard, board)}
                           isValtraxSelfShieldBuffed={isValtraxCard(displayCard) && getValtraxShieldDamageBonus(displayCard).bonusPercent > 0}
                           isSynElectricBuffed={isSynElectricBuffActive(displayCard, board)}
+                          isHylzFireBuffed={isHylzFireDamageBuffActive(displayCard, board)}
                           hasOVazioActive={hasOVazioActive}
                           manaMode={manaMode}
                         />
@@ -1765,7 +1894,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                 >
                   <span className="flex items-center gap-1.5 text-[11px] font-bold text-stone-300 truncate">
                     <Swords size={14} className="text-rose-400 shrink-0" />
-                    <span>{isSkill ? 'Velocidade' : 'Informação de Dano'}</span>
+                    <span>{isSkill ? 'Velocidade' : isStructure ? 'Tipo de Carta' : 'Informação de Dano'}</span>
                   </span>
                   <span className="flex items-center gap-1 font-mono font-black text-xs text-amber-200 shrink-0 tabular-nums">
                     <span>{combatSummary.damageValueLabel}</span>
@@ -1779,7 +1908,11 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="text-xs font-serif font-black text-rose-300 border-b border-stone-800 pb-1.5 mb-1.5">
-                      {isSkill ? 'Velocidade da Habilidade' : 'Cálculo de Dano em Combate'}
+                      {isSkill
+                        ? 'Velocidade da Habilidade'
+                        : isStructure
+                        ? 'Regras da Estrutura'
+                        : 'Cálculo de Dano em Combate'}
                     </div>
                     <div className="space-y-1 text-xs text-stone-200 leading-snug">
                       {combatSummary.damageFormulaLines.map((line, idx) => (
@@ -1806,7 +1939,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                 >
                   <span className="flex items-center gap-1.5 text-[11px] font-bold text-stone-300 truncate">
                     <Heart size={14} className="text-rose-400 shrink-0" />
-                    <span>{isSkill ? 'Aplicação' : 'Informação de Vida'}</span>
+                    <span>{isSkill ? 'Aplicação' : isStructure ? 'Atributos' : 'Informação de Vida'}</span>
                   </span>
                   <span className="flex items-center gap-1 font-mono font-black text-xs text-emerald-200 shrink-0 tabular-nums">
                     <span>{combatSummary.defenseValueLabel}</span>
@@ -1820,7 +1953,11 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="text-xs font-serif font-black text-emerald-300 border-b border-stone-800 pb-1.5 mb-1.5">
-                      {isSkill ? 'Aplicação da Habilidade' : 'Vida e Condição Escudo'}
+                      {isSkill
+                        ? 'Aplicação da Habilidade'
+                        : isStructure
+                        ? 'Vida e Poder da Estrutura'
+                        : 'Vida e Condição Escudo'}
                     </div>
                     <div className="space-y-1 text-xs text-stone-200 leading-snug">
                       {combatSummary.defenseFormulaLines.map((line, idx) => (
@@ -2162,35 +2299,55 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
             )}
           </div>
 
-          {/* Optional Combat Play Action Bar (only shown when inspecting playable hand card in combat) */}
-          {onPlayFromModal && (
+          {/* Optional Combat Play / Destroy Structure Action Bar */}
+          {(onPlayFromModal || onDestroyStructureFromModal) && (
             <div className="px-4 sm:px-5 pb-4 pt-1 flex items-center justify-end gap-2 border-t border-stone-800/70">
-              <button
-                type="button"
-                disabled={!canPlayFromModal}
-                onClick={() => {
-                  if (!canPlayFromModal) return;
-                  onPlayFromModal();
-                  onClose();
-                }}
-                title={
-                  canPlayFromModal
-                    ? playButtonLabel || 'Jogar Carta'
-                    : playDisabledReason || 'Não jogável agora'
-                }
-                className={`min-h-[40px] px-5 py-2 rounded-xl font-serif font-black text-xs uppercase tracking-wider transition-all shadow-lg flex items-center gap-1.5 ${
-                  canPlayFromModal
-                    ? 'bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-500 hover:from-emerald-400 hover:to-teal-300 text-stone-950 border border-emerald-200 cursor-pointer active:scale-95'
-                    : 'bg-stone-900/90 text-stone-400 border border-stone-700 cursor-not-allowed'
-                }`}
-              >
-                <span>{canPlayFromModal ? '✨' : '🔒'}</span>
-                <span>
-                  {canPlayFromModal
-                    ? playButtonLabel || (isSkill ? 'Lançar Habilidade' : 'Invocar na Mesa')
-                    : playDisabledReason || 'Indisponível'}
-                </span>
-              </button>
+              {onDestroyStructureFromModal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDestroyStructureFromModal();
+                    onClose();
+                  }}
+                  className="min-h-[40px] px-4 py-2 rounded-xl font-serif font-black text-xs uppercase tracking-wider transition-all shadow-lg flex items-center gap-1.5 bg-gradient-to-r from-rose-900 via-red-800 to-rose-900 hover:from-rose-700 hover:to-red-700 text-rose-100 border border-rose-400/70 cursor-pointer active:scale-95"
+                >
+                  <Trash2 size={14} />
+                  <span>Destruir Estrutura</span>
+                </button>
+              )}
+              {onPlayFromModal && (
+                <button
+                  type="button"
+                  disabled={!canPlayFromModal}
+                  onClick={() => {
+                    if (!canPlayFromModal) return;
+                    onPlayFromModal();
+                    onClose();
+                  }}
+                  title={
+                    canPlayFromModal
+                      ? playButtonLabel || 'Jogar Carta'
+                      : playDisabledReason || 'Não jogável agora'
+                  }
+                  className={`min-h-[40px] px-5 py-2 rounded-xl font-serif font-black text-xs uppercase tracking-wider transition-all shadow-lg flex items-center gap-1.5 ${
+                    canPlayFromModal
+                      ? 'bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-500 hover:from-emerald-400 hover:to-teal-300 text-stone-950 border border-emerald-200 cursor-pointer active:scale-95'
+                      : 'bg-stone-900/90 text-stone-400 border border-stone-700 cursor-not-allowed'
+                  }`}
+                >
+                  <span>{canPlayFromModal ? (isStructure ? '🏛️' : '✨') : '🔒'}</span>
+                  <span>
+                    {canPlayFromModal
+                      ? playButtonLabel ||
+                        (isSkill
+                          ? 'Lançar Habilidade'
+                          : isStructure
+                          ? 'Invocar Estrutura'
+                          : 'Invocar na Mesa')
+                      : playDisabledReason || 'Indisponível'}
+                  </span>
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -2337,6 +2494,7 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
                     isValtraxDragonBuffed={isValtraxDragonBuffActive(displayCard, board)}
                     isValtraxSelfShieldBuffed={isValtraxCard(displayCard) && getValtraxShieldDamageBonus(displayCard).bonusPercent > 0}
                     isSynElectricBuffed={isSynElectricBuffActive(displayCard, board)}
+                    isHylzFireBuffed={isHylzFireDamageBuffActive(displayCard, board)}
                     manaMode={manaMode}
                   />
                 </div>

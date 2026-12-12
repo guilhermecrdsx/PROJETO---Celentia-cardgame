@@ -113,7 +113,12 @@ export type UnitVfxType =
   | 'dragon_fury_roar'
   | 'arbitro_ether_drain'
   | 'oder_arcane_laser'
-  | 'xadrez_checkmate_mark';
+  | 'xadrez_checkmate_mark'
+  | 'nelar_shadow_eclipse'
+  | 'hylz_solar_core_detonation'
+  | 'florelia_floral_bloom'
+  | 'forja_temper_complete'
+  | 'mythic_weapon_bind';
 
 export interface UnitVfxEvent {
   id: string;
@@ -135,6 +140,14 @@ export interface UnitVfxEvent {
     dragonName?: string;
     drainedFractals?: number;
     courtPieceIds?: string[];
+    nelarDrawKind?: 'shadow_buff' | 'skill_copy' | 'both' | 'normal' | 'empty';
+    floreliaPlantVariant?: 'carnivora' | 'lirio' | 'overgrow';
+    mythicWeaponId?: string;
+    mythicWeaponName?: string;
+    mythicWeaponElement?: string;
+    mythicWeaponShape?: string;
+    mythicWeaponAccent?: string;
+    mythicWeaponAffinity?: boolean;
     sanielStats?: {
       hp: number;
       atk: number;
@@ -256,6 +269,11 @@ export const UNIT_VFX_DURATIONS: Record<UnitVfxType, number> = {
   arbitro_ether_drain: 1350,
   oder_arcane_laser: 1480,
   xadrez_checkmate_mark: 1750,
+  nelar_shadow_eclipse: 1850,
+  hylz_solar_core_detonation: 1950,
+  florelia_floral_bloom: 1850,
+  forja_temper_complete: 2600,
+  mythic_weapon_bind: 2200,
 };
 
 export function getUnitVfxDuration(vfx: UnitVfxEvent): number {
@@ -618,7 +636,10 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
           vfx.type === 'helio_first_attack_rally' ||
           vfx.type === 'lunario_lvl2_consume' ||
           vfx.type === 'lunario_sleep_siphon' ||
-          vfx.type === 'oder_arcane_laser'
+          vfx.type === 'oder_arcane_laser' ||
+          vfx.type === 'nelar_shadow_eclipse' ||
+          vfx.type === 'hylz_solar_core_detonation' ||
+          vfx.type === 'florelia_floral_bloom'
         ) {
           const isAlliedBand =
             vfx.type === 'zael_bencao_ressurreicao' ||
@@ -631,7 +652,8 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
             vfx.type === 'bor_fire_rally' ||
             vfx.type === 'bonetrus_global_power_blessing' ||
             vfx.type === 'craff_runic_presence' ||
-            vfx.type === 'helio_first_attack_rally';
+            vfx.type === 'helio_first_attack_rally' ||
+            vfx.type === 'florelia_floral_bloom';
           const bandY = isAlliedBand ? vh * 0.58 : vh * 0.36;
           return [
             { x: vw * 0.36, y: bandY, w: 110, h: 150 },
@@ -10360,6 +10382,1872 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
             vfx.label || '♟️👑 XEQUE-MATE · O REI FOI MARCADO!',
             '#fbbf24',
             '#fef2f2',
+            masterAlpha
+          );
+          break;
+        }
+
+        // 93. NELAR (TIER 3 · NANEYA · SOMBRIO): ECLIPSE DO REFLEXO SOMBRIO
+        // Magia sombria moderna em onda varrendo todos os inimigos (ENFRAQUECIDO 3R) + reflexo espectral de carta
+        case 'nelar_shadow_eclipse': {
+          const drawKind = vfx.metadata?.nelarDrawKind || 'normal';
+          const hasRealTargets = (vfx.targetIds && vfx.targetIds.length > 0) || isPreview;
+          const enemyBandY = vfx.ownerSide === 'opponent' ? vh * 0.66 : vh * 0.34;
+          const activeTargets = hasRealTargets ? targets : [];
+
+          ctx.save();
+          ctx.globalAlpha = masterAlpha;
+
+          // 0. Véu atmosférico de eclipse obsidiana-violeta
+          const veilPeak = Math.sin(Math.min(1, p / 0.94) * Math.PI);
+          const veilGrad = ctx.createRadialGradient(src.x, src.y, 24, src.x, src.y, Math.max(vw, vh) * 0.85);
+          veilGrad.addColorStop(0, `rgba(168, 85, 247, ${0.24 * veilPeak})`);
+          veilGrad.addColorStop(0.32, `rgba(59, 7, 100, ${0.38 * veilPeak})`);
+          veilGrad.addColorStop(0.75, `rgba(12, 4, 24, ${0.52 * veilPeak})`);
+          veilGrad.addColorStop(1, `rgba(4, 2, 10, ${0.62 * veilPeak})`);
+          ctx.fillStyle = veilGrad;
+          ctx.fillRect(0, 0, vw, vh);
+
+          // 1. FASE 1 (0%..52%): Singularidade de Eclipse & Prisma Octogonal Espelhado em Nelar
+          const eclipseAppear = Math.min(1, p / 0.16);
+          const eclipseFade = p < 0.62 ? 1 : Math.max(0, 1 - (p - 0.62) / 0.32);
+          if (eclipseFade > 0.01) {
+            const pulse = 1 + Math.sin(sec * 14) * 0.06;
+            const coreR = (38 + eclipseAppear * 22) * pulse;
+
+            ctx.save();
+            ctx.translate(src.x, src.y);
+            ctx.globalAlpha = masterAlpha * eclipseFade;
+
+            // Corona externa iridescente (magenta-violeta)
+            const coronaG = ctx.createRadialGradient(0, 0, coreR * 0.55, 0, 0, coreR * 2.4);
+            coronaG.addColorStop(0, 'rgba(240, 171, 252, 0.95)');
+            coronaG.addColorStop(0.28, 'rgba(168, 85, 247, 0.72)');
+            coronaG.addColorStop(0.62, 'rgba(190, 24, 93, 0.34)');
+            coronaG.addColorStop(1, 'transparent');
+            ctx.fillStyle = coronaG;
+            ctx.beginPath();
+            ctx.arc(0, 0, coreR * 2.4, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Dois anéis prismáticos octogonais contra-rotativos (Espelho Sombrio)
+            for (let ring = 0; ring < 2; ring++) {
+              ctx.save();
+              ctx.rotate((ring === 0 ? 1 : -1.45) * sec * 2.1 + ring * 0.4);
+              const rr = ring === 0 ? coreR * 1.48 : coreR * 1.12;
+              ctx.strokeStyle = ring === 0 ? '#e879f9' : '#c084fc';
+              ctx.lineWidth = ring === 0 ? 2.4 : 1.7;
+              ctx.shadowColor = '#a855f7';
+              ctx.shadowBlur = 18;
+              ctx.beginPath();
+              for (let k = 0; k <= 8; k++) {
+                const ang = (k / 8) * Math.PI * 2;
+                const px = Math.cos(ang) * rr;
+                const py = Math.sin(ang) * rr;
+                if (k === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+              }
+              ctx.closePath();
+              ctx.stroke();
+
+              // Vértices luminosos geométricos
+              for (let k = 0; k < 8; k++) {
+                const ang = (k / 8) * Math.PI * 2;
+                ctx.fillStyle = k % 2 === 0 ? '#fdf4ff' : '#f472b6';
+                ctx.beginPath();
+                ctx.arc(Math.cos(ang) * rr, Math.sin(ang) * rr, ring === 0 ? 3.2 : 2.1, 0, Math.PI * 2);
+                ctx.fill();
+              }
+              ctx.restore();
+            }
+
+            // Núcleo negro do Eclipse (Sol Negro) + anel de corte brilhante
+            ctx.fillStyle = '#06020e';
+            ctx.shadowColor = '#d946ef';
+            ctx.shadowBlur = 24;
+            ctx.beginPath();
+            ctx.arc(0, 0, coreR * 0.62, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = '#fae8ff';
+            ctx.lineWidth = 2.8;
+            ctx.beginPath();
+            ctx.arc(0, 0, coreR * 0.64, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Crescente interno giratório
+            ctx.save();
+            ctx.rotate(-sec * 3.4);
+            ctx.strokeStyle = '#f0abfc';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.arc(0, 0, coreR * 0.44, -0.7, 2.2);
+            ctx.stroke();
+            ctx.restore();
+
+            ctx.restore();
+          }
+
+          // 2. FASE 2 (20%..74%): Onda Crescente de Magia Sombria + Fitas Umbrais até cada inimigo
+          if (p >= 0.2) {
+            const waveP = Math.min(1, (p - 0.2) / 0.42);
+            const easeWave = 1 - Math.pow(1 - waveP, 3);
+            const waveFade = p < 0.56 ? 1 : Math.max(0, 1 - (p - 0.56) / 0.22);
+
+            // Onda expansiva dupla em arco varrendo a mesa
+            if (waveFade > 0.01) {
+              const maxWaveR = Math.hypot(vw, vh) * 0.62;
+              const curR = 46 + easeWave * maxWaveR;
+              ctx.save();
+              ctx.globalAlpha = masterAlpha * waveFade;
+
+              // Halo difuso da onda sombria
+              const ringG = ctx.createRadialGradient(src.x, src.y, Math.max(4, curR - 54), src.x, src.y, curR + 22);
+              ringG.addColorStop(0, 'transparent');
+              ringG.addColorStop(0.55, 'rgba(147, 51, 234, 0.34)');
+              ringG.addColorStop(0.82, 'rgba(232, 121, 249, 0.72)');
+              ringG.addColorStop(0.92, 'rgba(244, 63, 94, 0.52)');
+              ringG.addColorStop(1, 'transparent');
+              ctx.fillStyle = ringG;
+              ctx.beginPath();
+              ctx.arc(src.x, src.y, curR + 22, 0, Math.PI * 2);
+              ctx.fill();
+
+              // Crista afiada branca-violeta da onda
+              ctx.strokeStyle = '#f5d0fe';
+              ctx.lineWidth = 3.2 * (1 - waveP * 0.45);
+              ctx.shadowColor = '#d946ef';
+              ctx.shadowBlur = 22;
+              ctx.beginPath();
+              ctx.arc(src.x, src.y, curR, 0, Math.PI * 2);
+              ctx.stroke();
+
+              // Segunda onda harmônica atrasada
+              if (waveP > 0.12) {
+                const r2 = 30 + Math.max(0, easeWave - 0.14) * maxWaveR;
+                ctx.strokeStyle = 'rgba(244, 63, 94, 0.78)';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([18, 12]);
+                ctx.beginPath();
+                ctx.arc(src.x, src.y, r2, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.setLineDash([]);
+              }
+              ctx.restore();
+            }
+
+            // Fitas umbrais sinuosas guiadas diretamente de Nelar até cada inimigo
+            const ribbonGrow = Math.min(1, (p - 0.22) / 0.26);
+            const ribbonFade = p < 0.54 ? 1 : Math.max(0, 1 - (p - 0.54) / 0.24);
+            if (ribbonFade > 0.01) {
+              const ribbonTargets =
+                activeTargets.length > 0
+                  ? activeTargets
+                  : [
+                      { x: vw * 0.35, y: enemyBandY },
+                      { x: vw * 0.5, y: enemyBandY },
+                      { x: vw * 0.65, y: enemyBandY },
+                    ];
+
+              ribbonTargets.forEach((tg, idx) => {
+                const spread = (idx - (ribbonTargets.length - 1) / 2) * 58;
+                const cp1x = src.x + (tg.x - src.x) * 0.32 + spread;
+                const cp1y = src.y + (tg.y - src.y) * 0.18 + Math.sin(sec * 10 + idx) * 26;
+                const cp2x = src.x + (tg.x - src.x) * 0.72 - spread * 0.65;
+                const cp2y = src.y + (tg.y - src.y) * 0.82 - Math.cos(sec * 9 + idx) * 24;
+
+                const sampleBezier = (u: number) => {
+                  const mu = 1 - u;
+                  return {
+                    x:
+                      mu * mu * mu * src.x +
+                      3 * mu * mu * u * cp1x +
+                      3 * mu * u * u * cp2x +
+                      u * u * u * tg.x,
+                    y:
+                      mu * mu * mu * src.y +
+                      3 * mu * mu * u * cp1y +
+                      3 * mu * u * u * cp2y +
+                      u * u * u * tg.y,
+                  };
+                };
+
+                ctx.save();
+                ctx.globalAlpha = masterAlpha * ribbonFade;
+                ctx.lineCap = 'round';
+
+                // Camada externa obsidiana-violeta
+                ctx.strokeStyle = 'rgba(126, 34, 206, 0.85)';
+                ctx.lineWidth = 10;
+                ctx.shadowColor = '#a855f7';
+                ctx.shadowBlur = 20;
+                ctx.beginPath();
+                const steps = 24;
+                for (let s = 0; s <= steps; s++) {
+                  const u = (s / steps) * ribbonGrow;
+                  const pt = sampleBezier(u);
+                  if (s === 0) ctx.moveTo(pt.x, pt.y);
+                  else ctx.lineTo(pt.x, pt.y);
+                }
+                ctx.stroke();
+
+                // Filamento interno incandescente magenta-branco
+                ctx.strokeStyle = idx % 2 === 0 ? '#f5d0fe' : '#fda4af';
+                ctx.lineWidth = 2.8;
+                ctx.shadowColor = '#e879f9';
+                ctx.shadowBlur = 12;
+                ctx.stroke();
+
+                // Ponta de cometa umbral viajando ao longo da fita
+                const head = sampleBezier(ribbonGrow);
+                ctx.fillStyle = '#ffffff';
+                ctx.shadowColor = '#e879f9';
+                ctx.shadowBlur = 22;
+                ctx.beginPath();
+                ctx.arc(head.x, head.y, 5.8, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.restore();
+              });
+            }
+          }
+
+          // 3. FASE 3 (44%..100%): Impacto de Fratura Sombria & Selo ENFRAQUECIDO (3R) em cada inimigo
+          if (p >= 0.44 && activeTargets.length > 0) {
+            const impP = Math.min(1, (p - 0.44) / 0.56);
+            const snapEase = 1 - Math.pow(1 - Math.min(1, impP / 0.25), 3);
+
+            activeTargets.forEach((tg, idx) => {
+              ctx.save();
+              ctx.translate(tg.x, tg.y);
+              ctx.globalAlpha = masterAlpha * (1 - impP * 0.25);
+
+              // Explosão sombria carmesim-violeta no alvo
+              const burstR = 26 + snapEase * 68;
+              const bg = ctx.createRadialGradient(0, 0, 4, 0, 0, burstR);
+              bg.addColorStop(0, 'rgba(15, 5, 28, 0.92)');
+              bg.addColorStop(0.42, 'rgba(147, 51, 234, 0.62)');
+              bg.addColorStop(0.76, 'rgba(244, 63, 94, 0.42)');
+              bg.addColorStop(1, 'transparent');
+              ctx.fillStyle = bg;
+              ctx.beginPath();
+              ctx.arc(0, 0, burstR, 0, Math.PI * 2);
+              ctx.fill();
+
+              // Selo hexagonal de espelho partido se fechando sobre o inimigo
+              const hexR = 76 - snapEase * 22;
+              ctx.save();
+              ctx.rotate(-sec * 1.8 + idx * 0.6);
+              ctx.strokeStyle = '#e879f9';
+              ctx.lineWidth = 2.6;
+              ctx.shadowColor = '#c026d3';
+              ctx.shadowBlur = 16;
+              ctx.beginPath();
+              for (let k = 0; k <= 6; k++) {
+                const a = (k / 6) * Math.PI * 2;
+                const px = Math.cos(a) * hexR;
+                const py = Math.sin(a) * hexR;
+                if (k === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+              }
+              ctx.closePath();
+              ctx.stroke();
+              ctx.restore();
+
+              // Estilhaços de espelho negro irradiando do impacto
+              for (let sh = 0; sh < 8; sh++) {
+                const a = (sh / 8) * Math.PI * 2 + idx * 0.35;
+                const dist = 22 + impP * 68;
+                const sx = Math.cos(a) * dist;
+                const sy = Math.sin(a) * dist;
+                ctx.save();
+                ctx.translate(sx, sy);
+                ctx.rotate(a + impP * 2.5);
+                ctx.fillStyle = sh % 2 === 0 ? '#f0abfc' : '#fb7185';
+                ctx.globalAlpha = masterAlpha * Math.max(0, 1 - impP * 1.15);
+                ctx.beginPath();
+                ctx.moveTo(0, -6);
+                ctx.lineTo(4, 0);
+                ctx.lineTo(0, 6);
+                ctx.lineTo(-4, 0);
+                ctx.closePath();
+                ctx.fill();
+                ctx.restore();
+              }
+
+              // Tríade de setas descendentes neon ENFRAQUECIDO (-40% DANO · 3R)
+              for (let ch = 0; ch < 3; ch++) {
+                const chY = -28 + ch * 16 + impP * 24;
+                ctx.strokeStyle = ch === 1 ? '#fdf4ff' : '#fb7185';
+                ctx.lineWidth = 4;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.shadowColor = '#e11d48';
+                ctx.shadowBlur = 16;
+                ctx.beginPath();
+                ctx.moveTo(-22, chY - 9);
+                ctx.lineTo(0, chY + 8);
+                ctx.lineTo(22, chY - 9);
+                ctx.stroke();
+              }
+
+              ctx.restore();
+            });
+          }
+
+          // 4. FASE 4 (52%..98%): Reflexo Espectral da Carta Comprada (Buff +10 Poder / Cópia Fugaz) sobre Nelar
+          if (p >= 0.52 && drawKind !== 'empty') {
+            const cardP = Math.min(1, (p - 0.52) / 0.46);
+            const cardRise = (1 - Math.pow(1 - Math.min(1, cardP / 0.4), 3)) * 54;
+            const cardFade = cardP < 0.72 ? Math.min(1, cardP / 0.2) : Math.max(0, 1 - (cardP - 0.72) / 0.28);
+            const isSplitCopy = drawKind === 'skill_copy' || drawKind === 'both';
+            const isShadowBoost = drawKind === 'shadow_buff' || drawKind === 'both';
+
+            const drawPhantomCard = (ox: number, oy: number, rot: number, accent: string, border: string, labelTxt?: string) => {
+              ctx.save();
+              ctx.translate(src.x + ox, src.y - 34 - cardRise + oy);
+              ctx.rotate(rot);
+              ctx.globalAlpha = masterAlpha * cardFade;
+
+              ctx.shadowColor = accent;
+              ctx.shadowBlur = 20;
+              const cg = ctx.createLinearGradient(-22, -30, 22, 30);
+              cg.addColorStop(0, '#1e1036');
+              cg.addColorStop(0.55, '#090414');
+              cg.addColorStop(1, '#3b0764');
+              ctx.fillStyle = cg;
+              ctx.strokeStyle = border;
+              ctx.lineWidth = 2.2;
+              ctx.beginPath();
+              ctx.roundRect(-21, -30, 42, 60, 4);
+              ctx.fill();
+              ctx.stroke();
+
+              // Filete holográfico interno + diamante central
+              ctx.strokeStyle = 'rgba(245, 208, 254, 0.6)';
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.roundRect(-16, -25, 32, 50, 2);
+              ctx.stroke();
+
+              ctx.fillStyle = border;
+              ctx.beginPath();
+              ctx.moveTo(0, -10);
+              ctx.lineTo(8, 0);
+              ctx.lineTo(0, 10);
+              ctx.lineTo(-8, 0);
+              ctx.closePath();
+              ctx.fill();
+
+              if (labelTxt) {
+                ctx.font = '900 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+                ctx.textAlign = 'center';
+                ctx.fillStyle = '#ffffff';
+                ctx.shadowColor = accent;
+                ctx.shadowBlur = 10;
+                ctx.fillText(labelTxt, 0, -37);
+              }
+              ctx.restore();
+            };
+
+            if (isSplitCopy) {
+              const splitOffset = Math.min(1, cardP / 0.45) * 28;
+              drawPhantomCard(-splitOffset, 0, -0.14, '#c026d3', '#f0abfc', isShadowBoost ? '+10 PODER' : undefined);
+              drawPhantomCard(splitOffset, -4, 0.14, '#38bdf8', '#7dd3fc', 'FUGAZ');
+            } else if (isShadowBoost) {
+              drawPhantomCard(0, 0, Math.sin(sec * 7) * 0.04, '#d946ef', '#f5d0fe', '+10 PODER');
+            } else {
+              drawPhantomCard(0, 0, Math.sin(sec * 6) * 0.04, '#a855f7', '#d8b4fe', '+1 CARTA');
+            }
+          }
+
+          ctx.restore();
+
+          const badgeAnchorX = activeTargets.length > 0 ? vw * 0.5 : src.x;
+          const badgeAnchorY = activeTargets.length > 0 ? Math.max(82, enemyBandY - 108) : Math.max(82, src.y - 122);
+          drawBadge(
+            badgeAnchorX,
+            badgeAnchorY,
+            vfx.label || '🌑✨ ECLIPSE SOMBRIO DE NELAR · ENFRAQUECIDO (3R) + COMPRA!',
+            '#e879f9',
+            '#fdf4ff',
+            masterAlpha
+          );
+          break;
+        }
+
+        // 94. HYLZ, O ÍDOLO DO SOL (ESTRUTURA TIER 2 · FOGO): DETONAÇÃO DO NÚCLEO SOLAR
+        // Implosão incandescente do Ídolo Solar -> Supernova cataclísmica + Rajadas de fogo solar cortando cada inimigo
+        case 'hylz_solar_core_detonation': {
+          const hasRealTargets = (vfx.targetIds && vfx.targetIds.length > 0) || isPreview;
+          const enemyBandY = vfx.ownerSide === 'opponent' ? vh * 0.66 : vh * 0.34;
+          const activeTargets = hasRealTargets ? targets : [];
+          // Caso Hylz já tenha saído do DOM ao detonar, ancora no pedestal de Estrutura do lado dono
+          const originX = src.x;
+          const originY = src.y;
+
+          ctx.save();
+          ctx.globalAlpha = masterAlpha;
+
+          // 0. Véu atmosférico solar abrasador + flash de supernova no ápice (p ~ 0.30..0.46)
+          const heatVeil = Math.sin(Math.min(1, p / 0.96) * Math.PI);
+          const bgGrad = ctx.createRadialGradient(
+            originX,
+            originY,
+            20,
+            originX,
+            originY,
+            Math.max(vw, vh) * 0.92
+          );
+          bgGrad.addColorStop(0, `rgba(254, 240, 138, ${0.34 * heatVeil})`);
+          bgGrad.addColorStop(0.26, `rgba(249, 115, 22, ${0.34 * heatVeil})`);
+          bgGrad.addColorStop(0.62, `rgba(153, 27, 27, ${0.28 * heatVeil})`);
+          bgGrad.addColorStop(1, `rgba(28, 7, 4, ${0.44 * heatVeil})`);
+          ctx.fillStyle = bgGrad;
+          ctx.fillRect(0, 0, vw, vh);
+
+          if (p >= 0.27 && p <= 0.48) {
+            const flashPeak = Math.sin(((p - 0.27) / 0.21) * Math.PI);
+            ctx.fillStyle = `rgba(255, 247, 205, ${0.38 * flashPeak})`;
+            ctx.fillRect(0, 0, vw, vh);
+          }
+
+          // 1. FASE 1 (0%..36%): Sobrecarga & Implosão do Núcleo do Ídolo Solar
+          if (p <= 0.42) {
+            const chargeP = Math.min(1, p / 0.3);
+            const implosionFade = p < 0.3 ? 1 : Math.max(0, 1 - (p - 0.3) / 0.12);
+            const contract = p < 0.24 ? 1 - chargeP * 0.35 : 0.65 + ((p - 0.24) / 0.18) * 1.4;
+            const coreR = (26 + chargeP * 26) * contract;
+
+            ctx.save();
+            ctx.translate(originX, originY);
+            ctx.globalAlpha = masterAlpha * implosionFade;
+
+            // Aura de calor concentrado
+            const coreGlow = ctx.createRadialGradient(0, 0, 4, 0, 0, coreR * 2.9);
+            coreGlow.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+            coreGlow.addColorStop(0.24, 'rgba(254, 240, 138, 0.92)');
+            coreGlow.addColorStop(0.55, 'rgba(249, 115, 22, 0.62)');
+            coreGlow.addColorStop(1, 'transparent');
+            ctx.fillStyle = coreGlow;
+            ctx.beginPath();
+            ctx.arc(0, 0, coreR * 2.9, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Dois anéis solares geométricos contra-rotativos (Selo do Ídolo do Sol)
+            for (let ring = 0; ring < 2; ring++) {
+              ctx.save();
+              ctx.rotate((ring === 0 ? 1 : -1.55) * sec * (3.2 + chargeP * 4.5));
+              const rr = ring === 0 ? coreR * 1.75 : coreR * 1.25;
+              ctx.strokeStyle = ring === 0 ? '#fde047' : '#fb923c';
+              ctx.lineWidth = ring === 0 ? 3.0 : 2.1;
+              ctx.shadowColor = '#f97316';
+              ctx.shadowBlur = 20;
+              ctx.beginPath();
+              ctx.arc(0, 0, rr, 0, Math.PI * 2);
+              ctx.stroke();
+
+              // 12 pontas solares triangulares no anel externo
+              const spikes = ring === 0 ? 12 : 8;
+              for (let k = 0; k < spikes; k++) {
+                const ang = (k / spikes) * Math.PI * 2;
+                const innerR = rr * 0.92;
+                const tipR = rr * (ring === 0 ? 1.38 : 1.28);
+                ctx.fillStyle = k % 2 === 0 ? '#fef9c3' : '#f97316';
+                ctx.beginPath();
+                ctx.moveTo(Math.cos(ang - 0.12) * innerR, Math.sin(ang - 0.12) * innerR);
+                ctx.lineTo(Math.cos(ang) * tipR, Math.sin(ang) * tipR);
+                ctx.lineTo(Math.cos(ang + 0.12) * innerR, Math.sin(ang + 0.12) * innerR);
+                ctx.closePath();
+                ctx.fill();
+              }
+              ctx.restore();
+            }
+
+            // Filamentos de plasma puxados para o centro (implosão)
+            for (let i = 0; i < 16; i++) {
+              const ang = (i / 16) * Math.PI * 2 + sec * 1.4;
+              const dist = (1 - chargeP) * 120 + 22;
+              const x0 = Math.cos(ang) * (dist + 34);
+              const y0 = Math.sin(ang) * (dist + 34);
+              const x1 = Math.cos(ang) * dist;
+              const y1 = Math.sin(ang) * dist;
+              ctx.strokeStyle = i % 2 === 0 ? '#fef08a' : '#fb923c';
+              ctx.lineWidth = 2.6;
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.moveTo(x0, y0);
+              ctx.lineTo(x1, y1);
+              ctx.stroke();
+            }
+
+            // Núcleo branco-ouro incandescente
+            ctx.fillStyle = '#ffffff';
+            ctx.shadowColor = '#facc15';
+            ctx.shadowBlur = 32;
+            ctx.beginPath();
+            ctx.arc(0, 0, Math.max(8, coreR * 0.62), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+
+          // 2. FASE 2 (28%..88%): Detonação Supernova — Ondas de Choque, Raios Corona & Jatos de Fogo Solar
+          if (p >= 0.27) {
+            const blastP = Math.min(1, (p - 0.27) / 0.68);
+            const blastEase = 1 - Math.pow(1 - blastP, 3);
+            const blastFade = blastP < 0.52 ? 1 : Math.max(0, 1 - (blastP - 0.52) / 0.48);
+
+            // 2A. Três ondas de choque expansivas concêntricas a partir de Hylz
+            for (let w = 0; w < 3; w++) {
+              const wp = Math.max(0, Math.min(1, (blastP - w * 0.065) / 0.72));
+              if (wp <= 0) continue;
+              const wEase = 1 - Math.pow(1 - wp, 2.6);
+              const wAlpha = (1 - wp) * masterAlpha * (w === 0 ? 0.96 : w === 1 ? 0.8 : 0.62);
+              const radius = 26 + wEase * Math.max(vw, vh) * (0.58 + w * 0.14);
+
+              ctx.save();
+              ctx.globalAlpha = wAlpha;
+              ctx.strokeStyle = w === 0 ? '#fef9c3' : w === 1 ? '#fb923c' : '#dc2626';
+              ctx.lineWidth = (1 - wp) * (w === 0 ? 14 : w === 1 ? 10 : 7) + 1.5;
+              ctx.shadowColor = w === 0 ? '#facc15' : '#ea580c';
+              ctx.shadowBlur = 28;
+              ctx.beginPath();
+              ctx.arc(originX, originY, radius, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.restore();
+            }
+
+            // 2B. 14 Raios de Corona Solar explodindo da estátua detonada
+            if (blastFade > 0.02) {
+              ctx.save();
+              ctx.translate(originX, originY);
+              ctx.rotate(sec * 0.7);
+              ctx.globalAlpha = masterAlpha * blastFade * 0.88;
+              for (let r = 0; r < 14; r++) {
+                const ang = (r / 14) * Math.PI * 2;
+                const len = (r % 2 === 0 ? 220 : 150) * (0.35 + blastEase * 0.95);
+                const spread = r % 2 === 0 ? 0.095 : 0.065;
+                const rayG = ctx.createLinearGradient(0, 0, Math.cos(ang) * len, Math.sin(ang) * len);
+                rayG.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+                rayG.addColorStop(0.32, 'rgba(253, 224, 71, 0.85)');
+                rayG.addColorStop(0.7, 'rgba(234, 88, 12, 0.42)');
+                rayG.addColorStop(1, 'transparent');
+                ctx.fillStyle = rayG;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(Math.cos(ang - spread) * len * 0.72, Math.sin(ang - spread) * len * 0.72);
+                ctx.lineTo(Math.cos(ang) * len, Math.sin(ang) * len);
+                ctx.lineTo(Math.cos(ang + spread) * len * 0.72, Math.sin(ang + spread) * len * 0.72);
+                ctx.closePath();
+                ctx.fill();
+              }
+
+              // Núcleo de explosão remanescente
+              const remG = ctx.createRadialGradient(0, 0, 4, 0, 0, 115 * (0.4 + blastEase * 0.85));
+              remG.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+              remG.addColorStop(0.28, 'rgba(253, 224, 71, 0.82)');
+              remG.addColorStop(0.6, 'rgba(234, 88, 12, 0.42)');
+              remG.addColorStop(1, 'transparent');
+              ctx.fillStyle = remG;
+              ctx.beginPath();
+              ctx.arc(0, 0, 115 * (0.4 + blastEase * 0.85), 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+            }
+
+            // 2C. Rajadas de Fogo Solar em arcos de plasma atingindo cada unidade inimiga
+            activeTargets.forEach((t, idx) => {
+              const stagger = idx * 0.045;
+              const jetP = Math.max(0, Math.min(1, (blastP - stagger) / 0.56));
+              if (jetP <= 0) return;
+
+              const dx = t.x - originX;
+              const dy = t.y - originY;
+              const dist = Math.hypot(dx, dy) || 1;
+              const nx = -dy / dist;
+              const ny = dx / dist;
+              const curveSign = idx % 2 === 0 ? 1 : -1;
+              const ctrlX = (originX + t.x) * 0.5 + nx * (48 + (idx % 3) * 18) * curveSign;
+              const ctrlY = (originY + t.y) * 0.5 + ny * (48 + (idx % 3) * 18) * curveSign;
+
+              const travel = Math.min(1, jetP / 0.42);
+              const jetFade = jetP < 0.55 ? 1 : Math.max(0, 1 - (jetP - 0.55) / 0.45);
+
+              // Desenha o feixe curvo de plasma solar (3 camadas: aura vermelha, chama laranja, núcleo branco-ouro)
+              if (jetFade > 0.02) {
+                const steps = 18;
+                const drawArcPath = () => {
+                  ctx.beginPath();
+                  for (let s = 0; s <= steps; s++) {
+                    const u = (s / steps) * travel;
+                    const inv = 1 - u;
+                    const px = inv * inv * originX + 2 * inv * u * ctrlX + u * u * t.x;
+                    const py = inv * inv * originY + 2 * inv * u * ctrlY + u * u * t.y;
+                    if (s === 0) ctx.moveTo(px, py);
+                    else ctx.lineTo(px, py);
+                  }
+                };
+
+                ctx.save();
+                ctx.lineCap = 'round';
+                ctx.globalAlpha = masterAlpha * jetFade;
+
+                ctx.strokeStyle = 'rgba(220, 38, 38, 0.65)';
+                ctx.lineWidth = 20 * jetFade;
+                ctx.shadowColor = '#ef4444';
+                ctx.shadowBlur = 24;
+                drawArcPath();
+                ctx.stroke();
+
+                ctx.strokeStyle = 'rgba(251, 146, 60, 0.92)';
+                ctx.lineWidth = 10.5 * jetFade;
+                ctx.shadowColor = '#f97316';
+                ctx.shadowBlur = 16;
+                drawArcPath();
+                ctx.stroke();
+
+                ctx.strokeStyle = '#fef9c3';
+                ctx.lineWidth = 4.2 * jetFade;
+                ctx.shadowColor = '#fde047';
+                ctx.shadowBlur = 10;
+                drawArcPath();
+                ctx.stroke();
+
+                // Cabeça do meteoro de fogo na ponta do jato
+                const tipU = travel;
+                const tipInv = 1 - tipU;
+                const tipX = tipInv * tipInv * originX + 2 * tipInv * tipU * ctrlX + tipU * tipU * t.x;
+                const tipY = tipInv * tipInv * originY + 2 * tipInv * tipU * ctrlY + tipU * tipU * t.y;
+                const tipG = ctx.createRadialGradient(tipX, tipY, 2, tipX, tipY, 24);
+                tipG.addColorStop(0, '#ffffff');
+                tipG.addColorStop(0.4, '#fde047');
+                tipG.addColorStop(0.75, 'rgba(249, 115, 22, 0.7)');
+                tipG.addColorStop(1, 'transparent');
+                ctx.fillStyle = tipG;
+                ctx.beginPath();
+                ctx.arc(tipX, tipY, 24, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+              }
+
+              // Impacto Incandescente + Selo de Queimadura Solar no inimigo atingido
+              if (jetP >= 0.36) {
+                const impP = Math.min(1, (jetP - 0.36) / 0.64);
+                const impEase = 1 - Math.pow(1 - impP, 2.4);
+                const impFade = impP < 0.45 ? 1 : Math.max(0, 1 - (impP - 0.45) / 0.55);
+
+                ctx.save();
+                ctx.translate(t.x, t.y);
+                ctx.globalAlpha = masterAlpha * impFade;
+
+                // Bola de fogo solar expandindo no alvo
+                const hitR = 26 + impEase * 68;
+                const hitG = ctx.createRadialGradient(0, 0, 4, 0, 0, hitR);
+                hitG.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+                hitG.addColorStop(0.28, 'rgba(253, 224, 71, 0.88)');
+                hitG.addColorStop(0.58, 'rgba(249, 115, 22, 0.68)');
+                hitG.addColorStop(0.85, 'rgba(185, 28, 28, 0.34)');
+                hitG.addColorStop(1, 'transparent');
+                ctx.fillStyle = hitG;
+                ctx.beginPath();
+                ctx.arc(0, 0, hitR, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Anel de impacto + 8 línguas de fogo em estrela giratória
+                ctx.strokeStyle = '#fde047';
+                ctx.lineWidth = (1 - impP) * 5 + 1.5;
+                ctx.shadowColor = '#f97316';
+                ctx.shadowBlur = 16;
+                ctx.beginPath();
+                ctx.arc(0, 0, 18 + impEase * 52, 0, Math.PI * 2);
+                ctx.stroke();
+
+                ctx.rotate(sec * 2.6 + idx);
+                for (let f = 0; f < 8; f++) {
+                  const fang = (f / 8) * Math.PI * 2;
+                  const flen = 28 + impEase * 36;
+                  ctx.fillStyle = f % 2 === 0 ? '#fef08a' : '#f97316';
+                  ctx.beginPath();
+                  ctx.moveTo(Math.cos(fang - 0.16) * 14, Math.sin(fang - 0.16) * 14);
+                  ctx.lineTo(Math.cos(fang) * flen, Math.sin(fang) * flen);
+                  ctx.lineTo(Math.cos(fang + 0.16) * 14, Math.sin(fang + 0.16) * 14);
+                  ctx.closePath();
+                  ctx.fill();
+                }
+
+                // Brasas e fagulhas subindo do inimigo incendiado
+                for (let sp = 0; sp < 7; sp++) {
+                  const seed = idx * 17 + sp * 31;
+                  const sx = Math.sin(seed * 1.9) * (20 + impEase * 34);
+                  const sy = 18 - impEase * (58 + (sp % 4) * 18);
+                  const sr = Math.max(1.4, (1 - impP) * 4.2);
+                  ctx.fillStyle = sp % 2 === 0 ? '#fef08a' : '#fb923c';
+                  ctx.beginPath();
+                  ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+                  ctx.fill();
+                }
+
+                ctx.restore();
+              }
+            });
+
+            // 2D. Chuva radial de brasas douradas e cinzas incandescentes pela arena
+            ctx.save();
+            for (let e = 0; e < 34; e++) {
+              const ang = (e / 34) * Math.PI * 2 + Math.sin(e * 3.7) * 0.25;
+              const speed = 95 + (e % 7) * 42;
+              const dist = blastEase * speed * 1.45;
+              const ex = originX + Math.cos(ang) * dist;
+              const ey = originY + Math.sin(ang) * dist - blastP * 44;
+              const eAlpha = masterAlpha * blastFade * (0.45 + (e % 3) * 0.22);
+              ctx.globalAlpha = eAlpha;
+              ctx.fillStyle = e % 3 === 0 ? '#fef9c3' : e % 3 === 1 ? '#fbbf24' : '#f97316';
+              ctx.shadowColor = '#f97316';
+              ctx.shadowBlur = 10;
+              ctx.beginPath();
+              ctx.arc(ex, ey, 2.1 + (e % 4) * 1.0, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.restore();
+          }
+
+          ctx.restore();
+
+          const hylzBadgeX = activeTargets.length > 0 ? vw * 0.5 : originX;
+          const hylzBadgeY = activeTargets.length > 0 ? Math.max(82, enemyBandY - 108) : Math.max(82, originY - 118);
+          drawBadge(
+            hylzBadgeX,
+            hylzBadgeY,
+            vfx.label || '☀️💥 DETONAÇÃO DO NÚCLEO SOLAR DE HYLZ!',
+            '#f97316',
+            '#fef3c7',
+            masterAlpha
+          );
+          break;
+        }
+
+        // 95. FLORÉLIA, O CORAÇÃO DA FLORA (ESTRUTURA TIER 1 · TELÚRICO):
+        // GERMINAÇÃO DO BULBO MÁGICO (ATAQUE -> PLANTA CARNÍVORA | DEFESA -> LÍRIO MÍSTICO | MESA CHEIA -> +2 PODER PLANTAS)
+        case 'florelia_floral_bloom': {
+          const variant = vfx.metadata?.floreliaPlantVariant || 'carnivora';
+          const isCarnivora = variant === 'carnivora';
+          const isOvergrow = variant === 'overgrow';
+          const alliedY = vfx.ownerSide === 'opponent' ? vh * 0.34 : vh * 0.66;
+          const originX = src.x;
+          const originY = src.y;
+          const activeTargets =
+            targets.length > 0
+              ? targets
+              : [{ x: vw * 0.5, y: alliedY, w: 112, h: 156 }];
+
+          // Paleta botânica específica para cada planta mágica ou florescimento dourado de mesa cheia
+          const primaryHex = isOvergrow ? '#facc15' : isCarnivora ? '#84cc16' : '#2dd4bf';
+          const secondaryHex = isOvergrow ? '#34d399' : isCarnivora ? '#22c55e' : '#34d399';
+          const accentHex = isOvergrow ? '#fef08a' : isCarnivora ? '#f43f5e' : '#f0fdfa';
+          const glowRgba = isOvergrow
+            ? 'rgba(250, 204, 21,'
+            : isCarnivora
+            ? 'rgba(132, 204, 22,'
+            : 'rgba(45, 212, 191,';
+          const accentRgba = isOvergrow
+            ? 'rgba(52, 211, 153,'
+            : isCarnivora
+            ? 'rgba(244, 63, 94,'
+            : 'rgba(167, 243, 208,';
+
+          ctx.save();
+          ctx.globalAlpha = masterAlpha;
+
+          // 0. Véu de floresta bioluminescente suave em volta do Coração da Flora
+          const canopyEnv = Math.sin(Math.min(1, p / 0.96) * Math.PI);
+          const canopyGrad = ctx.createRadialGradient(
+            originX,
+            originY,
+            18,
+            originX,
+            originY,
+            Math.max(vw, vh) * 0.72
+          );
+          canopyGrad.addColorStop(0, `${glowRgba} ${0.24 * canopyEnv})`);
+          canopyGrad.addColorStop(0.35, `rgba(16, 185, 129, ${0.18 * canopyEnv})`);
+          canopyGrad.addColorStop(0.7, `rgba(6, 78, 59, ${0.14 * canopyEnv})`);
+          canopyGrad.addColorStop(1, 'transparent');
+          ctx.fillStyle = canopyGrad;
+          ctx.fillRect(0, 0, vw, vh);
+
+          // 1. FASE 1 (0%..52%): Coração da Flora pulsa com mandala de 6 folhas ao redor de Florélia
+          if (p <= 0.62) {
+            const heartFade = p < 0.42 ? Math.min(1, p / 0.14) : Math.max(0, 1 - (p - 0.42) / 0.2);
+            const heartPulse = 1 + Math.sin(p * Math.PI * 5) * 0.08;
+            const heartR = (38 + p * 32) * heartPulse;
+
+            ctx.save();
+            ctx.translate(originX, originY);
+            ctx.globalAlpha = masterAlpha * heartFade;
+
+            const heartGlow = ctx.createRadialGradient(0, 0, 4, 0, 0, heartR * 2.1);
+            heartGlow.addColorStop(0, 'rgba(254, 249, 195, 0.92)');
+            heartGlow.addColorStop(0.32, `${glowRgba} 0.68)`);
+            heartGlow.addColorStop(0.68, 'rgba(16, 185, 129, 0.28)');
+            heartGlow.addColorStop(1, 'transparent');
+            ctx.fillStyle = heartGlow;
+            ctx.beginPath();
+            ctx.arc(0, 0, heartR * 2.1, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Mandala rotativa de 6 pétalas-folhas de Florélia
+            ctx.rotate(sec * 1.45);
+            for (let i = 0; i < 6; i++) {
+              ctx.save();
+              ctx.rotate((i / 6) * Math.PI * 2);
+              ctx.beginPath();
+              ctx.moveTo(0, 0);
+              ctx.quadraticCurveTo(heartR * 0.42, -heartR * 0.34, heartR, 0);
+              ctx.quadraticCurveTo(heartR * 0.42, heartR * 0.34, 0, 0);
+              ctx.closePath();
+              ctx.fillStyle = i % 2 === 0 ? `${glowRgba} 0.38)` : 'rgba(253, 230, 138, 0.28)';
+              ctx.strokeStyle = i % 2 === 0 ? primaryHex : '#fde68a';
+              ctx.lineWidth = 1.8;
+              ctx.shadowColor = primaryHex;
+              ctx.shadowBlur = 14;
+              ctx.fill();
+              ctx.stroke();
+              ctx.restore();
+            }
+            ctx.restore();
+          }
+
+          // 2. Para cada planta mágica gerada: Vinhas Vivas + Voo do Bulbo Mágico -> Desabrochar Exclusivo
+          activeTargets.forEach((tgt, idx) => {
+            const delay = idx * 0.05;
+            const localP = Math.max(0, Math.min(1, (p - delay) / Math.max(0.1, 1 - delay)));
+            if (localP <= 0) return;
+
+            const dx = tgt.x - originX;
+            const dy = tgt.y - originY;
+            const dist = Math.hypot(dx, dy);
+            const arcLift = Math.max(76, Math.min(170, dist * 0.34 + 62));
+            const ctrlX = (originX + tgt.x) * 0.5 + (dx >= 0 ? -18 : 18);
+            const ctrlY = Math.min(originY, tgt.y) - arcLift;
+
+            // 2A. Vinhas bioluminescentes entrelaçadas guiando o bulbo (0%..68%)
+            if (localP <= 0.72) {
+              const vineGrowth = Math.min(1, localP / 0.44);
+              const vineAlpha = localP < 0.48 ? 1 : Math.max(0, 1 - (localP - 0.48) / 0.24);
+              const steps = 28;
+              const maxStep = Math.max(2, Math.floor(steps * vineGrowth));
+
+              ctx.save();
+              ctx.globalAlpha = masterAlpha * vineAlpha;
+              for (let strand = 0; strand < 2; strand++) {
+                ctx.beginPath();
+                for (let s = 0; s <= maxStep; s++) {
+                  const t = s / steps;
+                  const inv = 1 - t;
+                  const bx = inv * inv * originX + 2 * inv * t * ctrlX + t * t * tgt.x;
+                  const by = inv * inv * originY + 2 * inv * t * ctrlY + t * t * tgt.y;
+                  const wave = Math.sin(t * Math.PI * 5 + sec * 6 + strand * Math.PI) * (7 + strand * 3) * Math.sin(t * Math.PI);
+                  const px = bx + wave * 0.55;
+                  const py = by + wave;
+                  if (s === 0) ctx.moveTo(px, py);
+                  else ctx.lineTo(px, py);
+                }
+                ctx.strokeStyle = strand === 0 ? primaryHex : '#fde68a';
+                ctx.lineWidth = strand === 0 ? 3.4 : 1.9;
+                ctx.shadowColor = primaryHex;
+                ctx.shadowBlur = 14;
+                ctx.lineCap = 'round';
+                ctx.stroke();
+
+                // Pequenas folhas brotando ao longo da vinha principal
+                if (strand === 0) {
+                  for (let lf = 4; lf < maxStep; lf += 5) {
+                    const t = lf / steps;
+                    const inv = 1 - t;
+                    const lx = inv * inv * originX + 2 * inv * t * ctrlX + t * t * tgt.x;
+                    const ly = inv * inv * originY + 2 * inv * t * ctrlY + t * t * tgt.y;
+                    const leafSide = lf % 10 === 4 ? 1 : -1;
+                    ctx.save();
+                    ctx.translate(lx, ly);
+                    ctx.rotate(leafSide * 0.8 + Math.sin(sec * 5 + lf) * 0.16);
+                    ctx.fillStyle = secondaryHex;
+                    ctx.beginPath();
+                    ctx.ellipse(leafSide * 7, 0, 7.5, 3.2, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.restore();
+                  }
+                }
+              }
+              ctx.restore();
+            }
+
+            // 2B. Bulbo Mágico flutuando ao longo da vinha (0%..46%)
+            if (localP <= 0.48) {
+              const travelT = Math.min(1, localP / 0.44);
+              const easedT = 1 - Math.pow(1 - travelT, 2.2);
+              const inv = 1 - easedT;
+              const bulbX = inv * inv * originX + 2 * inv * easedT * ctrlX + easedT * easedT * tgt.x;
+              const bulbY = inv * inv * originY + 2 * inv * easedT * ctrlY + easedT * easedT * tgt.y;
+              const swell = travelT > 0.78 ? 1 + ((travelT - 0.78) / 0.22) * 0.65 : 0.75 + travelT * 0.35;
+              const bulbR = 16 * swell;
+
+              ctx.save();
+              ctx.translate(bulbX, bulbY);
+              ctx.rotate(Math.sin(sec * 8) * 0.12);
+
+              // Halo do bulbo
+              const bulbGlow = ctx.createRadialGradient(0, 0, 2, 0, 0, bulbR * 2.5);
+              bulbGlow.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+              bulbGlow.addColorStop(0.32, `${glowRgba} 0.85)`);
+              bulbGlow.addColorStop(0.7, `${accentRgba} 0.35)`);
+              bulbGlow.addColorStop(1, 'transparent');
+              ctx.fillStyle = bulbGlow;
+              ctx.beginPath();
+              ctx.arc(0, 0, bulbR * 2.5, 0, Math.PI * 2);
+              ctx.fill();
+
+              // Corpo em gota do Bulbo Mágico com nervuras douradas
+              ctx.beginPath();
+              ctx.moveTo(0, -bulbR * 1.45);
+              ctx.bezierCurveTo(bulbR * 1.15, -bulbR * 0.35, bulbR * 0.95, bulbR * 1.05, 0, bulbR * 1.15);
+              ctx.bezierCurveTo(-bulbR * 0.95, bulbR * 1.05, -bulbR * 1.15, -bulbR * 0.35, 0, -bulbR * 1.45);
+              ctx.closePath();
+              const bulbFill = ctx.createLinearGradient(0, -bulbR * 1.4, 0, bulbR * 1.15);
+              bulbFill.addColorStop(0, '#fef9c3');
+              bulbFill.addColorStop(0.45, primaryHex);
+              bulbFill.addColorStop(1, '#065f46');
+              ctx.fillStyle = bulbFill;
+              ctx.strokeStyle = '#fef08a';
+              ctx.lineWidth = 2;
+              ctx.shadowColor = primaryHex;
+              ctx.shadowBlur = 18;
+              ctx.fill();
+              ctx.stroke();
+
+              // Nervura luminosa central do bulbo
+              ctx.beginPath();
+              ctx.moveTo(0, -bulbR * 1.1);
+              ctx.lineTo(0, bulbR * 0.9);
+              ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+              ctx.lineWidth = 1.6;
+              ctx.stroke();
+              ctx.restore();
+            }
+
+            // 2C. FASE 2 & 3 (42%..100%): DESABROCHAR DO BULBO NO ALVO (CLÍMAX EXCLUSIVO)
+            if (localP >= 0.42) {
+              const bloomP = Math.min(1, (localP - 0.42) / 0.58);
+              const unfurl = 1 - Math.pow(1 - Math.min(1, bloomP / 0.46), 3);
+              const bloomFade = bloomP < 0.72 ? 1 : Math.max(0, 1 - (bloomP - 0.72) / 0.28);
+
+              ctx.save();
+              ctx.translate(tgt.x, tgt.y);
+              ctx.globalAlpha = masterAlpha * bloomFade;
+
+              // Onda de choque botânica em anel duplo
+              for (let rIdx = 0; rIdx < 2; rIdx++) {
+                const ringP = Math.max(0, Math.min(1, (bloomP - rIdx * 0.08) / 0.65));
+                if (ringP <= 0 || ringP >= 1) continue;
+                const rad = 22 + ringP * (rIdx === 0 ? 112 : 82);
+                ctx.save();
+                ctx.globalAlpha = masterAlpha * (1 - ringP) * 0.9;
+                ctx.strokeStyle = rIdx === 0 ? primaryHex : accentHex;
+                ctx.lineWidth = (1 - ringP) * (rIdx === 0 ? 5.2 : 3.0);
+                ctx.shadowColor = rIdx === 0 ? primaryHex : accentHex;
+                ctx.shadowBlur = 18;
+                ctx.beginPath();
+                ctx.arc(0, 0, rad, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+              }
+
+              // Flash de desabrochar no instante de abertura
+              if (bloomP < 0.34) {
+                const flashA = Math.sin((bloomP / 0.34) * Math.PI);
+                const flashG = ctx.createRadialGradient(0, 0, 4, 0, 0, 96 * (0.6 + bloomP));
+                flashG.addColorStop(0, `rgba(255, 255, 255, ${0.95 * flashA})`);
+                flashG.addColorStop(0.35, `${glowRgba} ${0.72 * flashA})`);
+                flashG.addColorStop(1, 'transparent');
+                ctx.fillStyle = flashG;
+                ctx.beginPath();
+                ctx.arc(0, 0, 96 * (0.6 + bloomP), 0, Math.PI * 2);
+                ctx.fill();
+              }
+
+              if (isCarnivora) {
+                // === VARIANTE ATAQUE: PLANTA CARNÍVORA (Cálice Espinhoso + Pétalas Dentadas + Névoa Corrosiva) ===
+                const petalCount = 8;
+                const petalLen = 28 + unfurl * 62;
+                ctx.save();
+                ctx.rotate(sec * 0.95);
+                for (let k = 0; k < petalCount; k++) {
+                  ctx.save();
+                  ctx.rotate((k / petalCount) * Math.PI * 2);
+                  // Pétala predadora afiada com borda serrilhada/espinhosa
+                  ctx.beginPath();
+                  ctx.moveTo(0, 0);
+                  ctx.quadraticCurveTo(petalLen * 0.36, -petalLen * 0.28, petalLen * 0.72, -petalLen * 0.14);
+                  ctx.lineTo(petalLen, 0);
+                  ctx.lineTo(petalLen * 0.72, petalLen * 0.14);
+                  ctx.quadraticCurveTo(petalLen * 0.36, petalLen * 0.28, 0, 0);
+                  ctx.closePath();
+
+                  const pGrad = ctx.createLinearGradient(0, 0, petalLen, 0);
+                  pGrad.addColorStop(0, 'rgba(6, 78, 59, 0.85)');
+                  pGrad.addColorStop(0.55, 'rgba(132, 204, 22, 0.75)');
+                  pGrad.addColorStop(1, 'rgba(244, 63, 94, 0.92)');
+                  ctx.fillStyle = pGrad;
+                  ctx.strokeStyle = k % 2 === 0 ? '#bef264' : '#fb7185';
+                  ctx.lineWidth = 1.8;
+                  ctx.shadowColor = '#84cc16';
+                  ctx.shadowBlur = 14;
+                  ctx.fill();
+                  ctx.stroke();
+                  ctx.restore();
+                }
+                ctx.restore();
+
+                // Duas mandíbulas de vinha espinhosa estalando ao redor do núcleo
+                const snapClose = Math.sin(Math.min(1, bloomP / 0.55) * Math.PI);
+                for (let jaw = -1; jaw <= 1; jaw += 2) {
+                  ctx.save();
+                  ctx.scale(jaw, 1);
+                  ctx.rotate(-0.42 + snapClose * 0.28);
+                  ctx.strokeStyle = '#bef264';
+                  ctx.lineWidth = 3.2;
+                  ctx.shadowColor = '#84cc16';
+                  ctx.shadowBlur = 14;
+                  ctx.beginPath();
+                  ctx.arc(0, 0, 44 + unfurl * 20, -Math.PI * 0.35, Math.PI * 0.35);
+                  ctx.stroke();
+                  // Espinhos da mandíbula
+                  for (let sp = -2; sp <= 2; sp++) {
+                    const ang = sp * 0.26;
+                    const rBase = 44 + unfurl * 20;
+                    const sx = Math.cos(ang) * rBase;
+                    const sy = Math.sin(ang) * rBase;
+                    ctx.fillStyle = '#fb7185';
+                    ctx.beginPath();
+                    ctx.moveTo(sx, sy);
+                    ctx.lineTo(sx - Math.cos(ang) * 12, sy - Math.sin(ang) * 12 + 4);
+                    ctx.lineTo(sx - Math.cos(ang) * 12, sy - Math.sin(ang) * 12 - 4);
+                    ctx.closePath();
+                    ctx.fill();
+                  }
+                  ctx.restore();
+                }
+              } else {
+                // === VARIANTE DEFESA: LÍRIO MÍSTICO (Coroa Dupla de Lótus/Lírio Iridescente + Orvalho Regenerador) ===
+                for (let crown = 0; crown < 2; crown++) {
+                  const petalCount = crown === 0 ? 8 : 6;
+                  const petalLen = (crown === 0 ? 30 : 20) + unfurl * (crown === 0 ? 64 : 44);
+                  ctx.save();
+                  ctx.rotate((crown === 0 ? 1 : -1.2) * sec * 0.75 + (crown === 1 ? Math.PI / 6 : 0));
+                  for (let k = 0; k < petalCount; k++) {
+                    ctx.save();
+                    ctx.rotate((k / petalCount) * Math.PI * 2);
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.bezierCurveTo(
+                      petalLen * 0.32,
+                      -petalLen * 0.36,
+                      petalLen * 0.78,
+                      -petalLen * 0.28,
+                      petalLen,
+                      0
+                    );
+                    ctx.bezierCurveTo(
+                      petalLen * 0.78,
+                      petalLen * 0.28,
+                      petalLen * 0.32,
+                      petalLen * 0.36,
+                      0,
+                      0
+                    );
+                    ctx.closePath();
+                    const lilyGrad = ctx.createLinearGradient(0, 0, petalLen, 0);
+                    if (crown === 0) {
+                      lilyGrad.addColorStop(0, 'rgba(16, 185, 129, 0.75)');
+                      lilyGrad.addColorStop(0.55, 'rgba(45, 212, 191, 0.65)');
+                      lilyGrad.addColorStop(1, 'rgba(240, 253, 250, 0.92)');
+                    } else {
+                      lilyGrad.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
+                      lilyGrad.addColorStop(0.5, 'rgba(167, 243, 208, 0.78)');
+                      lilyGrad.addColorStop(1, 'rgba(255, 255, 255, 0.95)');
+                    }
+                    ctx.fillStyle = lilyGrad;
+                    ctx.strokeStyle = crown === 0 ? '#5eead4' : '#fef9c3';
+                    ctx.lineWidth = 1.7;
+                    ctx.shadowColor = '#2dd4bf';
+                    ctx.shadowBlur = 16;
+                    ctx.fill();
+                    ctx.stroke();
+                    ctx.restore();
+                  }
+                  ctx.restore();
+                }
+
+                // Raios dourados do estame + anel sagrado de regeneração
+                ctx.save();
+                ctx.rotate(-sec * 1.1);
+                ctx.strokeStyle = 'rgba(254, 240, 138, 0.85)';
+                ctx.lineWidth = 1.6;
+                ctx.setLineDash([6, 6]);
+                ctx.beginPath();
+                ctx.arc(0, 0, 34 + unfurl * 32, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.restore();
+              }
+
+              // Núcleo luminoso central da flor
+              const centerCore = ctx.createRadialGradient(0, 0, 2, 0, 0, 26);
+              centerCore.addColorStop(0, '#ffffff');
+              centerCore.addColorStop(0.45, '#fef08a');
+              centerCore.addColorStop(1, 'transparent');
+              ctx.fillStyle = centerCore;
+              ctx.beginPath();
+              ctx.arc(0, 0, 26, 0, Math.PI * 2);
+              ctx.fill();
+
+              // 3. Pólen bioluminescente e gotículas/esporos vivos subindo ao redor da carta gerada
+              for (let sp = 0; sp < 24; sp++) {
+                const ang = (sp / 24) * Math.PI * 2 + bloomP * 1.9 + sp * 0.4;
+                const spreadR = (18 + (sp % 5) * 14) * (0.4 + bloomP * 1.1);
+                const riseY = -bloomP * (42 + (sp % 4) * 18);
+                const px = Math.cos(ang) * spreadR;
+                const py = Math.sin(ang) * spreadR * 0.65 + riseY;
+                const pSize = 2.0 + (sp % 3) * 1.3;
+                ctx.fillStyle =
+                  sp % 3 === 0 ? '#fef08a' : sp % 3 === 1 ? primaryHex : accentHex;
+                ctx.shadowColor = primaryHex;
+                ctx.shadowBlur = 10;
+                ctx.beginPath();
+                ctx.arc(px, py, pSize, 0, Math.PI * 2);
+                ctx.fill();
+              }
+
+              ctx.restore();
+            }
+          });
+
+          ctx.restore();
+
+          const badgeTarget = activeTargets[0];
+          const badgeX = badgeTarget ? (badgeTarget.x + vw * 0.5) * 0.5 : vw * 0.5;
+          const badgeY = Math.max(82, (badgeTarget ? badgeTarget.y : alliedY) - 108);
+          drawBadge(
+            badgeX,
+            badgeY,
+            vfx.label ||
+              (isOvergrow
+                ? '🌺✨ FLORÉLIA · MESA CHEIA → +2 PODER PARA CADA PLANTA!'
+                : isCarnivora
+                ? '🌺🪴 FLORÉLIA · RODADA DE ATAQUE → PLANTA CARNÍVORA!'
+                : '🌺🪷 FLORÉLIA · RODADA DE DEFESA → LÍRIO MÍSTICO!'),
+            primaryHex,
+            isOvergrow ? '#fef9c3' : isCarnivora ? '#ecfccb' : '#ccfbf1',
+            masterAlpha
+          );
+          break;
+        }
+
+        case 'forja_temper_complete': {
+          // FORJA PRIMORDIAL — CONCLUSÃO DA TÊMPERA (2600ms Cinematográfico)
+          // Fase 1 (0.00..0.46): Fornalha incandescente + Bigorna Celestial + 3 Marteladas do Martelo Espectral com 56 faíscas incandescentes
+          // Fase 2 (0.46..1.00): Choque de Têmpera + Raios Divinos da Classe + Ascensão da Arma Mítica estilizada + Feixe rumo à mão!
+          const accentHex = vfx.metadata?.mythicWeaponAccent || '#f59e0b';
+          const shape = vfx.metadata?.mythicWeaponShape || 'blade';
+          const weaponName = vfx.metadata?.mythicWeaponName || 'Arma Mítica';
+          const weaponEl = vfx.metadata?.mythicWeaponElement || 'Neutro';
+          const cx = src ? (src.x * 0.35 + vw * 0.5 * 0.65) : vw * 0.5;
+          const cy = vh * 0.50;
+          const easeOutCubic = (x: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
+          const easeInOutQuad = (x: number) => {
+            const c = Math.max(0, Math.min(1, x));
+            return c < 0.5 ? 2 * c * c : 1 - Math.pow(-2 * c + 2, 2) / 2;
+          };
+          const lerp = (a: number, b: number, tVal: number) => a + (b - a) * tVal;
+
+          const drawWeaponGlyph = (s: number, glowAmt: number) => {
+            ctx.save();
+            ctx.scale(s, s);
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.shadowColor = accentHex;
+            ctx.shadowBlur = glowAmt;
+
+            // Metallic core gradient
+            const metalGrad = ctx.createLinearGradient(0, -78, 0, 74);
+            metalGrad.addColorStop(0, '#ffffff');
+            metalGrad.addColorStop(0.32, '#fef08a');
+            metalGrad.addColorStop(0.68, accentHex);
+            metalGrad.addColorStop(1, '#451a03');
+
+            ctx.fillStyle = metalGrad;
+            ctx.strokeStyle = '#fffbeb';
+            ctx.lineWidth = 2.4;
+
+            if (shape === 'trident') {
+              // Shaft
+              ctx.beginPath();
+              ctx.moveTo(0, 72);
+              ctx.lineTo(0, -34);
+              ctx.stroke();
+              // Center & outer prongs
+              ctx.beginPath();
+              ctx.moveTo(0, -82);
+              ctx.lineTo(7, -46);
+              ctx.lineTo(0, -34);
+              ctx.lineTo(-7, -46);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              for (const side of [-1, 1]) {
+                ctx.beginPath();
+                ctx.moveTo(0, -30);
+                ctx.quadraticCurveTo(side * 26, -34, side * 24, -66);
+                ctx.lineTo(side * 16, -54);
+                ctx.quadraticCurveTo(side * 15, -36, 0, -24);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+              }
+            } else if (shape === 'hammer') {
+              // Handle
+              ctx.beginPath();
+              ctx.moveTo(0, 74);
+              ctx.lineTo(0, -34);
+              ctx.lineWidth = 5;
+              ctx.stroke();
+              ctx.lineWidth = 2.4;
+              // Massive runic hammer head
+              ctx.beginPath();
+              ctx.moveTo(-40, -60);
+              ctx.lineTo(40, -60);
+              ctx.lineTo(46, -42);
+              ctx.lineTo(40, -24);
+              ctx.lineTo(-40, -24);
+              ctx.lineTo(-46, -42);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+            } else if (shape === 'halberd') {
+              ctx.beginPath();
+              ctx.moveTo(0, 76);
+              ctx.lineTo(0, -76);
+              ctx.lineWidth = 3.5;
+              ctx.stroke();
+              ctx.lineWidth = 2.2;
+              // Crescent frost axe blade
+              ctx.beginPath();
+              ctx.moveTo(0, -56);
+              ctx.quadraticCurveTo(40, -48, 36, -12);
+              ctx.quadraticCurveTo(18, -22, 0, -18);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              // Back spike
+              ctx.beginPath();
+              ctx.moveTo(0, -42);
+              ctx.lineTo(-22, -48);
+              ctx.lineTo(0, -32);
+              ctx.closePath();
+              ctx.fill();
+            } else if (shape === 'spear') {
+              ctx.beginPath();
+              ctx.moveTo(0, 78);
+              ctx.lineTo(0, -36);
+              ctx.lineWidth = 3.6;
+              ctx.stroke();
+              ctx.lineWidth = 2.2;
+              ctx.beginPath();
+              ctx.moveTo(0, -86);
+              ctx.lineTo(13, -44);
+              ctx.lineTo(0, -26);
+              ctx.lineTo(-13, -44);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+            } else if (shape === 'staff') {
+              ctx.beginPath();
+              ctx.moveTo(0, 76);
+              ctx.lineTo(0, -26);
+              ctx.lineWidth = 4;
+              ctx.stroke();
+              // Arcane crescent & crystal core
+              ctx.beginPath();
+              ctx.arc(0, -48, 22, 0.25 * Math.PI, 1.75 * Math.PI);
+              ctx.lineWidth = 4.2;
+              ctx.stroke();
+              ctx.beginPath();
+              ctx.moveTo(0, -68);
+              ctx.lineTo(11, -48);
+              ctx.lineTo(0, -28);
+              ctx.lineTo(-11, -48);
+              ctx.closePath();
+              ctx.fill();
+            } else if (shape === 'orb') {
+              // Cosmic astrolabe rings + radiant sphere
+              ctx.lineWidth = 2.6;
+              ctx.beginPath();
+              ctx.ellipse(0, 0, 52, 20, -0.45, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.beginPath();
+              ctx.ellipse(0, 0, 52, 20, 0.45, 0, Math.PI * 2);
+              ctx.stroke();
+              const orbGrad = ctx.createRadialGradient(-8, -8, 4, 0, 0, 30);
+              orbGrad.addColorStop(0, '#ffffff');
+              orbGrad.addColorStop(0.45, '#fde047');
+              orbGrad.addColorStop(0.8, accentHex);
+              orbGrad.addColorStop(1, '#1e1b4b');
+              ctx.fillStyle = orbGrad;
+              ctx.beginPath();
+              ctx.arc(0, 0, 28, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            } else if (shape === 'scythe') {
+              ctx.beginPath();
+              ctx.moveTo(-6, 76);
+              ctx.quadraticCurveTo(4, 10, 0, -56);
+              ctx.lineWidth = 4;
+              ctx.stroke();
+              ctx.lineWidth = 2.2;
+              ctx.beginPath();
+              ctx.moveTo(0, -58);
+              ctx.quadraticCurveTo(56, -54, 48, -4);
+              ctx.quadraticCurveTo(30, -34, -2, -38);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+            } else {
+              // blade / greatsword / claymore
+              const bladeW = shape === 'greatsword' || shape === 'claymore' ? 14 : 10;
+              ctx.beginPath();
+              ctx.moveTo(0, -84);
+              ctx.lineTo(bladeW, -58);
+              ctx.lineTo(bladeW * 0.78, 22);
+              ctx.lineTo(-bladeW * 0.78, 22);
+              ctx.lineTo(-bladeW, -58);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              // Crossguard
+              ctx.beginPath();
+              ctx.moveTo(-28, 22);
+              ctx.lineTo(28, 22);
+              ctx.lineTo(22, 31);
+              ctx.lineTo(-22, 31);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              // Hilt & Pommel
+              ctx.beginPath();
+              ctx.moveTo(0, 31);
+              ctx.lineTo(0, 62);
+              ctx.lineWidth = 5;
+              ctx.stroke();
+              ctx.beginPath();
+              ctx.arc(0, 66, 6.5, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.restore();
+          };
+
+          // 1. Cinematic obsidian-and-ember vignette backdrop
+          const bgAlpha = Math.sin(Math.min(1, p * 1.15) * Math.PI) * 0.66;
+          ctx.save();
+          const vig = ctx.createRadialGradient(cx, cy, 40, cx, cy, Math.max(vw, vh) * 0.72);
+          vig.addColorStop(0, `rgba(245, 158, 11, ${bgAlpha * 0.28})`);
+          vig.addColorStop(0.45, `rgba(28, 14, 6, ${bgAlpha * 0.65})`);
+          vig.addColorStop(1, `rgba(6, 4, 10, ${bgAlpha * 0.92})`);
+          ctx.fillStyle = vig;
+          ctx.fillRect(0, 0, vw, vh);
+
+          // 2. Furnace volumetric heat glow behind anvil
+          const heatR = 120 + p * 190;
+          const heatGrad = ctx.createRadialGradient(cx, cy + 28, 10, cx, cy + 28, heatR);
+          heatGrad.addColorStop(0, `rgba(254, 240, 138, ${0.75 * masterAlpha})`);
+          heatGrad.addColorStop(0.38, `${accentHex}99`);
+          heatGrad.addColorStop(0.72, `rgba(234, 88, 12, ${0.32 * masterAlpha})`);
+          heatGrad.addColorStop(1, 'transparent');
+          ctx.fillStyle = heatGrad;
+          ctx.beginPath();
+          ctx.arc(cx, cy + 28, heatR, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 3. Celestial Anvil (visible 0..0.72, fading gracefully after ascension)
+          const anvilAlpha = p < 0.62 ? Math.min(1, p / 0.1) : Math.max(0, 1 - (p - 0.62) / 0.25);
+          if (anvilAlpha > 0.01) {
+            ctx.save();
+            ctx.translate(cx, cy + 62);
+            ctx.globalAlpha = anvilAlpha * masterAlpha;
+            const anvilGrad = ctx.createLinearGradient(0, -24, 0, 38);
+            anvilGrad.addColorStop(0, '#57534e');
+            anvilGrad.addColorStop(0.45, '#292524');
+            anvilGrad.addColorStop(1, '#0c0a09');
+            ctx.fillStyle = anvilGrad;
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 2.4;
+            ctx.shadowColor = '#f59e0b';
+            ctx.shadowBlur = 18;
+            ctx.beginPath();
+            ctx.moveTo(-88, -16);
+            ctx.lineTo(74, -16);
+            ctx.lineTo(106, -4);
+            ctx.lineTo(66, 8);
+            ctx.lineTo(44, 14);
+            ctx.lineTo(54, 34);
+            ctx.lineTo(-56, 34);
+            ctx.lineTo(-42, 14);
+            ctx.lineTo(-68, 4);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // Glowing molten forge rune across anvil face
+            ctx.strokeStyle = accentHex;
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.moveTo(-40, 2);
+            ctx.lineTo(-14, -6);
+            ctx.lineTo(0, 6);
+            ctx.lineTo(14, -6);
+            ctx.lineTo(40, 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // 4. Three escalating Spectral Hammer strikes (impacts at p = 0.14, 0.28, 0.42)
+          const strikeTimes = [0.14, 0.28, 0.42];
+          if (p < 0.48) {
+            let activeStrikeIdx = 0;
+            for (let i = 0; i < strikeTimes.length; i++) {
+              if (p >= strikeTimes[i] - 0.12) activeStrikeIdx = i;
+            }
+            const tHit = strikeTimes[activeStrikeIdx];
+            const rel = (p - (tHit - 0.12)) / 0.16; // 0..1 around strike
+            const swingAngle =
+              rel < 0.72
+                ? -1.25 + Math.pow(Math.max(0, rel / 0.72), 2.4) * 1.25
+                : Math.sin(((rel - 0.72) / 0.28) * Math.PI) * -0.22;
+
+            ctx.save();
+            ctx.translate(cx + 84, cy + 44);
+            ctx.rotate(swingAngle);
+            ctx.globalAlpha = Math.min(1, p / 0.08) * (1 - Math.max(0, (p - 0.43) / 0.05));
+            ctx.shadowColor = '#fbbf24';
+            ctx.shadowBlur = 24;
+            // Handle
+            ctx.strokeStyle = '#fde68a';
+            ctx.lineWidth = 8;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(-82, -2);
+            ctx.stroke();
+            // Spectral Golden Hammer Head
+            const hGrad = ctx.createLinearGradient(-110, -34, -62, 30);
+            hGrad.addColorStop(0, '#ffffff');
+            hGrad.addColorStop(0.4, '#fbbf24');
+            hGrad.addColorStop(1, '#ea580c');
+            ctx.fillStyle = hGrad;
+            ctx.strokeStyle = '#fef9c3';
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.roundRect(-108, -32, 44, 62, 6);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // 5. Strike impact shockwaves + 56 incandescent arcing sparks across all 3 hits
+          strikeTimes.forEach((tHit, sIdx) => {
+            if (p >= tHit && p < tHit + 0.42) {
+              const sp = (p - tHit) / 0.42;
+              const ringR = 24 + easeOutCubic(sp) * (135 + sIdx * 55);
+              ctx.save();
+              ctx.globalAlpha = (1 - sp) * (0.75 + sIdx * 0.1);
+              ctx.strokeStyle = sIdx === 2 ? accentHex : '#fde047';
+              ctx.lineWidth = 4.5 - sp * 3;
+              ctx.shadowColor = sIdx === 2 ? accentHex : '#f97316';
+              ctx.shadowBlur = 18;
+              ctx.beginPath();
+              ctx.arc(cx, cy + 40, ringR, 0, Math.PI * 2);
+              ctx.stroke();
+
+              // White-hot flash at exact hit moment
+              if (sp < 0.25) {
+                const flA = (1 - sp / 0.25) * (0.45 + sIdx * 0.15);
+                const flG = ctx.createRadialGradient(cx, cy + 40, 2, cx, cy + 40, 95 + sIdx * 35);
+                flG.addColorStop(0, `rgba(255,255,255,${flA})`);
+                flG.addColorStop(0.5, `rgba(251,191,36,${flA * 0.6})`);
+                flG.addColorStop(1, 'transparent');
+                ctx.fillStyle = flG;
+                ctx.beginPath();
+                ctx.arc(cx, cy + 40, 95 + sIdx * 35, 0, Math.PI * 2);
+                ctx.fill();
+              }
+
+              // Flying molten sparks with gravity arc
+              const sparkCount = sIdx === 2 ? 28 : 14;
+              for (let k = 0; k < sparkCount; k++) {
+                const ang = -Math.PI * 0.96 + (k / Math.max(1, sparkCount - 1)) * Math.PI * 0.92 + Math.sin(k * 7.3 + sIdx) * 0.16;
+                const speed = 130 + ((k * 37 + sIdx * 53) % 180);
+                const sx = cx + Math.cos(ang) * speed * sp;
+                const sy = cy + 42 + Math.sin(ang) * speed * sp + 150 * sp * sp;
+                const tailX = sx - Math.cos(ang) * 14 * (1 - sp * 0.5);
+                const tailY = sy - (Math.sin(ang) * 14 + 18 * sp) * (1 - sp * 0.5);
+                ctx.strokeStyle = k % 3 === 0 ? '#ffffff' : k % 3 === 1 ? '#fde047' : accentHex;
+                ctx.lineWidth = 2.4 * (1 - sp * 0.5);
+                ctx.beginPath();
+                ctx.moveTo(tailX, tailY);
+                ctx.lineTo(sx, sy);
+                ctx.stroke();
+              }
+              ctx.restore();
+            }
+          });
+
+          // 6. Phase 2 (0.44..1.00): Mythic Weapon Ascension + Volumetric God-Rays + Dual Sacred Forge Rings!
+          if (p >= 0.43) {
+            const ap = Math.min(1, (p - 0.43) / 0.57);
+            const riseEase = easeOutCubic(Math.min(1, ap / 0.45));
+            const weaponY = cy + 36 - riseEase * 62 + Math.sin(sec * 4.5) * 4;
+            const weaponFade = ap > 0.82 ? Math.max(0, 1 - (ap - 0.82) / 0.18) : Math.min(1, ap / 0.14);
+
+            // Volumetric rotating god-rays tinted in weapon class color
+            ctx.save();
+            ctx.translate(cx, weaponY);
+            ctx.rotate(sec * 0.42);
+            ctx.globalAlpha = weaponFade * 0.52;
+            const rayCount = 14;
+            for (let r = 0; r < rayCount; r++) {
+              ctx.save();
+              ctx.rotate((r / rayCount) * Math.PI * 2);
+              const rayLen = 190 + (r % 2) * 85;
+              const rayG = ctx.createLinearGradient(0, 0, rayLen, 0);
+              rayG.addColorStop(0, '#ffffff');
+              rayG.addColorStop(0.28, accentHex);
+              rayG.addColorStop(1, 'transparent');
+              ctx.fillStyle = rayG;
+              ctx.beginPath();
+              ctx.moveTo(0, 0);
+              ctx.lineTo(rayLen, -14);
+              ctx.lineTo(rayLen, 14);
+              ctx.closePath();
+              ctx.fill();
+              ctx.restore();
+            }
+            ctx.restore();
+
+            // Two counter-rotating sacred forge rune circles
+            for (let ring = 0; ring < 2; ring++) {
+              ctx.save();
+              ctx.translate(cx, weaponY);
+              ctx.rotate((ring === 0 ? 1 : -1.35) * sec * 0.9);
+              ctx.globalAlpha = weaponFade * (ring === 0 ? 0.82 : 0.62);
+              ctx.strokeStyle = ring === 0 ? '#fde047' : accentHex;
+              ctx.lineWidth = ring === 0 ? 2.4 : 1.8;
+              ctx.setLineDash(ring === 0 ? [10, 7] : [4, 8]);
+              ctx.shadowColor = accentHex;
+              ctx.shadowBlur = 14;
+              ctx.beginPath();
+              ctx.arc(0, 0, ring === 0 ? 96 * riseEase : 122 * riseEase, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              ctx.restore();
+            }
+
+            // Heroic Mythic Weapon silhouette rising & glowing
+            ctx.save();
+            ctx.translate(cx, weaponY);
+            ctx.globalAlpha = weaponFade;
+            const scalePop = 0.65 + riseEase * 0.55;
+            drawWeaponGlyph(scalePop, 30);
+            ctx.restore();
+
+            // Delivery comet shooting to player's hand at end of animation
+            if (ap > 0.72) {
+              const hp = (ap - 0.72) / 0.28;
+              const handX = vw * 0.5;
+              const handY = vfx.ownerSide === 'opponent' ? vh * 0.08 : vh * 0.92;
+              const cometX = lerp(cx, handX, easeInOutQuad(hp));
+              const cometY = lerp(weaponY, handY, easeInOutQuad(hp));
+              ctx.save();
+              ctx.globalAlpha = (1 - hp * 0.35);
+              ctx.strokeStyle = accentHex;
+              ctx.lineWidth = 6 * (1 - hp * 0.5);
+              ctx.shadowColor = '#fde047';
+              ctx.shadowBlur = 22;
+              ctx.beginPath();
+              ctx.moveTo(cx, weaponY);
+              ctx.lineTo(cometX, cometY);
+              ctx.stroke();
+              ctx.fillStyle = '#ffffff';
+              ctx.beginPath();
+              ctx.arc(cometX, cometY, 10, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+            }
+          }
+
+          ctx.restore();
+
+          drawBadge(
+            cx,
+            Math.max(82, cy - 148),
+            vfx.label || `⚒️🔥 TÊMPERA CONCLUÍDA · ${weaponName.toUpperCase()} (${weaponEl})!`,
+            accentHex,
+            '#fef9c3',
+            masterAlpha
+          );
+          break;
+        }
+
+        case 'mythic_weapon_bind': {
+          // VÍNCULO DE ARMA MÍTICA (2200ms Cinematográfico)
+          // Fase 1 (0.00..0.44): Pilar Celestial + Descida Meteórica da Arma Mítica rumo ao centro da unidade
+          // Fase 2 (0.44..1.00): Explosão de Vínculo + Anéis Rúnicos Giratórios + Pilares Elementais + Coroa Dourada de Afinidade!
+          const accentHex = vfx.metadata?.mythicWeaponAccent || '#f59e0b';
+          const shape = vfx.metadata?.mythicWeaponShape || 'blade';
+          const weaponName = vfx.metadata?.mythicWeaponName || 'Arma Mítica';
+          const weaponEl = vfx.metadata?.mythicWeaponElement || 'Neutro';
+          const isAffinity = Boolean(vfx.metadata?.mythicWeaponAffinity);
+          const targetPt = (targets && targets[0]) || src || { x: vw * 0.5, y: vh * 0.55 };
+          const tx = targetPt.x;
+          const ty = targetPt.y;
+          const easeOutCubic = (x: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
+          const lerp = (a: number, b: number, tVal: number) => a + (b - a) * tVal;
+
+          // 1. Spotlight vignette around bound unit
+          ctx.save();
+          const spotAlpha = Math.sin(Math.min(1, p * 1.05) * Math.PI) * 0.52;
+          const spot = ctx.createRadialGradient(tx, ty, 35, tx, ty, Math.max(vw, vh) * 0.65);
+          spot.addColorStop(0, 'transparent');
+          spot.addColorStop(0.55, `rgba(10, 6, 18, ${spotAlpha * 0.55})`);
+          spot.addColorStop(1, `rgba(4, 3, 10, ${spotAlpha * 0.9})`);
+          ctx.fillStyle = spot;
+          ctx.fillRect(0, 0, vw, vh);
+
+          // 2. Celestial Vertical Pillar of Light framing the unit
+          const pillarAlpha = p < 0.45 ? Math.min(1, p / 0.16) * 0.72 : Math.max(0, 1 - (p - 0.45) / 0.45) * 0.72;
+          if (pillarAlpha > 0.01) {
+            const pW = p < 0.45 ? 58 + p * 70 : 120 * (1 - (p - 0.45) * 0.6);
+            const pilGrad = ctx.createLinearGradient(tx - pW, ty, tx + pW, ty);
+            pilGrad.addColorStop(0, 'transparent');
+            pilGrad.addColorStop(0.3, `${accentHex}55`);
+            pilGrad.addColorStop(0.5, isAffinity ? 'rgba(254, 240, 138, 0.92)' : 'rgba(255, 255, 255, 0.85)');
+            pilGrad.addColorStop(0.7, `${accentHex}55`);
+            pilGrad.addColorStop(1, 'transparent');
+            ctx.save();
+            ctx.globalAlpha = pillarAlpha;
+            ctx.fillStyle = pilGrad;
+            ctx.fillRect(tx - pW, 0, pW * 2, ty + 90);
+            ctx.restore();
+          }
+
+          // 3. Phase 1 (0..0.48): Descending Mythic Weapon plunging into the unit
+          if (p < 0.54) {
+            const dp = Math.min(1, p / 0.44);
+            const dropY = lerp(Math.max(40, ty - 270), ty - 6, Math.pow(dp, 2.2));
+            const fadeOut = p > 0.44 ? Math.max(0, 1 - (p - 0.44) / 0.1) : 1;
+
+            ctx.save();
+            ctx.translate(tx, dropY);
+            ctx.globalAlpha = fadeOut;
+            ctx.shadowColor = isAffinity ? '#fde047' : accentHex;
+            ctx.shadowBlur = 28;
+            ctx.strokeStyle = '#ffffff';
+            ctx.fillStyle = accentHex;
+            ctx.lineWidth = 2.6;
+
+            // Speed lines trailing behind weapon
+            for (let sl = -2; sl <= 2; sl++) {
+              ctx.save();
+              ctx.globalAlpha = fadeOut * 0.45;
+              ctx.strokeStyle = sl === 0 ? '#fef08a' : accentHex;
+              ctx.lineWidth = sl === 0 ? 3 : 1.6;
+              ctx.beginPath();
+              ctx.moveTo(sl * 14, -95);
+              ctx.lineTo(sl * 14, -22);
+              ctx.stroke();
+              ctx.restore();
+            }
+
+            // Weapon core emblem descending point-down
+            ctx.rotate(Math.PI);
+            const wScale = 0.85 + dp * 0.25;
+            ctx.scale(wScale, wScale);
+            const mGrad = ctx.createLinearGradient(0, -76, 0, 68);
+            mGrad.addColorStop(0, '#ffffff');
+            mGrad.addColorStop(0.35, isAffinity ? '#fde047' : '#fef9c3');
+            mGrad.addColorStop(0.78, accentHex);
+            mGrad.addColorStop(1, '#1c1917');
+            ctx.fillStyle = mGrad;
+
+            if (shape === 'orb') {
+              ctx.beginPath();
+              ctx.arc(0, 0, 26, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            } else if (shape === 'hammer') {
+              ctx.fillRect(-34, -56, 68, 30);
+              ctx.strokeRect(-34, -56, 68, 30);
+              ctx.beginPath();
+              ctx.moveTo(0, -26);
+              ctx.lineTo(0, 64);
+              ctx.lineWidth = 5;
+              ctx.stroke();
+            } else {
+              ctx.beginPath();
+              ctx.moveTo(0, -80);
+              ctx.lineTo(13, -48);
+              ctx.lineTo(9, 22);
+              ctx.lineTo(26, 22);
+              ctx.lineTo(22, 31);
+              ctx.lineTo(5, 31);
+              ctx.lineTo(5, 62);
+              ctx.lineTo(-5, 62);
+              ctx.lineTo(-5, 31);
+              ctx.lineTo(-22, 31);
+              ctx.lineTo(-26, 22);
+              ctx.lineTo(-9, 22);
+              ctx.lineTo(-13, -48);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
+          // 4. Phase 2 (0.43..1.00): Explosive Binding Shockwave + Rotating Rune Seal + Embers + Affinity Crown!
+          if (p >= 0.43) {
+            const bp = Math.min(1, (p - 0.43) / 0.57);
+            const ringFade = bp > 0.72 ? Math.max(0, 1 - (bp - 0.72) / 0.28) : 1;
+
+            // Dual impact shockwaves
+            for (let sw = 0; sw < 2; sw++) {
+              const swP = Math.max(0, Math.min(1, (bp - sw * 0.08) / 0.65));
+              if (swP > 0 && swP < 1) {
+                ctx.save();
+                ctx.globalAlpha = (1 - swP) * 0.88;
+                ctx.strokeStyle = sw === 0 ? '#ffffff' : isAffinity ? '#fde047' : accentHex;
+                ctx.lineWidth = 5.5 - swP * 4;
+                ctx.shadowColor = isAffinity ? '#fbbf24' : accentHex;
+                ctx.shadowBlur = 22;
+                ctx.beginPath();
+                ctx.arc(tx, ty, 22 + easeOutCubic(swP) * (175 + sw * 55), 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+              }
+            }
+
+            // Counter-rotating Sacred Binding Rune Circles around the unit
+            for (let rc = 0; rc < 2; rc++) {
+              const rRadius = (rc === 0 ? 78 : 106) * easeOutCubic(Math.min(1, bp / 0.28));
+              ctx.save();
+              ctx.translate(tx, ty);
+              ctx.rotate((rc === 0 ? 1 : -1.25) * sec * 1.45);
+              ctx.globalAlpha = ringFade * (rc === 0 ? 0.92 : 0.68);
+              ctx.strokeStyle = rc === 0 ? (isAffinity ? '#fde047' : accentHex) : '#ffffff';
+              ctx.lineWidth = rc === 0 ? 2.6 : 1.7;
+              ctx.setLineDash(rc === 0 ? [12, 6] : [5, 7]);
+              ctx.shadowColor = accentHex;
+              ctx.shadowBlur = 16;
+              ctx.beginPath();
+              ctx.arc(0, 0, rRadius, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.setLineDash([]);
+
+              // 8 rune vertices along inner ring
+              if (rc === 0) {
+                for (let n = 0; n < 8; n++) {
+                  const a = (n / 8) * Math.PI * 2;
+                  ctx.fillStyle = n % 2 === 0 ? '#ffffff' : '#fde047';
+                  ctx.beginPath();
+                  ctx.arc(Math.cos(a) * rRadius, Math.sin(a) * rRadius, 3.2, 0, Math.PI * 2);
+                  ctx.fill();
+                }
+              }
+              ctx.restore();
+            }
+
+            // 36 orbiting elemental binding embers rising around the unit
+            ctx.save();
+            ctx.globalAlpha = ringFade;
+            for (let e = 0; e < 36; e++) {
+              const ang = (e / 36) * Math.PI * 2 + bp * 3.4;
+              const rad = 42 + ((e * 19) % 72) * (0.45 + bp * 0.75);
+              const ex = tx + Math.cos(ang) * rad;
+              const ey = ty + Math.sin(ang) * rad * 0.55 - bp * (35 + (e % 5) * 16);
+              ctx.fillStyle = e % 3 === 0 ? '#ffffff' : e % 3 === 1 ? '#fde047' : accentHex;
+              ctx.shadowColor = accentHex;
+              ctx.shadowBlur = 12;
+              ctx.beginPath();
+              ctx.arc(ex, ey, 2.2 + (e % 3) * 1.2, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.restore();
+
+            // Golden Royal Affinity Crown + 12 Star-Rays when unit shares the weapon's class!
+            if (isAffinity) {
+              const crownPop = easeOutCubic(Math.min(1, bp / 0.25));
+              ctx.save();
+              ctx.translate(tx, ty - 92 - bp * 12);
+              ctx.globalAlpha = ringFade;
+              // 12 golden star-rays behind crown
+              ctx.save();
+              ctx.rotate(sec * 0.8);
+              for (let r = 0; r < 12; r++) {
+                ctx.save();
+                ctx.rotate((r / 12) * Math.PI * 2);
+                const rg = ctx.createLinearGradient(0, 0, 62 * crownPop, 0);
+                rg.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
+                rg.addColorStop(1, 'transparent');
+                ctx.fillStyle = rg;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(62 * crownPop, -4);
+                ctx.lineTo(62 * crownPop, 4);
+                ctx.closePath();
+                ctx.fill();
+                ctx.restore();
+              }
+              ctx.restore();
+
+              // Golden Crown silhouette
+              ctx.scale(crownPop, crownPop);
+              ctx.fillStyle = '#fde047';
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 2.2;
+              ctx.shadowColor = '#f59e0b';
+              ctx.shadowBlur = 22;
+              ctx.beginPath();
+              ctx.moveTo(-26, 14);
+              ctx.lineTo(-30, -10);
+              ctx.lineTo(-12, 2);
+              ctx.lineTo(0, -18);
+              ctx.lineTo(12, 2);
+              ctx.lineTo(30, -10);
+              ctx.lineTo(26, 14);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              ctx.restore();
+            }
+          }
+
+          ctx.restore();
+
+          drawBadge(
+            tx,
+            Math.max(82, ty - (isAffinity ? 142 : 118)),
+            vfx.label ||
+              (isAffinity
+                ? `✨ ${weaponName.toUpperCase()} VINCULADA · AFINIDADE ${weaponEl.toUpperCase()}!`
+                : `⚔️ ${weaponName.toUpperCase()} VINCULADA!`),
+            isAffinity ? '#fbbf24' : accentHex,
+            isAffinity ? '#fef9c3' : '#f8fafc',
             masterAlpha
           );
           break;

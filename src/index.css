@@ -3205,6 +3205,91 @@ html[data-ambient-anim="off"] .arena-cardback-live .cb-dragon-heart {
 }
 
 /* ============================================================================
+   HYLZ, O ÍDOLO DO SOL AURA (+25% Dano Solar em aliados de Fogo)
+   Aura Solar Incandescente + Brasas Ascendentes + Selo Solar +25%
+   ============================================================================ */
+@keyframes hylzSolarBorderPulse {
+  0%, 100% {
+    box-shadow: inset 0 0 12px rgba(251, 191, 36, 0.42), 0 0 12px rgba(249, 115, 22, 0.55);
+    opacity: 0.85;
+  }
+  50% {
+    box-shadow: inset 0 0 22px rgba(253, 224, 71, 0.72), 0 0 22px rgba(234, 88, 12, 0.92);
+    opacity: 1;
+  }
+}
+
+@keyframes hylzSolarSparkRise {
+  0% {
+    transform: translate3d(0px, 6px, 0) scale(0.75);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(var(--spark-drift, 4px), -34px, 0) scale(1.2);
+    opacity: 0;
+  }
+}
+
+@keyframes hylzSolarSunSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes hylzSolarBadgePulse {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) scale(1);
+    filter: drop-shadow(0 0 6px rgba(251, 146, 60, 0.85));
+  }
+  50% {
+    transform: translate3d(0, -2px, 0) scale(1.06);
+    filter: drop-shadow(0 0 11px rgba(253, 224, 71, 1));
+  }
+}
+
+@keyframes hylzAtkWellGlow {
+  0%, 100% {
+    box-shadow: inset 0 0 9px rgba(250, 204, 21, 0.42), 0 0 9px rgba(249, 115, 22, 0.58);
+  }
+  50% {
+    box-shadow: inset 0 0 16px rgba(254, 240, 138, 0.74), 0 0 18px rgba(234, 88, 12, 0.95);
+  }
+}
+
+.hylz-solar-card-aura {
+  animation: hylzSolarBorderPulse 2.0s ease-in-out infinite;
+  will-change: opacity;
+}
+
+.hylz-solar-spark {
+  animation: hylzSolarSparkRise 1.75s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+.hylz-solar-sun-spin {
+  animation: hylzSolarSunSpin 7.5s linear infinite;
+  will-change: transform;
+}
+
+.hylz-solar-badge-pulse {
+  animation: hylzSolarBadgePulse 1.85s ease-in-out infinite;
+  will-change: transform, filter;
+}
+
+.hylz-atk-buff-well {
+  animation: hylzAtkWellGlow 1.9s ease-in-out infinite;
+}
+
+/* ============================================================================
    PASSIVA SECRETA: XADREZ — "O REI" (CHECK MATE)
    Coroa Real Flutuante + Alvo de Xeque-Mate Giratório + Aura Escarlate-Dourada
    (Animações 100% GPU: apenas transform e opacity)

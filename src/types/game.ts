@@ -1,7 +1,7 @@
 export type ElementType = 'Fogo' | 'Água' | 'Telúrico' | 'Terra' | 'Elétrico' | 'Mágico' | 'Cósmico' | 'Gelo' | 'Divino' | 'Sombrio' | 'Neutro' | 'Nenhum';
 export type KingdomType = 'granty' | 'musmo' | 'naneya';
 export type TierType = 1 | 2 | 3 | 4 | 5 | 6;
-export type CardType = 'unit' | 'skill';
+export type CardType = 'unit' | 'skill' | 'structure';
 export type SkillSpeed = 'rapida' | 'lenta';
 export type ConditionEffect =
   | 'furtividade'
@@ -225,13 +225,24 @@ export interface CardInstance {
   danielDivinoHealCounter?: number;
   // Berserker (Combate): unidade torna-se imortal (Vida limitada a 1, exceto OBLITERAR ou Silêncio) até o fim da rodada seguinte
   berserkerRoundsRemaining?: number;
-  // Auras dinâmicas (Óder +50% Poder, Kadegron +5 Poder em Dragões, Hylz Regeneração em aliados Fogo)
+  // Auras dinâmicas (Óder +50% Poder, Kadegron +5 Poder em Dragões, Hylz Regeneração em aliados Fogo, Lírio Místico Regeneração em aliados Telúricos)
   oderSharedPowerDelta?: number;
   kadegronDragonPowerDelta?: number;
   hylzRegenAuraApplied?: boolean;
+  lirioRegenAuraApplied?: boolean;
   // Carmen: escudo temporário (20 por 3 rodadas) rastreado separadamente de escudos permanentes
   carmenShieldAmount?: number;
   carmenShieldRoundsRemaining?: number;
+  // Forja Primordial: têmpera de 3 rodadas para forjar uma Arma Mítica da classe selecionada
+  forjaTargetClass?: ElementType;
+  forjaTemperProgress?: number;
+  forjaTemperTarget?: number;
+  forjaCompletedCount?: number;
+  // Arma Mítica vinculada a uma unidade (máx. 1 por unidade; qualquer classe pode equipar, mesma classe recebe Afinidade)
+  mythicWeaponId?: string;
+  mythicWeaponName?: string;
+  mythicWeaponElement?: ElementType;
+  mythicWeaponAffinityActive?: boolean;
 }
 
 export interface PlayerState {
@@ -249,6 +260,7 @@ export interface PlayerState {
   extraDrawAvailableThisRound: boolean; // True if player has 2nd draw ready this round
   extraDrawNextRound: boolean; // Mago Uhr effect: +1 draw next round
   summonsThisRound: number;
+  structuresSummonedThisRound?: number; // Limit: 1 Structure summon per round (independent of unit summon limit)
   totalMatchSummons?: number; // Total summons in entire match for Craff level up
   totalCardsDrawnMatch?: number; // Total cards drawn in entire match for Karcelios (+1 power each)
   totalElectricUnitsSummonedMatch?: number; // Total electric units summoned on allied board in entire match for Xury (+1 power each)
@@ -374,6 +386,8 @@ export interface CombatResultDetail {
   }>;
   berserkerSavedAttacker?: boolean;
   berserkerSavedDefender?: boolean;
+  berserkerTriggeredPreRebound?: boolean;
+  lifeStealStrikeHeals?: number[];
   valtraxShieldBonusPercent?: number;
   olgaIgneousBlastDamage?: number;
   wolemWeakenedBonusTriggered?: boolean;
@@ -382,6 +396,13 @@ export interface CombatResultDetail {
     side: 'attacker' | 'defender';
     unitId: string;
     unitName: string;
+  }>;
+  plantaCorrosaoAppliedToDefender?: boolean;
+  mythicFireSplashTargetIds?: string[];
+  mythicFireSplashDamage?: number;
+  mythicWeaponEffectsApplied?: Array<{
+    weaponId: string;
+    effect: 'queimadura' | 'congelado' | 'eletrificado' | 'corrosao' | 'sangramento';
   }>;
 }
 

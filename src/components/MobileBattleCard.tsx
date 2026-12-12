@@ -9,9 +9,15 @@ import {
 } from '../utils/cardVisuals';
 import { getCardConditionItems } from '../utils/conditionEffectsConfig';
 import { getEffectivePower, getValtraxShieldDamageBonus, isDivineDanielCard } from '../logic/combat';
-import { getForgedPalette } from '../utils/cardForgeTheme';
-import { CardFiligreeCorners } from './CardFiligreeSVG';
+import { getForgedPalette, useStructureBorderModel } from '../utils/cardForgeTheme';
+import { CardFiligreeCorners, SkillGrimoireFrame, StructureCardFrame } from './CardFiligreeSVG';
 import { getSkillManaCost } from '../logic/manaSystem';
+import {
+  FORJA_TEMPER_ROUNDS,
+  getMythicWeaponSpecByClass,
+  getMythicWeaponSpecById,
+  isForjaPrimordialCard,
+} from '../logic/mythicWeapons';
 
 interface MobileBattleCardProps {
   card: CardInstance;
@@ -28,6 +34,7 @@ interface MobileBattleCardProps {
   isValtraxDragonBuffed?: boolean;
   isValtraxSelfShieldBuffed?: boolean;
   isSynElectricBuffed?: boolean;
+  isHylzFireBuffed?: boolean;
   hasOVazioActive?: boolean;
   hasZykExtraAttack?: boolean;
   actionLabel?: string;
@@ -68,6 +75,7 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
   isValtraxDragonBuffed = false,
   isValtraxSelfShieldBuffed = false,
   isSynElectricBuffed = false,
+  isHylzFireBuffed = false,
   hasOVazioActive = false,
   hasZykExtraAttack = false,
   actionLabel,
@@ -77,6 +85,7 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
   onClick,
   onInspect,
 }) => {
+  const [structureModel] = useStructureBorderModel();
   const [imageError, setImageError] = useState(false);
 
   const isDivineDanielArt = isDivineDanielCard(card);
@@ -87,11 +96,14 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
 
   const elementCfg = ELEMENT_CONFIG[card.element] || ELEMENT_CONFIG.Neutro;
   const isSkill = card.type === 'skill';
+  const isStructure = card.type === 'structure';
   const isCosmic = card.element === 'Cósmico';
   const forged = getForgedPalette(card.tier, {
     isLevel2: !isSkill && card.level === 2,
     isFugaz: card.isFugaz,
     isSkill,
+    isStructure,
+    structureModel,
   });
 
   const artCandidates = getCardArtCandidates(card.templateId, {
@@ -183,7 +195,7 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
           ? `${card.name} (Defendendo ${assignedToAttackerName})`
           : card.name
       }
-      className={`group relative ${sizeClass} rounded-xl p-[2px] overflow-hidden select-none shrink-0 transition-all duration-150 cursor-pointer active:scale-95 ${stateRingClass} ${
+      className={`group relative ${sizeClass} rounded-[3px] p-[2px] overflow-hidden select-none shrink-0 transition-all duration-150 cursor-pointer active:scale-95 ${stateRingClass} ${
         hasBerserker ? 'berserker-immortal-frame' : ''
       }`}
       style={{
@@ -195,7 +207,7 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
       }}
     >
       <div
-        className="relative w-full h-full rounded-[10px] overflow-hidden bg-stone-950 flex flex-col justify-between"
+        className="relative w-full h-full rounded-[2px] overflow-hidden bg-stone-950 flex flex-col justify-between"
         style={{
           border: `1px solid ${
             hasCheckMateKing
@@ -209,15 +221,15 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
         {hasBerserker && (
           <div
             aria-hidden="true"
-            className="berserker-immortal-inner-blaze pointer-events-none absolute inset-0 z-15 rounded-[10px] border border-amber-300/90 shadow-[inset_0_0_14px_rgba(220,38,38,0.72),inset_0_0_6px_rgba(251,191,36,0.85)]"
+            className="berserker-immortal-inner-blaze pointer-events-none absolute inset-0 z-15 rounded-[2px] border border-amber-300/90 shadow-[inset_0_0_14px_rgba(220,38,38,0.72),inset_0_0_6px_rgba(251,191,36,0.85)]"
           />
         )}
         {hasCheckMateKing && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-15 rounded-[10px] overflow-hidden"
+            className="pointer-events-none absolute inset-0 z-15 rounded-[2px] overflow-hidden"
           >
-            <div className="checkmate-king-aura absolute inset-0 rounded-[10px] border border-amber-300/95 shadow-[inset_0_0_16px_rgba(220,38,38,0.85),inset_0_0_8px_rgba(251,191,36,0.88)] bg-gradient-to-b from-red-600/20 via-transparent to-amber-500/20" />
+            <div className="checkmate-king-aura absolute inset-0 rounded-[2px] border border-amber-300/95 shadow-[inset_0_0_16px_rgba(220,38,38,0.85),inset_0_0_8px_rgba(251,191,36,0.88)] bg-gradient-to-b from-red-600/20 via-transparent to-amber-500/20" />
             <div className="absolute inset-x-0 top-[24%] flex items-center justify-center">
               <svg viewBox="0 0 100 100" className="checkmate-reticle-spin w-11 h-11 drop-shadow-[0_0_6px_rgba(220,38,38,0.9)]">
                 <circle cx="50" cy="50" r="38" fill="none" stroke="#ef4444" strokeWidth="3.2" strokeOpacity="0.88" />
@@ -237,13 +249,122 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
               </svg>
             </div>
             <div className="absolute inset-x-0.5 top-[50%] flex justify-center">
-              <span className="checkmate-banner-pulse px-1 py-0.5 rounded bg-red-950/95 border border-amber-300/95 text-[6px] font-serif font-black text-amber-200 uppercase tracking-tight whitespace-nowrap shadow-[0_0_8px_rgba(220,38,38,0.9)]">
+              <span className="checkmate-banner-pulse px-1 py-0.5 rounded-[2px] bg-red-950/95 border border-amber-300/95 text-[6px] font-serif font-black text-amber-200 uppercase tracking-tight whitespace-nowrap shadow-[0_0_8px_rgba(220,38,38,0.9)]">
                 ♚ O REI
               </span>
             </div>
           </div>
         )}
-        <CardFiligreeCorners color={forged.filigreeStroke} sizeClass="w-2.5 h-2.5" />
+        {/* AURA SOLAR DE HYLZ (+25% Dano em aliados de Fogo) */}
+        {isHylzFireBuffed && card.hp > 0 && card.type === 'unit' && (
+          <div className="pointer-events-none absolute inset-0 z-[26] overflow-visible rounded-[3px]" aria-hidden="true">
+            <div
+              className="hylz-solar-card-aura absolute inset-0 rounded-[3px] border border-amber-300/80"
+              style={{
+                background:
+                  'radial-gradient(ellipse at 50% 88%, rgba(251, 146, 60, 0.24) 0%, rgba(250, 204, 21, 0.08) 48%, transparent 76%)',
+              }}
+            />
+            <span
+              className="hylz-solar-spark absolute bottom-7 left-1 w-[4px] h-[4px] rounded-full bg-gradient-to-t from-orange-500 via-amber-300 to-yellow-100 shadow-[0_0_6px_rgba(251,191,36,0.95)]"
+              style={{ animationDelay: '0s', ['--spark-drift' as string]: '-3px' }}
+            />
+            <span
+              className="hylz-solar-spark absolute bottom-6 right-1.5 w-[4px] h-[4px] rounded-full bg-gradient-to-t from-red-500 via-orange-400 to-yellow-100 shadow-[0_0_6px_rgba(249,115,22,0.95)]"
+              style={{ animationDelay: '0.55s', ['--spark-drift' as string]: '4px' }}
+            />
+            <span
+              className="hylz-solar-spark absolute bottom-9 left-[45%] w-[3.5px] h-[3.5px] rounded-full bg-yellow-200 shadow-[0_0_5px_rgba(254,240,138,0.95)]"
+              style={{ animationDelay: '1.1s', ['--spark-drift' as string]: '-2px' }}
+            />
+            <div className="hylz-solar-badge-pulse absolute bottom-[27px] right-0.5 flex items-center gap-0.5 px-1 py-0.5 rounded-[2px] bg-gradient-to-r from-amber-950/95 via-orange-900/95 to-red-950/95 border border-amber-300/95 shadow-[0_0_8px_rgba(249,115,22,0.9)]">
+              <svg viewBox="0 0 24 24" className="hylz-solar-sun-spin w-2 h-2 shrink-0">
+                <circle cx="12" cy="12" r="4.5" fill="#fef08a" stroke="#f97316" strokeWidth="1.5" />
+                <g stroke="#fde047" strokeWidth="2" strokeLinecap="round">
+                  <line x1="12" y1="1.5" x2="12" y2="5" />
+                  <line x1="12" y1="19" x2="12" y2="22.5" />
+                  <line x1="1.5" y1="12" x2="5" y2="12" />
+                  <line x1="19" y1="12" x2="22.5" y2="12" />
+                </g>
+              </svg>
+              <span className="font-mono font-black text-[6px] text-amber-200 leading-none">+25%</span>
+            </div>
+          </div>
+        )}
+        {/* FORJA PRIMORDIAL — Progresso da Têmpera (Mobile) */}
+        {isStructure && isForjaPrimordialCard(card) && card.hp > 0 && (() => {
+          const targetSpec = getMythicWeaponSpecByClass(card.forjaTargetClass);
+          const progress = Math.max(0, card.forjaTemperProgress ?? 0);
+          const target = card.forjaTemperTarget || FORJA_TEMPER_ROUNDS;
+          return (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0.5 bottom-[26px] z-[27] flex items-center justify-center"
+            >
+              <div
+                className={`px-1 py-0.5 rounded-[2px] border flex items-center gap-0.5 shadow ${
+                  !targetSpec ? 'bg-amber-950/95 border-amber-300/90 animate-pulse' : 'bg-stone-950/92'
+                }`}
+                style={
+                  targetSpec
+                    ? { borderColor: `${targetSpec.accentHex}cc`, boxShadow: `0 0 8px ${targetSpec.accentHex}66` }
+                    : undefined
+                }
+              >
+                <span className="text-[6.5px] font-mono font-black leading-none text-amber-100 whitespace-nowrap">
+                  {targetSpec ? `⚒️${targetSpec.icon} ${progress}/${target}` : '⚒️ FORJAR'}
+                </span>
+              </div>
+            </div>
+          );
+        })()}
+        {/* ARMA MÍTICA VINCULADA (Mobile) */}
+        {!isSkill && !isStructure && card.mythicWeaponId && card.hp > 0 && (() => {
+          const wSpec = getMythicWeaponSpecById(card.mythicWeaponId);
+          if (!wSpec) return null;
+          const isAff = Boolean(card.mythicWeaponAffinityActive);
+          return (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[27] rounded-[2px] overflow-hidden"
+            >
+              <div
+                className="absolute inset-0 rounded-[2px]"
+                style={{
+                  boxShadow: isAff
+                    ? `inset 0 0 12px ${wSpec.accentHex}99, inset 0 0 5px rgba(253,224,71,0.8)`
+                    : `inset 0 0 8px ${wSpec.accentHex}66`,
+                }}
+              />
+              <div
+                className="absolute bottom-[27px] left-0.5 px-1 py-0.5 rounded-[2px] border flex items-center gap-0.5 shadow"
+                style={{
+                  backgroundColor: 'rgba(12, 10, 18, 0.92)',
+                  borderColor: isAff ? '#fde047' : `${wSpec.accentHex}cc`,
+                }}
+              >
+                <span className="text-[7px] leading-none">{wSpec.secondaryRune}</span>
+                {isAff && <span className="text-[6px] leading-none text-yellow-200 font-black">✨</span>}
+              </div>
+            </div>
+          );
+        })()}
+        {isStructure ? (
+          <StructureCardFrame
+            model={structureModel}
+            accentColor={forged.filigreeStroke}
+            glowColor={forged.filigreeGlow}
+            size="xs"
+          />
+        ) : isSkill ? (
+          <SkillGrimoireFrame
+            color={forged.filigreeStroke}
+            glowColor={forged.filigreeGlow}
+            size="xs"
+          />
+        ) : (
+          <CardFiligreeCorners color={forged.filigreeStroke} sizeClass="w-2.5 h-2.5" />
+        )}
 
         {/* Background Art Layer */}
         <div className="absolute inset-0 bg-gradient-to-b from-stone-900 via-stone-950 to-black">
@@ -284,10 +405,18 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
             </span>
             <span
               className="w-3.5 h-3.5 rounded bg-black/80 border border-white/20 flex items-center justify-center text-[8px] leading-none shrink-0"
-              title={isSkill ? speedMeta.label : card.element}
+              title={isSkill ? speedMeta.label : isStructure ? `Estrutura · ${card.element}` : card.element}
             >
               {isSkill ? (card.speed === 'lenta' ? '⏳' : '🌪️') : elementCfg.icon}
             </span>
+            {isStructure && (
+              <span
+                className="px-1 py-[1px] rounded bg-amber-950/95 border border-amber-400/70 text-amber-200 text-[6.5px] font-black leading-none shadow"
+                title="Carta de Estrutura"
+              >
+                🏛️
+              </span>
+            )}
             {!isSkill && card.level === 2 && (
               <span
                 className="px-1 py-[1px] rounded bg-amber-400 text-stone-950 text-[7px] font-black leading-none shadow"
@@ -458,7 +587,53 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
                 </div>
               </div>
             );
-          })() : (
+          })() : isStructure ? (
+            <div
+              className="w-full grid grid-cols-2 gap-1 rounded-md px-1 py-[2px] font-mono tabular-nums border"
+              style={{
+                backgroundColor: forged.statWellBg,
+                borderColor: forged.statWellBorder,
+              }}
+            >
+              {/* HP */}
+              <div
+                className="relative flex flex-col items-center leading-none"
+                title={`Vida da Estrutura: ${card.hp}/${card.maxHp}`}
+              >
+                <span className="text-[5.5px] font-sans font-bold uppercase text-amber-200/80">
+                  ❤️ VIDA
+                </span>
+                <span
+                  className={`text-[8.5px] sm:text-[9.5px] font-black ${
+                    isDamaged ? 'text-rose-400' : 'text-emerald-300'
+                  }`}
+                >
+                  {card.hp}
+                </span>
+              </div>
+
+              {/* POD */}
+              <div
+                className="relative flex flex-col items-center leading-none"
+                title={`Poder da Estrutura: ${effectivePower}`}
+              >
+                <span className="text-[5.5px] font-sans font-bold uppercase text-amber-200/80">
+                  ⚡ POD
+                </span>
+                <span
+                  className={`text-[8.5px] sm:text-[9.5px] font-black ${
+                    votoSilencioActive && card.votoSilencioSavedPower !== undefined
+                      ? 'text-stone-400'
+                      : isBuffedPow
+                      ? 'text-fuchsia-300'
+                      : 'text-amber-200'
+                  }`}
+                >
+                  {effectivePower}
+                </span>
+              </div>
+            </div>
+          ) : (
             <div
               className="w-full grid grid-cols-3 gap-[2px] rounded-md px-[2px] py-[2px] font-mono tabular-nums border"
               style={{
@@ -492,6 +667,8 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
                 className={`relative flex flex-col items-center leading-none rounded ${
                   (isValtraxDragonBuffed || isValtraxSelfShieldBuffed) && !isCosmic
                     ? 'valtrax-atk-buff-well bg-orange-950/45'
+                    : isHylzFireBuffed && !isCosmic
+                    ? 'hylz-atk-buff-well bg-amber-950/45'
                     : isSynElectricBuffed && !isCosmic
                     ? 'syn-atk-buff-well bg-yellow-950/40'
                     : isMiltonTelluricBuffed
@@ -503,6 +680,8 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
                     ? `Ataque: ${card.atk} (🛡️🔥 Valtrax Escudo: +${getValtraxShieldDamageBonus(card).bonusPercent}% Dano)`
                     : isValtraxDragonBuffed && !isCosmic
                     ? `Ataque: ${card.atk} (🐉🔥 Valtrax: +20% Dano Dracônico)`
+                    : isHylzFireBuffed && !isCosmic
+                    ? `Ataque: ${card.atk} (☀️🔥 Hylz, o Ídolo do Sol: +25% Dano Solar)`
                     : isSynElectricBuffed && !isCosmic
                     ? `Ataque: ${card.atk} (⚡ Syn: +30% Dano Elétrico)`
                     : isMiltonTelluricBuffed
@@ -510,7 +689,7 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
                     : 'Ataque'
                 }
               >
-                {(isValtraxDragonBuffed || isValtraxSelfShieldBuffed) && !isCosmic && (
+                {(isValtraxDragonBuffed || isValtraxSelfShieldBuffed || isHylzFireBuffed) && !isCosmic && (
                   <div className="pointer-events-none absolute -inset-1 z-30 overflow-visible" aria-hidden="true">
                     <span className="valtrax-ember-a absolute -top-0.5 -left-0.5 w-[4.5px] h-[4.5px] rounded-full bg-gradient-to-br from-yellow-200 via-orange-500 to-red-700 border border-amber-200/85 shadow-[0_0_5px_rgba(249,115,22,0.95)]" />
                     <span
@@ -523,7 +702,7 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
                     />
                   </div>
                 )}
-                {isMiltonTelluricBuffed && !((isValtraxDragonBuffed || isValtraxSelfShieldBuffed) && !isCosmic) && (
+                {isMiltonTelluricBuffed && !((isValtraxDragonBuffed || isValtraxSelfShieldBuffed || isHylzFireBuffed) && !isCosmic) && (
                   <div className="pointer-events-none absolute -inset-1 z-30 overflow-visible" aria-hidden="true">
                     <span className="milton-pebble-a absolute -top-0.5 -left-0.5 w-[4.5px] h-[4px] rounded-[40%_60%_55%_45%] bg-gradient-to-br from-amber-300 via-stone-400 to-stone-700 border border-lime-300/80 shadow-[0_0_4px_rgba(163,230,53,0.9)]" />
                     <span
@@ -541,6 +720,8 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
                   className={`text-[8px] sm:text-[9px] font-black ${
                     (isValtraxDragonBuffed || isValtraxSelfShieldBuffed) && !isCosmic
                       ? 'text-orange-300'
+                      : isHylzFireBuffed && !isCosmic
+                      ? 'text-amber-300'
                       : isSynElectricBuffed && !isCosmic
                       ? 'text-yellow-300'
                       : isMiltonTelluricBuffed

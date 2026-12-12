@@ -220,6 +220,21 @@ export const RulesModal: React.FC<RulesModalProps> = ({
             <p className="text-[11px] text-stone-400 pt-1">
               • <strong>Limite de Invocação (Unidades):</strong> Até 2 cartas de unidade por rodada (0 Mana). Mesa suporta até 5 unidades (ou 6 com Gohr).
             </p>
+            <div className="p-2.5 rounded-lg bg-[#221912]/70 border border-[#c99a5b]/45 space-y-1 text-[11px] text-[#f2dfc4]">
+              <div className="font-bold text-[#e6be83] flex items-center gap-1.5">
+                <span>🏛️</span>
+                <span>Cartas de Estrutura (Pedestal Exclusivo · Suporte de Mesa)</span>
+              </div>
+              <p className="text-[#e7d4b8]/90 leading-relaxed">
+                Estruturas possuem apenas <strong>Vida</strong>, <strong>Poder</strong>, Classe, Tier e um <strong>Efeito Único</strong>. Ocupam um <strong>espaço exclusivo na mesa</strong> (não consomem vagas de unidades), com limite de <strong>1 Estrutura ativa por jogador</strong> e <strong>1 invocação por rodada</strong> (independente do limite de invocação de unidades e sem custo de Mana de Habilidade).
+              </p>
+              <p className="text-[10.5px] text-[#d9c19c]/85">
+                • <strong>Combate &amp; Destruição:</strong> Estruturas não atacam, não defendem e não podem ser atacadas diretamente por unidades — só sofrem dano ou destruição por <strong>habilidades e efeitos de dano em área ou alvo</strong>. Para erguer uma nova Estrutura, o jogador pode demolir a atual pelo botão manual ou confirmar a substituição automática ao invocar outra. Limite de <strong>até 2 Estruturas</strong> por baralho.
+              </p>
+              <p className="text-[10.5px] text-[#d9c19c]/85">
+                • <strong>Buffs &amp; Melhorias:</strong> Estruturas <strong>não podem ser escolhidas</strong> como alvo de buffs diretos de unidades ou habilidades. Apenas <strong>efeitos aplicados a todos os aliados ao mesmo tempo</strong> (buffs globais/em área) também fortalecem Estruturas.
+              </p>
+            </div>
             <p className="text-[11px] text-stone-400">
               • <strong>Mão Inicial & Compra de Cartas:</strong> Na mão inicial, <strong>1 carta de Tier 1 tem 100% de chance</strong> garantida, <strong>1 carta de Tier 1 adicional tem 50% de chance</strong>, e as demais são aleatórias. Em cada rodada, 1 carta é comprada automaticamente e outra pode ser comprada manualmente.
             </p>

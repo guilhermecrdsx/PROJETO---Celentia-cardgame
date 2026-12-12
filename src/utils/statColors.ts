@@ -36,6 +36,7 @@ export function getCardStatColors(
     isValtraxDragonBuffed?: boolean;
     isValtraxSelfShieldBuffed?: boolean;
     isSynElectricBuffed?: boolean;
+    isHylzFireBuffed?: boolean;
   }
 ): CardStatColors {
   const lookupId = card.isRevealedFaleziel
@@ -95,6 +96,9 @@ export function getCardStatColors(
   } else if ((Boolean(options?.isValtraxDragonBuffed) || Boolean(options?.isValtraxSelfShieldBuffed)) && !isCosmic) {
     atkState = 'buffed';
     atkClass = 'text-orange-300';
+  } else if (Boolean(options?.isHylzFireBuffed) && !isCosmic) {
+    atkState = 'buffed';
+    atkClass = 'text-amber-300';
   } else if (Boolean(options?.isSynElectricBuffed) && !isCosmic) {
     atkState = 'buffed';
     atkClass = 'text-yellow-300';
@@ -117,7 +121,7 @@ export function getCardStatColors(
   if (effectiveDisplayedPower < origPower) {
     powerState = 'debuffed';
     powerClass = 'text-red-500';
-  } else if (Boolean(options?.isValtraxDragonBuffed) && isCosmic) {
+  } else if ((Boolean(options?.isValtraxDragonBuffed) || Boolean(options?.isHylzFireBuffed)) && isCosmic) {
     powerState = 'buffed';
     powerClass = 'text-orange-300';
   } else if (effectiveDisplayedPower > origPower) {

@@ -147,7 +147,7 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
 }) => {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>('');
-  const [selectedType, setSelectedType] = useState<'all' | 'unit' | 'skill'>('all');
+  const [selectedType, setSelectedType] = useState<'all' | 'unit' | 'structure' | 'skill'>('all');
   const [selectedSkillFilter, setSelectedSkillFilter] = useState<'all' | 'rapida' | 'lenta' | 'fugaz'>('all');
   const [selectedElement, setSelectedElement] = useState<ElementType | 'all'>('all');
   const [selectedTier, setSelectedTier] = useState<TierType | 'all'>('all');
@@ -227,6 +227,7 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
       if (catalogScope !== 'testing_t1' && isManaMode && poolScope === 'curated' && !CURATED_MANA_CARD_ID_SET.has(template.id)) return false;
 
       if (selectedType === 'unit' && template.type !== 'unit') return false;
+      if (selectedType === 'structure' && template.type !== 'structure') return false;
       if (selectedType === 'skill' && template.type !== 'skill') return false;
 
       if (selectedSkillFilter !== 'all') {
@@ -838,6 +839,19 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
             </button>
             <button
               onClick={() => {
+                setSelectedType('structure');
+                setSelectedSkillFilter('all');
+              }}
+              className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer ${
+                selectedType === 'structure'
+                  ? 'bg-[#c99a5b] text-stone-950 shadow'
+                  : 'bg-stone-900 hover:bg-stone-800 text-stone-300 border border-white/10'
+              }`}
+            >
+              🏛️ Estruturas
+            </button>
+            <button
+              onClick={() => {
                 setSelectedType('skill');
                 setSelectedSkillFilter('all');
               }}
@@ -998,7 +1012,7 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
                   <div className="text-[10px] text-stone-400 font-mono">
                     Tier {template.tier}
                     {template.type === 'skill' ? ` · ${getSkillManaCost(template)}◆ Mana` : ''} · {template.element} ·{' '}
-                    {template.type === 'unit' ? 'Unidade' : 'Habilidade'}
+                    {template.type === 'unit' ? 'Unidade' : template.type === 'structure' ? 'Estrutura' : 'Habilidade'}
                   </div>
                   {previewCard.effectDescription && (
                     <div className="mt-1.5 p-2 rounded-xl bg-stone-950/70 border border-stone-800/80">
@@ -1022,7 +1036,7 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
                     >
                       <Plus size={12} /> Para a Mão
                     </button>
-                    {template.type === 'unit' ? (
+                    {template.type === 'unit' || template.type === 'structure' ? (
                       <button
                         onClick={() => {
                           const newInst = buildInstance(template);
@@ -1030,7 +1044,8 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
                         }}
                         className="py-1.5 px-2 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-200 border border-amber-500/35 text-[10px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer"
                       >
-                        <Sparkles size={12} className="text-amber-400" /> Invocar Aliado
+                        <Sparkles size={12} className="text-amber-400" />{' '}
+                        {template.type === 'structure' ? 'Erguer Aliada' : 'Invocar Aliado'}
                       </button>
                     ) : (
                       <button
@@ -1060,7 +1075,7 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
                         <Plus size={11} /> Mão Inimiga
                       </button>
                     )}
-                    {template.type === 'unit' && onSummonCardToEnemyBoard && (
+                    {(template.type === 'unit' || template.type === 'structure') && onSummonCardToEnemyBoard && (
                       <button
                         onClick={() => {
                           const newInst = buildInstance(template);
@@ -1068,7 +1083,8 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
                         }}
                         className="py-1.5 px-2 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 text-rose-200 border border-rose-500/40 text-[10px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer"
                       >
-                        <Sparkles size={11} /> Mesa Inimiga
+                        <Sparkles size={11} />{' '}
+                        {template.type === 'structure' ? 'Estrutura Rival' : 'Mesa Inimiga'}
                       </button>
                     )}
                   </div>

@@ -6,6 +6,8 @@ import { createCardInstance } from '../logic/deckFactory';
 import { roundGameValue } from '../logic/combat';
 import { ELEMENT_CONFIG, KINGDOM_THEMES, TIER_CONFIG, CONDITION_PILL_CONFIG, getCardArtPrimaryId, getCardArtCandidates, advanceCardArtFallback, getThematicCardArt } from '../utils/cardVisuals';
 import { CardModal } from './CardModal';
+import { CardFiligreeCorners, SkillGrimoireFrame, StructureCardFrame } from './CardFiligreeSVG';
+import { getForgedPalette, useStructureBorderModel } from '../utils/cardForgeTheme';
 import { FormattedCardDescription } from './FormattedCardDescription';
 import { sound } from '../services/soundEffects';
 import {
@@ -99,6 +101,27 @@ const LEVEL_2_OVERRIDES: Record<
 
 function getCalculatedCombatStats(card: CardTemplate) {
   if (card.type === 'skill') return null;
+  if (card.type === 'structure') {
+    const elem = card.element;
+    const extraHp =
+      elem === 'Telúrico' || elem === 'Terra'
+        ? roundGameValue(card.power * 0.75)
+        : elem === 'Água'
+        ? roundGameValue(card.power * 0.5)
+        : elem === 'Gelo'
+        ? roundGameValue(card.power * 0.2)
+        : 0;
+    const totalHp = (elem === 'Cósmico' ? card.sapience ?? card.hp : card.hp) + extraHp;
+    return {
+      hp: totalHp,
+      extraHp,
+      atk: 0,
+      power: card.power,
+      effectiveDmg: 0,
+      effectiveLife: totalHp,
+      formulaHint: `Estrutura · Vida: ${totalHp} · Poder: ${card.power} (Suporte de mesa, sem Ataque)`,
+    };
+  }
   const elem = card.element;
   if (elem === 'Cósmico') {
     const sap = card.sapience ?? card.hp;
@@ -246,9 +269,10 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
   const [selectedKingdom, setSelectedKingdom] = useState<'all' | KingdomType>('all');
   const [selectedElement, setSelectedElement] = useState<'all' | ElementType>(initialElement);
   const [selectedTier, setSelectedTier] = useState<number | 'all'>('all');
-  const [selectedCategory, setSelectedCategory] = useState<'all' | 'unit' | 'skill' | 'archangel' | 'legendary'>('all');
+  const [selectedCategory, setSelectedCategory] = useState<'all' | 'unit' | 'structure' | 'skill' | 'archangel' | 'legendary'>('all');
   const [viewMode, setViewMode] = useState<'detailed' | 'art_showcase'>('detailed');
   const [searchQuery, setSearchQuery] = useState('');
+  const [structureModel] = useStructureBorderModel();
   const [inspectedTemplate, setInspectedTemplate] = useState<{ card: CardTemplate; level?: 1 | 2 } | null>(null);
   const [cardLevels, setCardLevels] = useState<Record<string, 1 | 2>>({});
   const [failedArtIds, setFailedArtIds] = useState<Record<string, boolean>>({});
@@ -295,6 +319,7 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
         }
       }
       if (selectedCategory === 'unit' && card.type !== 'unit') return false;
+      if (selectedCategory === 'structure' && card.type !== 'structure') return false;
       if (selectedCategory === 'skill' && card.type !== 'skill') return false;
       if (selectedCategory === 'archangel' && !card.isArchangel) return false;
       if (selectedCategory === 'legendary' && card.tier !== 5) return false;
@@ -492,6 +517,7 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
                   [
                     { id: 'all', label: 'Todas' },
                     { id: 'unit', label: '⚔️ Unidades' },
+                    { id: 'structure', label: '🏛️ Estruturas' },
                     { id: 'skill', label: '📜 Habilidades' },
                     { id: 'archangel', label: '🪽 Arcanjos' },
                     { id: 'legendary', label: '👑 Lendárias (T5)' },
@@ -616,6 +642,7 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
               >
                 {filteredCards.map((card) => {
                   const isSpell = card.type === 'skill';
+                  const isStructure = card.type === 'structure';
                   const isCosmic = card.element === 'Cósmico';
                   const hasLvl2 =
                     !isSpell &&
@@ -655,7 +682,7 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
                   const isArtFailed = Boolean(failedArtIds[primaryArtId]) || !initialSrc;
                   const thematicArt = getThematicCardArt(card.id, card.element, isSpell);
                   const unlockRoundText =
-                    card.element === 'Divino' && card.type === 'unit'
+                    card.element === 'Divino' && card.type !== 'skill'
                       ? card.tier === 1
                         ? 'Rodada 1 (Divino)'
                         : card.tier === 2
@@ -673,6 +700,13 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
                     }
                   };
 
+                  const forged = getForgedPalette(card.tier, {
+                    isLevel2: isLvl2Active,
+                    isSkill: isSpell,
+                    isStructure,
+                    structureModel,
+                  });
+
                   // MODE 2: ART SHOWCASE (Vitrine de Arte Absoluta)
                   if (viewMode === 'art_showcase') {
                     return (
@@ -682,32 +716,51 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
                           sound.playDraw();
                           setInspectedTemplate({ card, level: activeLvl });
                         }}
-                        className="group relative flex flex-col rounded-2xl overflow-hidden bg-[#13111c] border-2 transition-all duration-200 cursor-pointer hover:-translate-y-1.5 shadow-xl"
+                        className="group relative flex flex-col rounded-[3px] p-[2.5px] overflow-hidden transition-all duration-200 cursor-pointer hover:-translate-y-1.5 shadow-xl"
                         style={{
-                          borderColor: isLvl2Active ? '#fbbf24' : tierCfg.color,
-                          boxShadow:
-                            card.tier === 6
-                              ? `0 10px 30px rgba(0,0,0,0.85), 0 0 22px ${tierCfg.glowShadow}, 0 0 35px rgba(56,189,248,0.4)`
-                              : card.tier === 5
-                              ? `0 10px 25px rgba(0,0,0,0.85), 0 0 16px ${tierCfg.glowShadow}`
-                              : '0 10px 25px rgba(0,0,0,0.85)',
+                          background: forged.outerMetalGradient,
+                          boxShadow: forged.bezelShadow,
                         }}
                       >
+                        <div
+                          className="relative flex flex-col flex-1 rounded-[2px] overflow-hidden bg-[#13111c]"
+                          style={{ border: `1px solid ${forged.innerFrameBorder}` }}
+                        >
+                          {isStructure ? (
+                            <StructureCardFrame
+                              model={structureModel}
+                              accentColor={forged.filigreeStroke}
+                              glowColor={forged.filigreeGlow}
+                              size="sm"
+                            />
+                          ) : isSpell ? (
+                            <SkillGrimoireFrame
+                              color={forged.filigreeStroke}
+                              glowColor={forged.filigreeGlow}
+                              size="sm"
+                            />
+                          ) : (
+                            <CardFiligreeCorners
+                              color={forged.filigreeStroke}
+                              glowColor={forged.filigreeGlow}
+                              sizeClass="w-3.5 h-3.5"
+                            />
+                          )}
                         {/* Square 1:1 Uncropped Artwork Container */}
                         <div className="relative w-full aspect-square bg-[#09080d] overflow-hidden flex items-center justify-center">
                           {isArtFailed ? (
                             <div
                               className={`w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br ${thematicArt.backdropClass} relative p-4`}
                             >
-                              <div className={`absolute inset-3 rounded-xl border ${thematicArt.ringColor} pointer-events-none`} />
+                              <div className={`absolute inset-3 rounded-[2px] border ${thematicArt.ringColor} pointer-events-none`} />
                               <span className="absolute top-10 right-4 text-lg opacity-50 pointer-events-none">{thematicArt.secondaryRune}</span>
                               <div
-                                className={`w-16 h-16 rounded-2xl bg-black/50 border ${thematicArt.ringColor} flex items-center justify-center text-4xl shadow-2xl`}
+                                className={`w-16 h-16 rounded-[3px] bg-black/50 border ${thematicArt.ringColor} flex items-center justify-center text-4xl shadow-2xl`}
                                 style={{ boxShadow: `0 0 24px ${thematicArt.glowColor}` }}
                               >
                                 {thematicArt.icon}
                               </div>
-                              <span className={`px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-widest border bg-black/55 text-white ${thematicArt.ringColor}`}>
+                              <span className={`px-2.5 py-0.5 rounded-[2px] text-[10px] font-mono font-bold uppercase tracking-widest border bg-black/55 text-white ${thematicArt.ringColor}`}>
                                 {thematicArt.tagLabel}
                               </span>
                             </div>
@@ -735,8 +788,20 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
                               TIER {card.tier}
                             </span>
 
-                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border backdrop-blur-md shadow ${elemCfg.bgBadge} ${elemCfg.textBadge} ${elemCfg.border}`}>
-                              {isSpell ? (card.speed === 'lenta' ? '⏳ Lenta' : '🌪️ Rápida') : `${elemCfg.icon} ${elemCfg.name}`}
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border backdrop-blur-md shadow ${
+                                isStructure
+                                  ? 'bg-[#2a1f16]/95 text-[#e9c896] border-[#c99a5b]/70'
+                                  : `${elemCfg.bgBadge} ${elemCfg.textBadge} ${elemCfg.border}`
+                              }`}
+                            >
+                              {isSpell
+                                ? card.speed === 'lenta'
+                                  ? '⏳ Lenta'
+                                  : '🌪️ Rápida'
+                                : isStructure
+                                ? `🏛️ Estrutura · ${elemCfg.name}`
+                                : `${elemCfg.icon} ${elemCfg.name}`}
                             </span>
                           </div>
 
@@ -767,7 +832,12 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
                               <span className="text-[10px] text-stone-400 shrink-0">{kingdomCfg.crest}</span>
                             </div>
                             {combatStats ? (
-                              isCosmic ? (
+                              isStructure ? (
+                                <div className="flex items-center justify-between text-[10px] font-mono tabular-nums pb-1 border-b border-[#c99a5b]/30">
+                                  <span className="text-emerald-400 font-bold">❤️ {combatStats.hp} Vida</span>
+                                  <span className="text-amber-300 font-bold">⚡ {combatStats.power} Poder</span>
+                                </div>
+                              ) : isCosmic ? (
                                 <div className="flex items-center justify-between text-[10px] font-mono text-indigo-300 pb-1 border-b border-stone-800/80">
                                   <span>🔮 {combatStats.hp} Sapiência</span>
                                   <span className="text-amber-300">⚡ {combatStats.power} Poder</span>
@@ -792,6 +862,7 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
                             hideLevelRequirement={true}
                           />
                         </div>
+                        </div>
                       </div>
                     );
                   }
@@ -804,26 +875,54 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
                         sound.playDraw();
                         setInspectedTemplate({ card, level: activeLvl });
                       }}
-                      className="group relative flex flex-col rounded-2xl overflow-hidden bg-gradient-to-b from-[#191724] via-[#13111b] to-[#0c0b12] border-2 transition-all duration-200 cursor-pointer hover:-translate-y-1 shadow-xl"
+                      className="group relative flex flex-col rounded-[3px] p-[2.5px] overflow-hidden transition-all duration-200 cursor-pointer hover:-translate-y-1 shadow-xl"
                       style={{
-                        borderColor: isLvl2Active ? '#fbbf24' : tierCfg.color,
-                        boxShadow: isLvl2Active
-                          ? '0 12px 30px rgba(0,0,0,0.9), 0 0 22px rgba(251,191,36,0.45)'
-                          : card.tier === 6
-                          ? `0 10px 30px rgba(0,0,0,0.85), 0 0 22px ${tierCfg.glowShadow}, 0 0 35px rgba(56,189,248,0.4)`
-                          : card.tier === 5
-                          ? `0 10px 28px rgba(0,0,0,0.85), 0 0 16px ${tierCfg.glowShadow}`
-                          : '0 10px 28px rgba(0,0,0,0.85)',
+                        background: forged.outerMetalGradient,
+                        boxShadow: forged.bezelShadow,
                       }}
                     >
+                      <div
+                        className="relative flex flex-col flex-1 rounded-[2px] overflow-hidden bg-gradient-to-b from-[#191724] via-[#13111b] to-[#0c0b12]"
+                        style={{ border: `1px solid ${forged.innerFrameBorder}` }}
+                      >
+                        {isStructure ? (
+                          <StructureCardFrame
+                            model={structureModel}
+                            accentColor={forged.filigreeStroke}
+                            glowColor={forged.filigreeGlow}
+                            size="sm"
+                          />
+                        ) : isSpell ? (
+                          <SkillGrimoireFrame
+                            color={forged.filigreeStroke}
+                            glowColor={forged.filigreeGlow}
+                            size="sm"
+                          />
+                        ) : (
+                          <CardFiligreeCorners
+                            color={forged.filigreeStroke}
+                            glowColor={forged.filigreeGlow}
+                            sizeClass="w-3.5 h-3.5"
+                          />
+                        )}
                       {/* 1. Card Header: Kingdom, Name & Tier */}
                       <div className="px-3.5 py-2.5 bg-gradient-to-b from-[#242031] to-[#161420] border-b border-stone-800 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <span
-                            className={`w-8 h-8 rounded-lg flex items-center justify-center text-base border shrink-0 ${elemCfg.bgBadge} ${elemCfg.border}`}
-                            title={isSpell ? 'Habilidade' : `Classe: ${elemCfg.name}`}
+                            className={`w-8 h-8 rounded-lg flex items-center justify-center text-base border shrink-0 ${
+                              isStructure
+                                ? 'bg-[#2a1f16] border-[#c99a5b]/70 text-[#e9c896]'
+                                : `${elemCfg.bgBadge} ${elemCfg.border}`
+                            }`}
+                            title={
+                              isSpell
+                                ? 'Habilidade'
+                                : isStructure
+                                ? `Estrutura · Classe: ${elemCfg.name}`
+                                : `Classe: ${elemCfg.name}`
+                            }
                           >
-                            {isSpell ? (card.speed === 'lenta' ? '⏳' : '🌪️') : elemCfg.icon}
+                            {isSpell ? (card.speed === 'lenta' ? '⏳' : '🌪️') : isStructure ? '🏛️' : elemCfg.icon}
                           </span>
                           <div className="min-w-0">
                             <h3
@@ -837,8 +936,14 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
                                 {kingdomCfg.crest} {kingdomCfg.name.replace('Reino de ', '')}
                               </span>
                               <span>·</span>
-                              <span className={`font-bold ${elemCfg.textBadge}`}>
-                                {isSpell ? (card.speed === 'lenta' ? 'Habilidade Lenta' : 'Habilidade Rápida') : elemCfg.name}
+                              <span className={`font-bold ${isStructure ? 'text-[#e5c088]' : elemCfg.textBadge}`}>
+                                {isSpell
+                                  ? card.speed === 'lenta'
+                                    ? 'Habilidade Lenta'
+                                    : 'Habilidade Rápida'
+                                  : isStructure
+                                  ? `Estrutura · ${elemCfg.name}`
+                                  : elemCfg.name}
                               </span>
                             </div>
                           </div>
@@ -970,7 +1075,28 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
                       {/* 3. Complete Stats Bar & Class Passive Calculation */}
                       {combatStats ? (
                         <div className="bg-[#15131f] border-b border-stone-800 px-3 py-2">
-                          {isCosmic ? (
+                          {isStructure ? (
+                            <div className="grid grid-cols-2 gap-2 text-center">
+                              <div className="bg-emerald-950/40 border border-[#c99a5b]/35 rounded-lg py-1 px-2 flex items-center justify-between">
+                                <span className="text-[10px] font-bold text-emerald-300 uppercase">❤️ Vida</span>
+                                <span className="font-mono font-black tabular-nums text-sm text-emerald-100">
+                                  {combatStats.hp}
+                                  {combatStats.extraHp > 0 ? (
+                                    <span
+                                      className="text-[9px] text-emerald-400 ml-0.5"
+                                      title={`Base ${card.hp} + ${combatStats.extraHp} Vida Extra de classe`}
+                                    >
+                                      *
+                                    </span>
+                                  ) : null}
+                                </span>
+                              </div>
+                              <div className="bg-amber-950/40 border border-[#c99a5b]/35 rounded-lg py-1 px-2 flex items-center justify-between">
+                                <span className="text-[10px] font-bold text-amber-300 uppercase">⚡ Poder</span>
+                                <span className="font-mono font-black tabular-nums text-sm text-amber-200">{combatStats.power}</span>
+                              </div>
+                            </div>
+                          ) : isCosmic ? (
                             <div className="grid grid-cols-2 gap-2 text-center">
                               <div className="bg-indigo-950/50 border border-indigo-500/30 rounded-lg py-1 px-2 flex items-center justify-between">
                                 <span className="text-[10px] font-bold text-indigo-300 uppercase">🔮 Sapiência</span>
@@ -1012,15 +1138,27 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
 
                           {/* Effective Combat Summary Line */}
                           <div className="mt-1.5 pt-1.5 border-t border-stone-800/80 flex items-center justify-between text-[10px] font-mono tabular-nums text-stone-300">
-                            <span>
-                              💥 Dano Efetivo: <strong className="text-amber-300">{isOSolLvl2 ? '∞' : combatStats.effectiveDmg}</strong>
-                            </span>
-                            <span>
-                              {isCosmic ? '🔮 Sapiência:' : '❤️ Vida Total:'}{' '}
-                              <strong className={isCosmic ? 'text-indigo-300' : 'text-emerald-300'}>
-                                {isOSolLvl2 ? '∞ (IMORTAL)' : combatStats.effectiveLife}
-                              </strong>
-                            </span>
+                            {isStructure ? (
+                              <>
+                                <span className="text-[#e2be89]">🏛️ Slot Exclusivo · Suporte</span>
+                                <span>
+                                  ❤️ Vida:{' '}
+                                  <strong className="text-emerald-300">{combatStats.effectiveLife}</strong>
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <span>
+                                  💥 Dano Efetivo: <strong className="text-amber-300">{isOSolLvl2 ? '∞' : combatStats.effectiveDmg}</strong>
+                                </span>
+                                <span>
+                                  {isCosmic ? '🔮 Sapiência:' : '❤️ Vida Total:'}{' '}
+                                  <strong className={isCosmic ? 'text-indigo-300' : 'text-emerald-300'}>
+                                    {isOSolLvl2 ? '∞ (IMORTAL)' : combatStats.effectiveLife}
+                                  </strong>
+                                </span>
+                              </>
+                            )}
                           </div>
                         </div>
                       ) : (
@@ -1065,6 +1203,7 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
                             )}
                           </div>
                         )}
+                      </div>
                       </div>
                     </div>
                   );
