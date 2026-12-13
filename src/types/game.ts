@@ -233,16 +233,22 @@ export interface CardInstance {
   // Carmen: escudo temporário (20 por 3 rodadas) rastreado separadamente de escudos permanentes
   carmenShieldAmount?: number;
   carmenShieldRoundsRemaining?: number;
-  // Forja Primordial: têmpera de 3 rodadas para forjar uma Arma Mítica da classe selecionada
+  // Forja Primordial: têmpera de 3 rodadas (apenas início de rodada), máx. 3 armas de classes aleatórias sem repetição por partida
   forjaTargetClass?: ElementType;
   forjaTemperProgress?: number;
   forjaTemperTarget?: number;
   forjaCompletedCount?: number;
+  forjaPendingBlessing?: boolean;
+  forjaExhausted?: boolean;
   // Arma Mítica vinculada a uma unidade (máx. 1 por unidade; qualquer classe pode equipar, mesma classe recebe Afinidade)
   mythicWeaponId?: string;
   mythicWeaponName?: string;
   mythicWeaponElement?: ElementType;
   mythicWeaponAffinityActive?: boolean;
+  blacksmithBlessingApplied?: boolean;
+  mythicWeaponRoundCounter?: number; // Contador periódico de rodadas (Orbe 2r, Espada Divina 3r, Montante Neutro 4r)
+  mythicNeutroCombatRoundsRemaining?: number; // Duração (1 rodada) dos Efeitos de Combate concedidos pelo Montante Neutro
+  mythicNeutroGrantedEffects?: ConditionEffect[]; // Lista exata dos efeitos temporários concedidos pelo Montante Neutro nesta ativação
 }
 
 export interface PlayerState {
@@ -282,6 +288,10 @@ export interface PlayerState {
   skillMana?: number; // Skill Mana Fractals: stored Reserve fractals (max 0 in R1-2, 1 in R3-4, 2 in R5+, + bonusMaxReserve)
   bonusMaxMana?: number; // Permanent bonus to Main Mana Fractal cap granted by card effects (always increases Main limit)
   bonusMaxReserve?: number; // Permanent bonus to Reserve/Recharge Mana Fractal cap (e.g., Árbitro do Cósmos +2)
+  // Forja Primordial — estado por partida (máx. 3 armas de 3 classes aleatórias distintas + Bênção do Ferreiro +50%)
+  forjaPlannedClasses?: ElementType[];
+  forjaForgedClasses?: ElementType[];
+  forjaBlacksmithBlessingActive?: boolean;
 }
 
 export type SummonRuleMode = 'classic' | 'mana';

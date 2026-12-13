@@ -117,7 +117,9 @@ export type UnitVfxType =
   | 'nelar_shadow_eclipse'
   | 'hylz_solar_core_detonation'
   | 'florelia_floral_bloom'
+  | 'forja_temper_charge'
   | 'forja_temper_complete'
+  | 'forja_blacksmith_blessing'
   | 'mythic_weapon_bind';
 
 export interface UnitVfxEvent {
@@ -148,6 +150,8 @@ export interface UnitVfxEvent {
     mythicWeaponShape?: string;
     mythicWeaponAccent?: string;
     mythicWeaponAffinity?: boolean;
+    forjaChargeCurrent?: number;
+    forjaChargeTarget?: number;
     sanielStats?: {
       hp: number;
       atk: number;
@@ -272,7 +276,9 @@ export const UNIT_VFX_DURATIONS: Record<UnitVfxType, number> = {
   nelar_shadow_eclipse: 1850,
   hylz_solar_core_detonation: 1950,
   florelia_floral_bloom: 1850,
+  forja_temper_charge: 1450,
   forja_temper_complete: 2600,
+  forja_blacksmith_blessing: 2450,
   mythic_weapon_bind: 2200,
 };
 
@@ -12248,6 +12254,344 @@ export const UnitAnimationsOverlay: React.FC<UnitAnimationsOverlayProps> = ({
                 : `⚔️ ${weaponName.toUpperCase()} VINCULADA!`),
             isAffinity ? '#fbbf24' : accentHex,
             isAffinity ? '#fef9c3' : '#f8fafc',
+            masterAlpha
+          );
+          break;
+        }
+
+        case 'forja_temper_charge': {
+          // FORJA PRIMORDIAL — NOVA CARGA DE TÊMPERA (1450ms)
+          // Fole incandescente + Martelada única na bigorna sobre a Forja + Chuva de 34 faíscas + Orbes de Carga (1/3 ou 2/3)
+          const accentHex = vfx.metadata?.mythicWeaponAccent || '#f59e0b';
+          const weaponEl = vfx.metadata?.mythicWeaponElement || 'Neutro';
+          const currCharge = Math.max(1, vfx.metadata?.forjaChargeCurrent ?? 1);
+          const totalCharges = Math.max(1, vfx.metadata?.forjaChargeTarget ?? 3);
+          const fx = src ? src.x : vw * 0.5;
+          const fy = src ? src.y : (vfx.ownerSide === 'opponent' ? vh * 0.25 : vh * 0.72);
+          const easeOutCubic = (x: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
+
+          // 1. Molten furnace aura pulsing behind the Forja card
+          const auraR = 76 + 34 * Math.sin(p * Math.PI);
+          const furnaceGrad = ctx.createRadialGradient(fx, fy, 6, fx, fy, auraR);
+          furnaceGrad.addColorStop(0, '#fef08a');
+          furnaceGrad.addColorStop(0.35, accentHex);
+          furnaceGrad.addColorStop(0.72, 'rgba(234, 88, 12, 0.35)');
+          furnaceGrad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.save();
+          ctx.globalAlpha = masterAlpha * 0.88;
+          ctx.fillStyle = furnaceGrad;
+          ctx.beginPath();
+          ctx.arc(fx, fy, auraR, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Rotating forge rune halo
+          ctx.translate(fx, fy);
+          ctx.rotate(p * Math.PI * 1.4);
+          ctx.strokeStyle = accentHex;
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([10, 7]);
+          ctx.beginPath();
+          ctx.arc(0, 0, 56 + p * 12, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+
+          // 2. Single crisp spectral hammer swing & anvil strike at p = 0.38
+          if (p < 0.68) {
+            const swingNorm = p / 0.38;
+            let angle = -1.35;
+            if (swingNorm < 1) {
+              // Wind-up then rapid slam
+              angle = swingNorm < 0.55
+                ? -0.95 - (swingNorm / 0.55) * 0.55
+                : -1.50 + Math.pow((swingNorm - 0.55) / 0.45, 2.2) * 1.55;
+            } else {
+              // Recoil fade
+              const rec = Math.min(1, (p - 0.38) / 0.30);
+              angle = 0.05 - rec * 0.65;
+            }
+            const hAlpha = p < 0.42 ? Math.min(1, p / 0.12) : Math.max(0, 1 - (p - 0.42) / 0.26);
+            ctx.save();
+            ctx.globalAlpha = masterAlpha * hAlpha;
+            ctx.translate(fx + 52, fy - 4);
+            ctx.rotate(angle);
+            ctx.shadowColor = '#fbbf24';
+            ctx.shadowBlur = 18;
+            // Handle
+            ctx.strokeStyle = '#92400e';
+            ctx.lineWidth = 7;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(-48, -32);
+            ctx.stroke();
+            // Molten hammer head
+            const headGrad = ctx.createLinearGradient(-64, -52, -36, -18);
+            headGrad.addColorStop(0, '#ffffff');
+            headGrad.addColorStop(0.45, '#fde047');
+            headGrad.addColorStop(1, accentHex);
+            ctx.fillStyle = headGrad;
+            ctx.strokeStyle = '#fef3c7';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.roundRect(-64, -50, 28, 18, 4);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // 3. Impact flash + expanding molten shockwave + 34 incandescent sparks (p >= 0.36)
+          if (p >= 0.36) {
+            const imp = Math.min(1, (p - 0.36) / 0.64);
+            const impEase = easeOutCubic(imp);
+
+            // Bright strike flash
+            if (imp < 0.28) {
+              const flAlpha = (1 - imp / 0.28) * 0.92;
+              const flGrad = ctx.createRadialGradient(fx, fy, 2, fx, fy, 74 * (0.4 + imp * 2.2));
+              flGrad.addColorStop(0, '#ffffff');
+              flGrad.addColorStop(0.45, '#fde047');
+              flGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+              ctx.save();
+              ctx.globalAlpha = masterAlpha * flAlpha;
+              ctx.fillStyle = flGrad;
+              ctx.beginPath();
+              ctx.arc(fx, fy, 74 * (0.4 + imp * 2.2), 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+            }
+
+            // Concentric molten shockwaves
+            ctx.save();
+            ctx.globalAlpha = masterAlpha * (1 - imp) * 0.9;
+            ctx.strokeStyle = '#fef08a';
+            ctx.lineWidth = Math.max(1.2, 5.5 * (1 - imp));
+            ctx.beginPath();
+            ctx.arc(fx, fy, 16 + impEase * 108, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.strokeStyle = accentHex;
+            ctx.lineWidth = Math.max(1, 3.2 * (1 - imp));
+            ctx.beginPath();
+            ctx.arc(fx, fy, 8 + impEase * 82, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+
+            // 34 radial sparks with gravity arc
+            ctx.save();
+            for (let i = 0; i < 34; i++) {
+              const a = (i / 34) * Math.PI * 2 + Math.sin(i * 4.3) * 0.18;
+              const spd = 48 + ((i * 29) % 72);
+              const sx = fx + Math.cos(a) * spd * impEase;
+              const sy = fy + Math.sin(a) * spd * impEase + imp * imp * 34;
+              const spAlpha = Math.max(0, 1 - imp * 1.15);
+              ctx.globalAlpha = masterAlpha * spAlpha;
+              ctx.fillStyle = i % 3 === 0 ? '#ffffff' : i % 2 === 0 ? '#fde047' : accentHex;
+              ctx.beginPath();
+              ctx.arc(sx, sy, 2.2 + (i % 3) * 0.9, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.restore();
+          }
+
+          // 4. Three glowing charge pips right below the Forja card showing live progress (1/3, 2/3)
+          const pipSpacing = 22;
+          const pipStartX = fx - ((totalCharges - 1) * pipSpacing) / 2;
+          const pipY = fy + 64;
+          ctx.save();
+          ctx.globalAlpha = masterAlpha;
+          for (let i = 0; i < totalCharges; i++) {
+            const px = pipStartX + i * pipSpacing;
+            const isLit = i < currCharge;
+            const isNewlyLit = i === currCharge - 1 && p >= 0.36;
+            const pulse = isNewlyLit ? 1 + 0.38 * Math.sin(Math.min(1, (p - 0.36) / 0.45) * Math.PI) : 1;
+
+            ctx.beginPath();
+            ctx.arc(px, pipY, 7.5 * pulse, 0, Math.PI * 2);
+            if (isLit) {
+              ctx.fillStyle = isNewlyLit ? '#fef08a' : accentHex;
+              ctx.shadowColor = accentHex;
+              ctx.shadowBlur = isNewlyLit ? 20 : 10;
+              ctx.fill();
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 1.8;
+              ctx.stroke();
+            } else {
+              ctx.fillStyle = 'rgba(28, 25, 23, 0.85)';
+              ctx.shadowBlur = 0;
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
+              ctx.lineWidth = 1.4;
+              ctx.stroke();
+            }
+          }
+          ctx.restore();
+
+          drawBadge(
+            fx,
+            Math.max(76, fy - 86),
+            vfx.label || `⚒️🔥 TÊMPERA +1 CARGA (${currCharge}/${totalCharges}) · ${weaponEl.toUpperCase()}!`,
+            accentHex,
+            '#fef9c3',
+            masterAlpha
+          );
+          break;
+        }
+
+        case 'forja_blacksmith_blessing': {
+          // BÊNÇÃO DO FERREIRO (2450ms Épico)
+          // Ao forjar a 3ª Arma Mítica, a Forja emite uma onda dourada incandescente para todos os portadores de Armas Míticas (+50% nos valores!)
+          const fx = src ? src.x : vw * 0.5;
+          const fy = src ? src.y : (vfx.ownerSide === 'opponent' ? vh * 0.25 : vh * 0.72);
+          const easeOutCubic = (x: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
+          const easeInOutQuad = (x: number) => {
+            const c = Math.max(0, Math.min(1, x));
+            return c < 0.5 ? 2 * c * c : 1 - Math.pow(-2 * c + 2, 2) / 2;
+          };
+
+          // 1. Subtle golden-obsidian arena veil during peak blessing
+          const veilAlpha = Math.sin(p * Math.PI) * 0.28;
+          ctx.save();
+          ctx.fillStyle = `rgba(28, 16, 4, ${veilAlpha * masterAlpha})`;
+          ctx.fillRect(0, 0, vw, vh);
+          ctx.restore();
+
+          // 2. Massive molten-gold shockwave erupting from the Forja across the entire battlefield
+          const waveP = easeOutCubic(Math.min(1, p / 0.75));
+          const maxWaveR = Math.hypot(vw, vh) * 0.78;
+          ctx.save();
+          ctx.globalAlpha = masterAlpha * Math.max(0, 1 - p * 0.95);
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = Math.max(1.5, 9 * (1 - p));
+          ctx.shadowColor = '#f59e0b';
+          ctx.shadowBlur = 24;
+          ctx.beginPath();
+          ctx.arc(fx, fy, 24 + waveP * maxWaveR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#fb923c';
+          ctx.lineWidth = Math.max(1, 5 * (1 - p));
+          ctx.beginPath();
+          ctx.arc(fx, fy, 12 + easeOutCubic(Math.max(0, p - 0.08) / 0.8) * maxWaveR * 0.85, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+
+          // 3. Rotating 8-point Grand Blacksmith Seal above the Forja
+          const sealR = 54 + Math.sin(p * Math.PI) * 28;
+          ctx.save();
+          ctx.globalAlpha = masterAlpha * Math.sin(p * Math.PI) * 0.95;
+          ctx.translate(fx, fy);
+          ctx.rotate(p * Math.PI * 1.1);
+          const coreGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, sealR * 1.4);
+          coreGrad.addColorStop(0, '#ffffff');
+          coreGrad.addColorStop(0.32, '#fde047');
+          coreGrad.addColorStop(0.7, 'rgba(245, 158, 11, 0.38)');
+          coreGrad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = coreGrad;
+          ctx.beginPath();
+          ctx.arc(0, 0, sealR * 1.4, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = '#fef08a';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          for (let i = 0; i < 16; i++) {
+            const ang = (i / 16) * Math.PI * 2;
+            const rad = i % 2 === 0 ? sealR : sealR * 0.56;
+            const rx = Math.cos(ang) * rad;
+            const ry = Math.sin(ang) * rad;
+            if (i === 0) ctx.moveTo(rx, ry);
+            else ctx.lineTo(rx, ry);
+          }
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+
+          // 4. Golden forge-fire energy beams & +50% ascension seals over every blessed Mythic Weapon wielder
+          const blessedPoints = targets.length > 0 ? targets : [{ x: fx, y: fy }];
+          for (let ti = 0; ti < blessedPoints.length; ti++) {
+            const tp = blessedPoints[ti];
+            const isSelfOnly = Math.hypot(tp.x - fx, tp.y - fy) < 12;
+
+            // Arcing golden forge beam from Forja -> Wielder (p = 0.14..0.68)
+            if (!isSelfOnly && p >= 0.12 && p <= 0.78) {
+              const beamP = easeInOutQuad((p - 0.12) / 0.36);
+              const fadeOut = p > 0.52 ? Math.max(0, 1 - (p - 0.52) / 0.26) : 1;
+              const midX = (fx + tp.x) * 0.5;
+              const midY = Math.min(fy, tp.y) - 68;
+              ctx.save();
+              ctx.globalAlpha = masterAlpha * fadeOut * 0.92;
+              ctx.strokeStyle = '#f59e0b';
+              ctx.lineWidth = 6;
+              ctx.shadowColor = '#fde047';
+              ctx.shadowBlur = 18;
+              ctx.beginPath();
+              ctx.moveTo(fx, fy);
+              const steps = 20;
+              const maxStep = Math.max(1, Math.floor(steps * Math.min(1, beamP)));
+              for (let s = 1; s <= maxStep; s++) {
+                const tt = s / steps;
+                const inv = 1 - tt;
+                const bx = inv * inv * fx + 2 * inv * tt * midX + tt * tt * tp.x;
+                const by = inv * inv * fy + 2 * inv * tt * midY + tt * tt * tp.y;
+                ctx.lineTo(bx, by);
+              }
+              ctx.stroke();
+
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 2.4;
+              ctx.stroke();
+              ctx.restore();
+            }
+
+            // Target blessing pillar + rising "+50%" golden filigree badge (p >= 0.38)
+            if (p >= 0.36) {
+              const bNorm = Math.min(1, (p - 0.36) / 0.64);
+              const bAlpha = bNorm < 0.2 ? bNorm / 0.2 : Math.max(0, 1 - (bNorm - 0.45) / 0.55);
+
+              // Vertical golden radiance column
+              const pillarGrad = ctx.createLinearGradient(tp.x, tp.y - 120, tp.x, tp.y + 60);
+              pillarGrad.addColorStop(0, 'rgba(254, 240, 138, 0)');
+              pillarGrad.addColorStop(0.5, 'rgba(251, 191, 36, 0.55)');
+              pillarGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+              ctx.save();
+              ctx.globalAlpha = masterAlpha * bAlpha;
+              ctx.fillStyle = pillarGrad;
+              ctx.fillRect(tp.x - 32, tp.y - 115, 64, 175);
+
+              // Rising embers around wielder
+              for (let e = 0; e < 14; e++) {
+                const ex = tp.x + Math.sin(e * 2.4 + bNorm * 6) * 34;
+                const ey = tp.y + 38 - bNorm * 125 - (e % 4) * 14;
+                ctx.fillStyle = e % 2 === 0 ? '#fef08a' : '#fb923c';
+                ctx.beginPath();
+                ctx.arc(ex, ey, 2.4 + (e % 2), 0, Math.PI * 2);
+                ctx.fill();
+              }
+
+              // Floating "+50%" golden crest
+              if (!isSelfOnly) {
+                const riseY = tp.y - 26 - easeOutCubic(bNorm) * 44;
+                ctx.font = '900 22px Georgia, serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.shadowColor = '#f59e0b';
+                ctx.shadowBlur = 16;
+                ctx.strokeStyle = '#451a03';
+                ctx.lineWidth = 4;
+                ctx.strokeText('⚒️ +50%', tp.x, riseY);
+                ctx.fillStyle = '#fef08a';
+                ctx.fillText('⚒️ +50%', tp.x, riseY);
+              }
+              ctx.restore();
+            }
+          }
+
+          drawBadge(
+            vw * 0.5,
+            Math.max(82, vh * 0.16),
+            vfx.label || '⚒️✨ BÊNÇÃO DO FERREIRO · +50% NOS VALORES DOS PORTADORES!',
+            '#f59e0b',
+            '#fef9c3',
             masterAlpha
           );
           break;

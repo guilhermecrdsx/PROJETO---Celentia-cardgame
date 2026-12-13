@@ -738,12 +738,14 @@ export const CardView: React.FC<CardViewProps> = ({
         </div>
       )}
 
-      {/* FORJA PRIMORDIAL — Indicador de Têmpera (3 cargas) na Carta */}
+      {/* FORJA PRIMORDIAL — Indicador de Têmpera (3 rodadas · Máx. 3 armas/partida) */}
       {isStructure && isForjaPrimordialCard(card) && card.hp > 0 && !isEffectivelyDying && (() => {
         const targetSpec = getMythicWeaponSpecByClass(card.forjaTargetClass);
         const progress = Math.max(0, card.forjaTemperProgress ?? 0);
         const target = card.forjaTemperTarget || FORJA_TEMPER_ROUNDS;
-        const isIdle = !card.forjaTargetClass && card.silencedRounds === 0;
+        const completed = card.forjaCompletedCount || 0;
+        const isPendingBlessing = Boolean(card.forjaPendingBlessing) && !card.forjaExhausted;
+        const isExhausted = Boolean(card.forjaExhausted) || (!isPendingBlessing && completed >= 3);
         return (
           <div
             aria-hidden="true"
@@ -753,12 +755,16 @@ export const CardView: React.FC<CardViewProps> = ({
           >
             <div
               className={`w-full px-1.5 py-0.5 rounded-[3px] border backdrop-blur-sm flex items-center justify-between gap-1 shadow-lg ${
-                isIdle
+                isExhausted
+                  ? 'bg-stone-950/92 border-amber-500/45'
+                  : isPendingBlessing
+                  ? 'bg-amber-950/95 border-yellow-300/95 animate-pulse shadow-[0_0_14px_rgba(251,191,36,0.55)]'
+                  : !targetSpec
                   ? 'bg-amber-950/95 border-amber-300/90 animate-pulse'
                   : 'bg-stone-950/92 border-amber-400/80'
               }`}
               style={
-                targetSpec
+                !isExhausted && !isPendingBlessing && targetSpec
                   ? {
                       borderColor: `${targetSpec.accentHex}cc`,
                       boxShadow: `0 0 12px ${targetSpec.accentHex}66`,
@@ -770,13 +776,25 @@ export const CardView: React.FC<CardViewProps> = ({
                 className={`font-serif font-black uppercase tracking-tight truncate leading-none ${
                   size === 'sm' ? 'text-[6.5px]' : size === 'lg' ? 'text-[9.5px]' : 'text-[7.5px]'
                 }`}
-                style={{ color: targetSpec ? targetSpec.ringHex : '#fde68a' }}
+                style={{
+                  color: isExhausted
+                    ? '#d6d3d1'
+                    : isPendingBlessing
+                    ? '#fef08a'
+                    : targetSpec
+                    ? targetSpec.ringHex
+                    : '#fde68a',
+                }}
               >
-                {targetSpec
+                {isExhausted
+                  ? '⚒️✨ BÊNÇÃO (3/3)'
+                  : isPendingBlessing
+                  ? '⚒️✨ BÊNÇÃO PRÓX. ROD.'
+                  : targetSpec
                   ? `⚒️ ${targetSpec.icon} ${targetSpec.element}`
-                  : '⚒️ ESCOLHER CLASSE'}
+                  : '⚒️ ESCOLHER ARMA'}
               </span>
-              {targetSpec && (
+              {!isExhausted && !isPendingBlessing && targetSpec && (
                 <div className="flex items-center gap-0.5 shrink-0">
                   {Array.from({ length: target }).map((_, idx) => (
                     <span
@@ -811,6 +829,7 @@ export const CardView: React.FC<CardViewProps> = ({
         const wSpec = getMythicWeaponSpecById(card.mythicWeaponId);
         if (!wSpec) return null;
         const isAff = Boolean(card.mythicWeaponAffinityActive);
+        const isBlessed = Boolean(card.blacksmithBlessingApplied);
         return (
           <div
             aria-hidden="true"
@@ -819,21 +838,23 @@ export const CardView: React.FC<CardViewProps> = ({
             <div
               className="absolute inset-0 rounded-[2px]"
               style={{
-                boxShadow: isAff
+                boxShadow: isBlessed
+                  ? `inset 0 0 22px rgba(251, 191, 36, 0.9), inset 0 0 12px ${wSpec.accentHex}aa`
+                  : isAff
                   ? `inset 0 0 18px ${wSpec.accentHex}95, inset 0 0 8px rgba(253, 224, 71, 0.8)`
                   : `inset 0 0 12px ${wSpec.accentHex}66`,
               }}
             />
             <div
               className={`absolute ${
-                size === 'sm' ? 'bottom-[34px] left-1 max-w-[82%]' : size === 'lg' ? 'bottom-[54px] left-1.5 max-w-[88%]' : 'bottom-[40px] left-1 max-w-[85%]'
+                size === 'sm' ? 'bottom-[34px] left-1 max-w-[88%]' : size === 'lg' ? 'bottom-[54px] left-1.5 max-w-[90%]' : 'bottom-[40px] left-1 max-w-[88%]'
               } flex items-center gap-0.5 px-1.5 py-0.5 rounded-[3px] border shadow-lg backdrop-blur-sm`}
               style={{
-                background: isAff
+                background: isAff || isBlessed
                   ? `linear-gradient(90deg, rgba(28,18,6,0.96), ${wSpec.accentHex}55, rgba(28,18,6,0.96))`
                   : 'rgba(12, 10, 18, 0.92)',
-                borderColor: isAff ? '#fde047' : `${wSpec.accentHex}cc`,
-                boxShadow: isAff
+                borderColor: isBlessed || isAff ? '#fde047' : `${wSpec.accentHex}cc`,
+                boxShadow: isBlessed || isAff
                   ? `0 0 10px ${wSpec.accentHex}aa, 0 0 6px rgba(253,224,71,0.75)`
                   : `0 0 8px ${wSpec.accentHex}70`,
               }}
@@ -845,10 +866,19 @@ export const CardView: React.FC<CardViewProps> = ({
                 className={`font-serif font-black tracking-tight truncate leading-none ${
                   size === 'sm' ? 'text-[6.5px]' : size === 'lg' ? 'text-[9px]' : 'text-[7.5px]'
                 }`}
-                style={{ color: isAff ? '#fef08a' : wSpec.ringHex }}
+                style={{ color: isBlessed || isAff ? '#fef08a' : wSpec.ringHex }}
               >
                 {isAff ? `✨ ${wSpec.name}` : wSpec.name}
               </span>
+              {isBlessed && (
+                <span
+                  className={`font-mono font-black leading-none shrink-0 text-amber-200 ${
+                    size === 'sm' ? 'text-[6px]' : size === 'lg' ? 'text-[8.5px]' : 'text-[7px]'
+                  }`}
+                >
+                  ⚒️+50%
+                </span>
+              )}
             </div>
           </div>
         );

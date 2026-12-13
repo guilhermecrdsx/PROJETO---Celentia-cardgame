@@ -1,7 +1,19 @@
-import type { CardInstance, ElementType, PlayerState } from '../types/game.ts';
+import type { CardInstance, ConditionEffect, ElementType, PlayerState } from '../types/game.ts';
 import { hasCardClass } from './combat.ts';
 
 export const FORJA_TEMPER_ROUNDS = 3;
+export const FORJA_MAX_WEAPONS_PER_MATCH = 3;
+
+export const MYTHIC_NEUTRO_COMBAT_EFFECTS: ConditionEffect[] = [
+  'bravura',
+  'enfrentar',
+  'furtividade',
+  'etereo',
+  'critico',
+  'roubo_de_vida',
+  'ataque_duplo',
+  'berserker',
+];
 
 export type ForjaClassOption =
   | 'Fogo'
@@ -131,11 +143,12 @@ export const MYTHIC_WEAPON_BY_CLASS: Record<ForjaClassOption, MythicWeaponSpec> 
     glowHex: '#34d399',
     ringHex: '#a7f3d0',
     base: { hp: 20, power: 10, shield: 20 },
-    affinity: { hp: 26, power: 13, shield: 26 },
-    statSummaryBase: '+20 Vida · +10 Poder · 20 Escudo',
-    statSummaryAffinity: '+26 Vida · +13 Poder · 26 Escudo',
-    passiveTitle: 'Bastião da Terra',
-    passiveDescription: 'Concede ESCUDO e TENACIDADE permanente (-35% dano recebido).',
+    affinity: { hp: 26, power: 13, shield: 25 },
+    statSummaryBase: '+20 Vida · +10 Poder · 20 Escudo (+10/r)',
+    statSummaryAffinity: '+26 Vida · +13 Poder · 25 Escudo (+12/r)',
+    passiveTitle: 'Bastião da Raiz',
+    passiveDescription:
+      'Concede TENACIDADE por 4 rodadas e ESCUDO renovável: 20 inicial (+10 por rodada; Afinidade: 25 inicial e +12/rodada).',
   },
   Elétrico: {
     id: 'token_arma_eletrico',
@@ -187,8 +200,9 @@ export const MYTHIC_WEAPON_BY_CLASS: Record<ForjaClassOption, MythicWeaponSpec> 
     affinity: { hp: 20, power: 20, sapience: 20 },
     statSummaryBase: '+16 Vida/Sap. · +16 Poder',
     statSummaryAffinity: '+20 Vida/Sap. · +20 Poder',
-    passiveTitle: 'Singularidade Crítica',
-    passiveDescription: 'Concede CRÍTICO permanente (50% de chance de dano crítico +25% verdadeiro).',
+    passiveTitle: 'Barreira Estelar & Revelação',
+    passiveDescription:
+      'Concede BARREIRA renovável a cada 2 rodadas e ativa REVELAR na primeira vez que a arma é entregue.',
   },
   Divino: {
     id: 'token_arma_divino',
@@ -204,8 +218,9 @@ export const MYTHIC_WEAPON_BY_CLASS: Record<ForjaClassOption, MythicWeaponSpec> 
     affinity: { atk: 13, power: 13 },
     statSummaryBase: '+10 Atk · +10 Poder',
     statSummaryAffinity: '+13 Atk · +13 Poder',
-    passiveTitle: 'Égide da Ressurreição',
-    passiveDescription: 'Concede IMUNIDADE por 2 rodadas e RESSURREIÇÃO permanente (até consumir).',
+    passiveTitle: 'Égide Imortal',
+    passiveDescription:
+      'Concede IMUNIDADE permanente e RESSURREIÇÃO que se renova automaticamente a cada 3 rodadas.',
   },
   Sombrio: {
     id: 'token_arma_sombrio',
@@ -221,9 +236,9 @@ export const MYTHIC_WEAPON_BY_CLASS: Record<ForjaClassOption, MythicWeaponSpec> 
     affinity: { atk: 15, power: 15 },
     statSummaryBase: '+12 Atk · +12 Poder',
     statSummaryAffinity: '+15 Atk · +15 Poder',
-    passiveTitle: 'Lâmina Maldita',
+    passiveTitle: 'Fúria do Eclipse',
     passiveDescription:
-      'Concede FURTIVIDADE ao equipar; ao atacar aplica CORROSÃO (2r) e SANGRAMENTO (2r).',
+      'Concede CRÍTICO e BERSERKER ao equipar; ao atacar aplica CORROSÃO (2r) e SANGRAMENTO (2r).',
   },
   Neutro: {
     id: 'token_arma_neutro',
@@ -235,12 +250,13 @@ export const MYTHIC_WEAPON_BY_CLASS: Record<ForjaClassOption, MythicWeaponSpec> 
     accentHex: '#d4a359',
     glowHex: '#fbbf24',
     ringHex: '#e7e5e4',
-    base: { hp: 10, atk: 10, power: 10 },
-    affinity: { hp: 13, atk: 13, power: 13 },
-    statSummaryBase: '+10 Vida · +10 Atk · +10 Poder',
-    statSummaryAffinity: '+13 Vida · +13 Atk · +13 Poder',
-    passiveTitle: 'Soberania do Duelo',
-    passiveDescription: 'Concede BRAVURA permanente e ENFRENTAR permanente ao portador.',
+    base: { hp: 15, atk: 15, power: 15 },
+    affinity: { hp: 20, atk: 20, power: 20 },
+    statSummaryBase: '+15 Vida · +15 Atk · +15 Poder',
+    statSummaryAffinity: '+20 Vida · +20 Atk · +20 Poder',
+    passiveTitle: 'Arsenais de Guerra (Todos os Efeitos de Combate)',
+    passiveDescription:
+      'Concede todos os Efeitos de Combate (Bravura, Enfrentar, Furtividade, Etéreo, Crítico, Roubo de Vida, Ataque-Duplo e Berserker) por 1 rodada; renova-se a cada 4 rodadas.',
   },
 };
 
@@ -286,11 +302,69 @@ export function normalizeToForjaClass(el?: ElementType | null): ForjaClassOption
 }
 
 /**
- * Smart AI class picker for Forja Primordial:
- * Prefers the class of its strongest living unequipped unit on board,
- * falling back to the most frequent unit class in hand, or 'Fogo' / 'Neutro'.
+ * Rolls 3 distinct random classes (no repeats) for Forja Primordial for the entire match.
  */
-export function pickAiForjaClass(owner: Pick<PlayerState, 'board' | 'hand'>): ForjaClassOption {
+export function rollThreeRandomForjaClasses(exclude?: ElementType[]): ForjaClassOption[] {
+  const excludedSet = new Set((exclude || []).map((e) => (e === 'Terra' ? 'Telúrico' : e)));
+  const pool = FORJA_CLASS_ORDER.filter((cls) => !excludedSet.has(cls));
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
+  return pool.slice(0, FORJA_MAX_WEAPONS_PER_MATCH);
+}
+
+/**
+ * Ensures the player has a 3-class randomized match pool (no repeats) and returns remaining unforged options.
+ */
+export function ensureForjaMatchPool(
+  planned?: ElementType[],
+  forged?: ElementType[]
+): { planned: ForjaClassOption[]; remaining: ForjaClassOption[] } {
+  const forgedList = (forged || [])
+    .map((c) => normalizeToForjaClass(c))
+    .filter((c): c is ForjaClassOption => Boolean(c));
+  const forgedSet = new Set<ForjaClassOption>(forgedList);
+
+  let queue: ForjaClassOption[] = (planned || [])
+    .map((c) => normalizeToForjaClass(c))
+    .filter((c): c is ForjaClassOption => Boolean(c));
+
+  if (queue.length < FORJA_MAX_WEAPONS_PER_MATCH) {
+    const extras = rollThreeRandomForjaClasses([...queue, ...forgedList]);
+    queue = [...queue, ...extras].slice(0, FORJA_MAX_WEAPONS_PER_MATCH);
+  }
+
+  if (forgedSet.size >= FORJA_MAX_WEAPONS_PER_MATCH) {
+    return { planned: queue, remaining: [] };
+  }
+
+  const remaining = queue.filter((cls) => !forgedSet.has(cls));
+  return { planned: queue, remaining };
+}
+
+/**
+ * Picks the next unforged class from the player's 3-class match queue (or rolls one if not yet initialized).
+ */
+export function getNextForjaClassForMatch(
+  planned?: ElementType[],
+  forged?: ElementType[]
+): { planned: ForjaClassOption[]; nextClass: ForjaClassOption | undefined } {
+  const { planned: queue, remaining } = ensureForjaMatchPool(planned, forged);
+  return { planned: queue, nextClass: remaining[0] };
+}
+
+/**
+ * Smart AI class picker restricted to the remaining randomized pool options.
+ */
+export function pickAiForjaClassFromPool(
+  owner: Pick<PlayerState, 'board' | 'hand'>,
+  pool: ForjaClassOption[]
+): ForjaClassOption {
+  if (pool.length <= 1) return pool[0] || 'Neutro';
+  const poolSet = new Set<ForjaClassOption>(pool);
   const livingUnits = owner.board.filter((u) => u.type === 'unit' && u.hp > 0);
   const unequippedUnits = livingUnits.filter((u) => !u.mythicWeaponId);
   const candidates = unequippedUnits.length > 0 ? unequippedUnits : livingUnits;
@@ -301,27 +375,27 @@ export function pickAiForjaClass(owner: Pick<PlayerState, 'board' | 'hand'>): Fo
     );
     for (const unit of sorted) {
       const cls = normalizeToForjaClass(unit.element);
-      if (cls) return cls;
+      if (cls && poolSet.has(cls)) return cls;
     }
   }
 
-  const handCounts: Partial<Record<ForjaClassOption, number>> = {};
-  for (const c of owner.hand) {
-    if (c.type !== 'unit') continue;
-    const cls = normalizeToForjaClass(c.element);
-    if (cls) {
-      handCounts[cls] = (handCounts[cls] || 0) + 1;
+  const handUnits = owner.hand.filter((c) => c.type === 'unit');
+  if (handUnits.length > 0) {
+    const topHand = [...handUnits].sort((a, b) => b.tier - a.tier);
+    for (const unit of topHand) {
+      const cls = normalizeToForjaClass(unit.element);
+      if (cls && poolSet.has(cls)) return cls;
     }
   }
-  let bestCls: ForjaClassOption | undefined;
-  let bestCount = 0;
-  for (const [cls, count] of Object.entries(handCounts) as [ForjaClassOption, number][]) {
-    if (count > bestCount) {
-      bestCount = count;
-      bestCls = cls;
-    }
-  }
-  return bestCls || 'Neutro';
+
+  return pool[0];
+}
+
+/**
+ * Smart AI class picker (kept as fallback helper).
+ */
+export function pickAiForjaClass(owner: Pick<PlayerState, 'board' | 'hand'>): ForjaClassOption {
+  return pickAiForjaClassFromPool(owner, FORJA_CLASS_ORDER);
 }
 
 export function unitHasWeaponAffinity(unit: CardInstance, spec: MythicWeaponSpec): boolean {

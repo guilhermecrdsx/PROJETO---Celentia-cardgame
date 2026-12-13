@@ -1,10 +1,10 @@
+import 'dotenv/config';
 import http from 'http';
 import fs from 'fs';
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import * as dotenv from 'dotenv';
 import { setupPvpWebSocketServer } from './src/server/pvpServer.ts';
 import {
   normalizeRankTierInput,
@@ -12,6 +12,13 @@ import {
 } from './src/utils/rankMath.ts';
 import { type PackType, PACK_MAP } from './src/data/packs.ts';
 import type { CurrencyType } from './src/data/economy.ts';
+import {
+  DEFAULT_SHOP_DISCOUNTS_CONFIG,
+  MAX_SHOP_DISCOUNT_RULES,
+  sanitizeShopDiscountRule,
+  sanitizeShopDiscountsConfig,
+  type ShopDiscountsConfig,
+} from './src/data/shopDiscounts.ts';
 import { CARD_TEMPLATES, isTestingArenaOnlyCard } from './src/data/cards.ts';
 import {
   type AuthRequest,
@@ -48,8 +55,6 @@ import {
   updatePlayerProfileByUid,
 } from './src/db/playerRepository.ts';
 
-dotenv.config();
-
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -57,7 +62,26 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
+  // Respect X-Forwarded-* headers when deployed behind Cloud Run / reverse proxies
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+
   app.use(express.json({ limit: '1mb' }));
+
+  app.get('/api/health', (_req, res) => {
+    return res.json({
+      status: 'ok',
+      uptimeSec: Math.round(process.uptime()),
+      timestamp: Date.now(),
+    });
+  });
 
   void (async () => {
     try {
@@ -172,6 +196,47 @@ async function startServer() {
       );
     } catch (err) {
       console.warn('Could not persist rank policy state to disk:', err);
+    }
+  };
+
+  // Global Shop Card Discounts (persisted on disk + synced with Firestore by Admin client + enforced authoritatively on unlock-card)
+  const SHOP_DISCOUNTS_FILE = path.join(__dirname, '.shop-discounts-state.json');
+  let shopDiscountsState: ShopDiscountsConfig = { ...DEFAULT_SHOP_DISCOUNTS_CONFIG };
+  let shopDiscountsUpdatedAtMs = 0;
+
+  try {
+    if (fs.existsSync(SHOP_DISCOUNTS_FILE)) {
+      const rawDiscounts = fs.readFileSync(SHOP_DISCOUNTS_FILE, 'utf-8');
+      const parsedDiscounts = JSON.parse(rawDiscounts);
+      if (parsedDiscounts && typeof parsedDiscounts === 'object') {
+        const rawConfig =
+          parsedDiscounts.config && typeof parsedDiscounts.config === 'object'
+            ? parsedDiscounts.config
+            : parsedDiscounts;
+        shopDiscountsState = sanitizeShopDiscountsConfig(rawConfig);
+        shopDiscountsUpdatedAtMs =
+          typeof parsedDiscounts.updatedAtMs === 'number'
+            ? parsedDiscounts.updatedAtMs
+            : Date.now();
+      }
+    }
+  } catch (err) {
+    console.warn('Could not load persisted shop discounts state, using defaults:', err);
+  }
+
+  const persistShopDiscountsToDisk = () => {
+    try {
+      fs.writeFileSync(
+        SHOP_DISCOUNTS_FILE,
+        JSON.stringify(
+          { config: shopDiscountsState, updatedAtMs: shopDiscountsUpdatedAtMs },
+          null,
+          2
+        ),
+        'utf-8'
+      );
+    } catch (err) {
+      console.warn('Could not persist shop discounts state to disk:', err);
     }
   };
 
@@ -491,11 +556,19 @@ async function startServer() {
       }
       const normalizedCurrency: CurrencyType = currency === 'crystals' ? 'crystals' : 'gold';
 
-      const result = await unlockCardByUid(req.user.uid, cardId, normalizedCurrency, req.user.email);
+      const result = await unlockCardByUid(
+        req.user.uid,
+        cardId,
+        normalizedCurrency,
+        req.user.email,
+        shopDiscountsState
+      );
       return res.json({
         player: result.state,
         unlockedCardId: result.unlockedCardId,
         costPaid: result.costPaid,
+        baseCost: result.baseCost,
+        discountPercent: result.discountPercent,
         currency: result.currency,
       });
     } catch (error: any) {
@@ -680,13 +753,18 @@ async function startServer() {
       const result = await openCardPackByUid(
         req.user.uid,
         packType as PackType,
-        { useFreeCommonPack: Boolean(useFreeCommonPack) },
+        {
+          useFreeCommonPack: Boolean(useFreeCommonPack),
+          shopDiscounts: shopDiscountsState,
+        },
         req.user.email
       );
       return res.json({
         player: result.state,
         packType: result.packType,
+        baseCost: result.baseCost,
         costPaid: result.costPaid,
+        discountPercent: result.discountPercent,
         usedFreePack: result.usedFreePack,
         drops: result.drops,
         totalRefundCrystals: result.totalRefundCrystals,
@@ -987,6 +1065,83 @@ async function startServer() {
       console.error('Failed in PUT /api/admin/rank-policy:', error);
       return res.status(500).json({
         error: error?.message || 'Falha ao atualizar política global de rank.',
+      });
+    }
+  });
+
+  // Global Shop Card Discounts Endpoints
+  app.get('/api/config/shop-discounts', (_req, res) => {
+    return res.json({
+      config: shopDiscountsState,
+      updatedAtMs: shopDiscountsUpdatedAtMs,
+    });
+  });
+
+  app.put('/api/admin/shop-discounts', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ error: 'Não autorizado.' });
+      }
+      const caller = await getPlayerStateByUidOrEmail(
+        req.user.uid,
+        req.user.email,
+        req.user.nickname
+      ).catch(() => null);
+
+      const allowed =
+        isUserAdminAccount(req.user.email, req.user.nickname) ||
+        Boolean(caller?.isAdmin);
+      if (!allowed) {
+        return res.status(403).json({
+          error: 'Permissão negada: apenas administradores podem configurar descontos da loja.',
+        });
+      }
+
+      const rawRules = req.body?.rules;
+      if (!Array.isArray(rawRules)) {
+        return res.status(400).json({ error: 'Lista de descontos inválida.' });
+      }
+      if (rawRules.length > MAX_SHOP_DISCOUNT_RULES) {
+        return res.status(400).json({
+          error: `Limite máximo de ${MAX_SHOP_DISCOUNT_RULES} regras de desconto simultâneas.`,
+        });
+      }
+
+      const validCardIds = new Set(CARD_TEMPLATES.map((c) => c.id));
+      for (let i = 0; i < rawRules.length; i++) {
+        const sanitized = sanitizeShopDiscountRule(rawRules[i], i);
+        if (!sanitized) {
+          return res.status(400).json({
+            error: 'Regra de desconto inválida. Verifique o tipo, alvo e percentual (1% a 90%).',
+          });
+        }
+        if (sanitized.scope === 'card' && !validCardIds.has(sanitized.target)) {
+          return res.status(400).json({
+            error: `Carta alvo não encontrada no catálogo (${sanitized.target}).`,
+          });
+        }
+        if (
+          sanitized.scope === 'pack' &&
+          sanitized.target !== 'all' &&
+          !(sanitized.target in PACK_MAP)
+        ) {
+          return res.status(400).json({
+            error: `Pacote alvo não encontrado na loja (${sanitized.target}).`,
+          });
+        }
+      }
+
+      shopDiscountsState = sanitizeShopDiscountsConfig({ rules: rawRules });
+      shopDiscountsUpdatedAtMs = Date.now();
+      persistShopDiscountsToDisk();
+      return res.json({
+        config: shopDiscountsState,
+        updatedAtMs: shopDiscountsUpdatedAtMs,
+      });
+    } catch (error: any) {
+      console.error('Failed in PUT /api/admin/shop-discounts:', error);
+      return res.status(500).json({
+        error: error?.message || 'Falha ao salvar descontos da loja.',
       });
     }
   });
@@ -1317,13 +1472,21 @@ export class ErrorOverlay extends HTMLElement {}
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(__dirname, 'dist');
-    app.use(express.static(distPath));
+    app.use(
+      '/assets',
+      express.static(path.join(distPath, 'assets'), {
+        maxAge: '1y',
+        immutable: true,
+      })
+    );
+    app.use(express.static(distPath, { maxAge: '5m' }));
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
 
-  setupPvpWebSocketServer(httpServer, {
+  const pvpWss = setupPvpWebSocketServer(httpServer, {
     isQueueEnabled: (matchType) => {
       const key: QueueId = matchType === 'ranked' ? 'pvp_ranked' : 'pvp_normal';
       return modeQueuesState[key];
@@ -1332,8 +1495,23 @@ export class ErrorOverlay extends HTMLElement {}
   });
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server running on http://localhost:${PORT} (HTTP + WS /ws/pvp)`);
+    console.log(
+      `Celentia server online on 0.0.0.0:${PORT} (mode=${process.env.NODE_ENV || 'development'}, HTTP + WS /ws/pvp)`
+    );
   });
+
+  const gracefulShutdown = (signal: string) => {
+    console.log(`Received ${signal}. Closing HTTP and PvP WebSocket servers...`);
+    pvpWss.close(() => {
+      httpServer.close(() => {
+        process.exit(0);
+      });
+    });
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 }
 
 startServer();

@@ -2680,7 +2680,9 @@ class SoundSystem {
       | 'nelar_shadow_eclipse'
       | 'hylz_solar_core_detonation'
       | 'florelia_floral_bloom'
+      | 'forja_temper_charge'
       | 'forja_temper_complete'
+      | 'forja_blacksmith_blessing'
       | 'mythic_weapon_bind',
     powerValue?: number,
     elementHint?: string
@@ -3679,6 +3681,51 @@ class SoundSystem {
         // 4. Triumphant Mythic Relic ascension chord (1.28s..2.35s)
         [293.66, 440.0, 587.33, 739.99, 880.0, 1174.66].forEach((f, i) => {
           tone(f, f * 1.015, 0.92, i < 3 ? 'triangle' : 'sine', 0.12, 1.28 + i * 0.065);
+        });
+        break;
+      }
+      case 'forja_temper_charge': {
+        // Forja Primordial — Nova Carga de Têmpera: Sopro do Fole -> Martelada Única na Bigorna -> Faíscas + Ressonância
+        noise(0.36, 'bandpass', 520, 1400, 0.14, 0);
+        tone(84, 138, 0.34, 'triangle', 0.11, 0.02);
+        // Single crisp anvil strike at 0.36s
+        tone(195, 52, 0.28, 'sine', 0.30, 0.36);
+        [1040, 1620, 2460, 3620].forEach((freq, idx) => {
+          tone(
+            freq,
+            freq * 0.985,
+            0.44 - idx * 0.06,
+            idx % 2 === 0 ? 'triangle' : 'sine',
+            0.13 / (1 + idx * 0.42),
+            0.365
+          );
+        });
+        noise(0.24, 'highpass', 3800, 1900, 0.13, 0.37);
+        // Warm charge-up chime
+        [587.33, 880.0].forEach((f, i) => {
+          tone(f, f * 1.03, 0.42, 'sine', 0.095, 0.52 + i * 0.08);
+        });
+        break;
+      }
+      case 'forja_blacksmith_blessing': {
+        // Bênção do Ferreiro — 3/3 Armas Forjadas: Onda de Fornalha Dourada + Grande Fanfarra Harmônica (+50% nos valores)
+        tone(58, 124, 1.45, 'sawtooth', 0.18, 0);
+        noise(1.15, 'bandpass', 480, 2200, 0.22, 0.04);
+        // Resonant master anvil bell at 0.42s
+        tone(175, 42, 0.58, 'sine', 0.38, 0.42);
+        [784, 1175, 1760, 2637].forEach((freq, idx) => {
+          tone(
+            freq,
+            freq * 0.992,
+            0.95 - idx * 0.12,
+            idx % 2 === 0 ? 'triangle' : 'sine',
+            0.15 / (1 + idx * 0.35),
+            0.43
+          );
+        });
+        // Soaring golden celestial chord fanfare (0.55s..2.1s)
+        [261.63, 392.0, 523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98].forEach((f, i) => {
+          tone(f, f * 1.012, 1.15, i < 4 ? 'triangle' : 'sine', 0.115, 0.54 + i * 0.07);
         });
         break;
       }

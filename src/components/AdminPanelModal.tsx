@@ -8,6 +8,7 @@ import {
   Gift,
   Layers,
   Lock,
+  Percent,
   Power,
   RefreshCw,
   Save,
@@ -15,6 +16,8 @@ import {
   Shield,
   Sliders,
   Sparkles,
+  Tag,
+  Trash2,
   Trophy,
   UserCircle2,
   Users,
@@ -41,6 +44,24 @@ import {
   type ModeQueuesMap,
 } from '../services/modeQueuesService';
 import { saveRankPolicyConfig, useRankPolicy } from '../services/rankPolicyService';
+import {
+  saveShopDiscountsConfig,
+  useShopDiscounts,
+} from '../services/shopDiscountsService';
+import {
+  MAX_SHOP_DISCOUNT_PERCENT,
+  MIN_SHOP_DISCOUNT_PERCENT,
+  SHOP_DISCOUNT_ELEMENTS,
+  SHOP_DISCOUNT_TIERS,
+  doesDiscountRuleMatchCard,
+  doesDiscountRuleMatchPack,
+  resolveCardShopPricing,
+  resolvePackShopPricing,
+  type ShopDiscountRule,
+  type ShopDiscountScope,
+} from '../data/shopDiscounts';
+import { PACK_DEFINITIONS, PACK_MAP, type PackType } from '../data/packs';
+import { getCardCrystalCostByTier, getCardGoldCostByTier } from '../data/economy';
 import { isAdminUser, signInAdminWithGoogle } from '../services/patchNotesService';
 import { sound } from '../services/soundEffects';
 import {
@@ -65,8 +86,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const { playerState } = useCloudPlayerState();
   const { queues: liveQueues } = useModeQueues();
   const { rankPolicy: liveRankPolicy } = useRankPolicy();
+  const { shopDiscounts: liveShopDiscounts } = useShopDiscounts();
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(auth.currentUser);
-  const [activeTab, setActiveTab] = useState<'queues' | 'users'>('queues');
+  const [activeTab, setActiveTab] = useState<'queues' | 'discounts' | 'users'>('queues');
 
   // --- Queues & Global Rank Lock state ---
   const [draftQueues, setDraftQueues] = useState<ModeQueuesMap>(liveQueues);
@@ -77,6 +99,26 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [savingGlobalRank, setSavingGlobalRank] = useState(false);
   const [togglingQueueId, setTogglingQueueId] = useState<GameModeQueueId | null>(null);
   const [queueFeedback, setQueueFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  // --- Shop Discounts state ---
+  const [draftDiscountRules, setDraftDiscountRules] = useState<ShopDiscountRule[]>(
+    liveShopDiscounts.rules
+  );
+  const [discountScope, setDiscountScope] = useState<ShopDiscountScope>('card');
+  const [discountCardSearch, setDiscountCardSearch] = useState('');
+  const [discountTargetCardId, setDiscountTargetCardId] = useState('');
+  const [discountTargetElement, setDiscountTargetElement] = useState<string>(
+    SHOP_DISCOUNT_ELEMENTS[0]
+  );
+  const [discountTargetTier, setDiscountTargetTier] = useState<string>('1');
+  const [discountTargetPack, setDiscountTargetPack] = useState<string>('all');
+  const [discountPercentInput, setDiscountPercentInput] = useState('25');
+  const [discountLabelInput, setDiscountLabelInput] = useState('');
+  const [savingDiscounts, setSavingDiscounts] = useState(false);
+  const [discountFeedback, setDiscountFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
   } | null>(null);
@@ -141,6 +183,25 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
   }, [filteredDeliverCards, selectedDeliverCardId]);
 
+  const filteredDiscountCards = useMemo(() => {
+    if (!discountCardSearch.trim()) return allCollectibleCards;
+    const q = discountCardSearch.toLowerCase();
+    return allCollectibleCards.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.element.toLowerCase().includes(q) ||
+        c.id.toLowerCase().includes(q)
+    );
+  }, [allCollectibleCards, discountCardSearch]);
+
+  useEffect(() => {
+    if (filteredDiscountCards.length > 0) {
+      if (!filteredDiscountCards.some((c) => c.id === discountTargetCardId)) {
+        setDiscountTargetCardId(filteredDiscountCards[0].id);
+      }
+    }
+  }, [filteredDiscountCards, discountTargetCardId]);
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => setFirebaseUser(u));
     return unsub;
@@ -153,6 +214,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   useEffect(() => {
     setDraftGlobalBlockTier(liveRankPolicy.blockedFromTier || '');
   }, [liveRankPolicy.blockedFromTier, isOpen]);
+
+  useEffect(() => {
+    setDraftDiscountRules(liveShopDiscounts.rules);
+  }, [liveShopDiscounts.rules, isOpen]);
 
   const isAuthorizedAdmin = Boolean(
     playerState?.isAdmin || isAdminUser(firebaseUser)
@@ -313,6 +378,133 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         text: err?.message || 'Não foi possível conectar a conta Google.',
       });
     }
+  };
+
+  const persistDiscountRules = async (
+    nextRules: ShopDiscountRule[],
+    successMessage: string
+  ) => {
+    const previousRules = draftDiscountRules;
+    setDraftDiscountRules(nextRules);
+    setSavingDiscounts(true);
+    setDiscountFeedback(null);
+    try {
+      const res = await saveShopDiscountsConfig(nextRules);
+      setDraftDiscountRules(res.config.rules);
+      sound.playSpell();
+      setDiscountFeedback({
+        type: 'success',
+        text: `${successMessage}${res.syncedFirestore ? ' (sincronizado em tempo real!)' : ' (salvo no servidor!)'}`,
+      });
+    } catch (err: any) {
+      setDraftDiscountRules(previousRules);
+      sound.playTick();
+      setDiscountFeedback({
+        type: 'error',
+        text: err?.message || 'Falha ao salvar descontos da loja.',
+      });
+    } finally {
+      setSavingDiscounts(false);
+    }
+  };
+
+  const handleAddOrUpdateDiscount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingDiscounts) return;
+
+    const rawPercent = Math.round(Number(discountPercentInput));
+    if (
+      !Number.isFinite(rawPercent) ||
+      rawPercent < MIN_SHOP_DISCOUNT_PERCENT ||
+      rawPercent > MAX_SHOP_DISCOUNT_PERCENT
+    ) {
+      setDiscountFeedback({
+        type: 'error',
+        text: `Informe um desconto entre ${MIN_SHOP_DISCOUNT_PERCENT}% e ${MAX_SHOP_DISCOUNT_PERCENT}%.`,
+      });
+      return;
+    }
+
+    const target =
+      discountScope === 'card'
+        ? discountTargetCardId
+        : discountScope === 'element'
+          ? discountTargetElement
+          : discountScope === 'tier'
+            ? discountTargetTier
+            : discountTargetPack;
+
+    if (!target) {
+      setDiscountFeedback({
+        type: 'error',
+        text: 'Selecione um alvo válido para o desconto.',
+      });
+      return;
+    }
+
+    const cleanLabel = discountLabelInput.trim().slice(0, 48);
+    const ruleId = `disc_${discountScope}_${target.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+    const nextRule: ShopDiscountRule = {
+      id: ruleId,
+      scope: discountScope,
+      target,
+      percent: rawPercent,
+      active: true,
+      label: cleanLabel,
+    };
+
+    const existingIdx = draftDiscountRules.findIndex(
+      (r) => r.scope === discountScope && r.target === target
+    );
+    const nextRules =
+      existingIdx >= 0
+        ? draftDiscountRules.map((r, i) => (i === existingIdx ? nextRule : r))
+        : [nextRule, ...draftDiscountRules];
+
+    const targetDisplay =
+      discountScope === 'card'
+        ? allCollectibleCards.find((c) => c.id === target)?.name || target
+        : discountScope === 'element'
+          ? `Classe ${target}`
+          : discountScope === 'tier'
+            ? `Tier ${target}`
+            : target === 'all'
+              ? 'Todos os Pacotes'
+              : PACK_MAP[target as PackType]?.name || target;
+
+    setDiscountLabelInput('');
+    await persistDiscountRules(
+      nextRules,
+      `Desconto de ${rawPercent}% aplicado em ${targetDisplay}`
+    );
+  };
+
+  const handleToggleDiscountRule = async (ruleId: string) => {
+    if (savingDiscounts) return;
+    sound.playTick();
+    const targetRule = draftDiscountRules.find((r) => r.id === ruleId);
+    if (!targetRule) return;
+    const nextActive = !targetRule.active;
+    const nextRules = draftDiscountRules.map((r) =>
+      r.id === ruleId ? { ...r, active: nextActive } : r
+    );
+    await persistDiscountRules(
+      nextRules,
+      nextActive ? 'Desconto reativado na loja' : 'Desconto pausado na loja'
+    );
+  };
+
+  const handleRemoveDiscountRule = async (ruleId: string) => {
+    if (savingDiscounts) return;
+    sound.playTick();
+    const nextRules = draftDiscountRules.filter((r) => r.id !== ruleId);
+    await persistDiscountRules(nextRules, 'Regra de desconto removida');
+  };
+
+  const handleClearAllDiscounts = async () => {
+    if (savingDiscounts || draftDiscountRules.length === 0) return;
+    sound.playTick();
+    await persistDiscountRules([], 'Todos os descontos da loja foram removidos');
   };
 
   const handleSearchUsersSubmit = (e: React.FormEvent) => {
@@ -492,6 +684,49 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     (m) => !draftQueues[m.id]?.enabled
   ).length;
 
+  const activeDiscountsCount = draftDiscountRules.filter((r) => r.active).length;
+
+  const previewDiscountTarget =
+    discountScope === 'card'
+      ? discountTargetCardId
+      : discountScope === 'element'
+        ? discountTargetElement
+        : discountScope === 'tier'
+          ? discountTargetTier
+          : discountTargetPack;
+  const previewDiscountPercent = Math.min(
+    MAX_SHOP_DISCOUNT_PERCENT,
+    Math.max(MIN_SHOP_DISCOUNT_PERCENT, Math.round(Number(discountPercentInput) || 0))
+  );
+  const previewRule: ShopDiscountRule | null = previewDiscountTarget
+    ? {
+        id: 'preview',
+        scope: discountScope,
+        target: previewDiscountTarget,
+        percent: previewDiscountPercent,
+        active: true,
+        label: discountLabelInput.trim(),
+      }
+    : null;
+  const previewMatchedCards =
+    previewRule && previewRule.scope !== 'pack'
+      ? allCollectibleCards.filter((c) => doesDiscountRuleMatchCard(previewRule, c))
+      : [];
+  const previewSampleCard = previewMatchedCards[0] || null;
+  const previewSamplePricing =
+    previewSampleCard && previewRule
+      ? resolveCardShopPricing(previewSampleCard, { rules: [previewRule] })
+      : null;
+  const previewMatchedPacks =
+    previewRule && previewRule.scope === 'pack'
+      ? PACK_DEFINITIONS.filter((p) => doesDiscountRuleMatchPack(previewRule, p.id))
+      : [];
+  const previewSamplePack = previewMatchedPacks[0] || null;
+  const previewSamplePackPricing =
+    previewSamplePack && previewRule
+      ? resolvePackShopPricing(previewSamplePack, { rules: [previewRule] })
+      : null;
+
   const globalCapPreviewInfo = draftGlobalBlockTier
     ? getRankInfo(99999, { globalBlockedFromTier: draftGlobalBlockTier })
     : null;
@@ -533,21 +768,21 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
           <div className="flex items-center gap-2">
             {isAuthorizedAdmin && (
-              <div className="flex items-center p-1 rounded-xl bg-stone-900 border border-stone-700/90">
+              <div className="flex items-center p-1 rounded-xl bg-stone-900 border border-stone-700/90 flex-wrap gap-1">
                 <button
                   type="button"
                   onClick={() => {
                     sound.playDraw();
                     setActiveTab('queues');
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-serif font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-serif font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                     activeTab === 'queues'
                       ? 'bg-gradient-to-r from-amber-500 to-yellow-500 text-stone-950 shadow'
                       : 'text-stone-300 hover:text-amber-200'
                   }`}
                 >
                   <Sliders size={13} />
-                  <span>Filas & Rank Global</span>
+                  <span>Filas & Rank</span>
                   {disabledCount > 0 && (
                     <span
                       className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-black ${
@@ -564,9 +799,35 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   type="button"
                   onClick={() => {
                     sound.playDraw();
+                    setActiveTab('discounts');
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-serif font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                    activeTab === 'discounts'
+                      ? 'bg-gradient-to-r from-emerald-400 to-teal-400 text-stone-950 shadow'
+                      : 'text-stone-300 hover:text-emerald-200'
+                  }`}
+                >
+                  <Tag size={13} />
+                  <span>Descontos</span>
+                  {activeDiscountsCount > 0 && (
+                    <span
+                      className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-black tabular-nums ${
+                        activeTab === 'discounts'
+                          ? 'bg-stone-950 text-emerald-300'
+                          : 'bg-emerald-500/25 text-emerald-300'
+                      }`}
+                    >
+                      {activeDiscountsCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playDraw();
                     setActiveTab('users');
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-serif font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-serif font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                     activeTab === 'users'
                       ? 'bg-gradient-to-r from-amber-500 to-yellow-500 text-stone-950 shadow'
                       : 'text-stone-300 hover:text-amber-200'
@@ -807,9 +1068,465 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               })}
             </div>
           </div>
+        ) : activeTab === 'discounts' ? (
+          /* ================================================================ */
+          /* TAB 2: DESCONTOS NA LOJA (POR CARTA, POR CLASSE OU POR TIER)     */
+          /* ================================================================ */
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-5">
+            {discountFeedback && (
+              <div
+                className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
+                  discountFeedback.type === 'success'
+                    ? 'bg-emerald-950/70 border-emerald-500/60 text-emerald-200'
+                    : 'bg-rose-950/80 border-rose-500/60 text-rose-200'
+                }`}
+              >
+                {discountFeedback.type === 'success' ? (
+                  <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
+                ) : (
+                  <AlertCircle size={16} className="text-rose-400 shrink-0" />
+                )}
+                <span>{discountFeedback.text}</span>
+              </div>
+            )}
+
+            {/* Create / Edit Discount Form */}
+            <form
+              onSubmit={handleAddOrUpdateDiscount}
+              className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-emerald-950/40 via-stone-900/95 to-amber-950/30 border-2 border-emerald-500/45 space-y-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <h3 className="text-sm font-serif font-black uppercase tracking-wider text-emerald-300 flex items-center gap-2">
+                    <Percent size={16} className="text-emerald-400" />
+                    <span>Adicionar Desconto na Loja (Cartas e Pacotes)</span>
+                  </h3>
+                  <p className="text-xs text-stone-300 max-w-2xl leading-relaxed">
+                    Aplique descontos promocionais em Ouro e Cristais por <strong>carta específica</strong>, por <strong>classe</strong>, por <strong>tier</strong> ou em <strong>pacotes de cartas</strong>. Quando mais de uma regra ativa corresponder ao mesmo item, prevalece automaticamente o maior desconto.
+                  </p>
+                </div>
+
+                {!hasGoogleAdmin && (
+                  <button
+                    type="button"
+                    onClick={handleConnectGoogleAdmin}
+                    className="px-3 py-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-cyan-500/50 text-cyan-200 text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap"
+                    title="Vincule sua conta Google Admin para sincronização em tempo real via Firestore"
+                  >
+                    Vincular Google Admin
+                  </button>
+                )}
+              </div>
+
+              {/* Scope Selector */}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-stone-400 mr-1">
+                  Escopo:
+                </span>
+                {(
+                  [
+                    { id: 'card', label: 'Por Carta' },
+                    { id: 'element', label: 'Por Classe' },
+                    { id: 'tier', label: 'Por Tier' },
+                    { id: 'pack', label: 'Por Pacote' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      sound.playTick();
+                      setDiscountScope(opt.id);
+                    }}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-serif font-bold uppercase tracking-wider border transition-all cursor-pointer whitespace-nowrap ${
+                      discountScope === opt.id
+                        ? 'bg-emerald-500 text-stone-950 border-emerald-300 shadow'
+                        : 'bg-stone-950 border-stone-700 text-stone-300 hover:border-emerald-500/50 hover:text-emerald-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Target Picker + Percent + Label */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                {discountScope === 'card' && (
+                  <>
+                    <div className="md:col-span-3">
+                      <label className="block text-[11px] font-mono text-stone-400 mb-1">
+                        Buscar carta
+                      </label>
+                      <input
+                        type="text"
+                        value={discountCardSearch}
+                        onChange={(e) => setDiscountCardSearch(e.target.value)}
+                        placeholder="Nome, classe ou ID..."
+                        className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-stone-700 focus:border-emerald-400 text-xs text-stone-100 focus:outline-none"
+                      />
+                    </div>
+                    <div className="md:col-span-5">
+                      <label className="block text-[11px] font-mono text-stone-400 mb-1">
+                        Carta alvo ({filteredDiscountCards.length})
+                      </label>
+                      <select
+                        value={discountTargetCardId}
+                        onChange={(e) => setDiscountTargetCardId(e.target.value)}
+                        className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-stone-700 focus:border-emerald-400 text-xs text-stone-100 focus:outline-none"
+                      >
+                        {filteredDiscountCards.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            T{c.tier} · {c.name} ({c.element}) — {getCardGoldCostByTier(c.tier)} Ouro
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                )}
+
+                {discountScope === 'element' && (
+                  <div className="md:col-span-8">
+                    <label className="block text-[11px] font-mono text-stone-400 mb-1">
+                      Classe alvo
+                    </label>
+                    <select
+                      value={discountTargetElement}
+                      onChange={(e) => setDiscountTargetElement(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-stone-700 focus:border-emerald-400 text-sm text-stone-100 focus:outline-none"
+                    >
+                      {SHOP_DISCOUNT_ELEMENTS.map((el) => {
+                        const count = allCollectibleCards.filter((c) =>
+                          el === 'Telúrico'
+                            ? c.element === 'Telúrico' || c.element === 'Terra'
+                            : c.element === el
+                        ).length;
+                        return (
+                          <option key={el} value={el}>
+                            {el} ({count} cartas na loja)
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                )}
+
+                {discountScope === 'tier' && (
+                  <div className="md:col-span-8">
+                    <label className="block text-[11px] font-mono text-stone-400 mb-1">
+                      Tier alvo
+                    </label>
+                    <select
+                      value={discountTargetTier}
+                      onChange={(e) => setDiscountTargetTier(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-stone-700 focus:border-emerald-400 text-sm font-mono text-stone-100 focus:outline-none"
+                    >
+                      {SHOP_DISCOUNT_TIERS.map((tierStr) => {
+                        const tNum = Number(tierStr);
+                        const count = allCollectibleCards.filter((c) => c.tier === tNum).length;
+                        const gold = getCardGoldCostByTier(tNum);
+                        const crystals = getCardCrystalCostByTier(tNum);
+                        return (
+                          <option key={tierStr} value={tierStr}>
+                            Tier {tierStr} ({count} cartas · {gold} Ouro
+                            {crystals !== null ? ` / ${crystals} Cristais` : ''})
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                )}
+
+                {discountScope === 'pack' && (
+                  <div className="md:col-span-8">
+                    <label className="block text-[11px] font-mono text-stone-400 mb-1">
+                      Pacote alvo
+                    </label>
+                    <select
+                      value={discountTargetPack}
+                      onChange={(e) => setDiscountTargetPack(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-stone-700 focus:border-emerald-400 text-sm text-stone-100 focus:outline-none"
+                    >
+                      <option value="all">
+                        Todos os Pacotes ({PACK_DEFINITIONS.length} pacotes da loja)
+                      </option>
+                      {PACK_DEFINITIONS.map((pack) => (
+                        <option key={pack.id} value={pack.id}>
+                          {pack.icon} {pack.name} ({pack.badgeText}) — {pack.cost} Ouro
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="md:col-span-4">
+                  <label className="block text-[11px] font-mono text-stone-400 mb-1">
+                    Desconto ({MIN_SHOP_DISCOUNT_PERCENT}% a {MAX_SHOP_DISCOUNT_PERCENT}%)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={MIN_SHOP_DISCOUNT_PERCENT}
+                      max={MAX_SHOP_DISCOUNT_PERCENT}
+                      value={discountPercentInput}
+                      onChange={(e) => setDiscountPercentInput(e.target.value)}
+                      className="w-20 px-3 py-2.5 rounded-xl bg-stone-950 border border-stone-700 focus:border-emerald-400 text-sm font-mono font-bold tabular-nums text-emerald-200 focus:outline-none"
+                    />
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {[10, 20, 30, 50].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => {
+                            sound.playTick();
+                            setDiscountPercentInput(String(preset));
+                          }}
+                          className={`px-2 py-2 rounded-lg text-[11px] font-mono font-bold tabular-nums border cursor-pointer transition-colors ${
+                            Number(discountPercentInput) === preset
+                              ? 'bg-emerald-500/30 border-emerald-400 text-emerald-200'
+                              : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-emerald-200'
+                          }`}
+                        >
+                          -{preset}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                <div className="md:col-span-8">
+                  <label className="block text-[11px] font-mono text-stone-400 mb-1">
+                    Etiqueta da promoção (opcional, máx. 48 caracteres)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={48}
+                    value={discountLabelInput}
+                    onChange={(e) => setDiscountLabelInput(e.target.value)}
+                    placeholder="Ex.: Semana do Fogo, Oferta Relâmpago, Liquidação Tier 3..."
+                    className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-stone-700 focus:border-emerald-400 text-xs text-stone-100 placeholder-stone-600 focus:outline-none"
+                  />
+                </div>
+                <div className="md:col-span-4">
+                  <button
+                    type="submit"
+                    disabled={savingDiscounts || !previewDiscountTarget}
+                    className="w-full min-h-[42px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 via-teal-400 to-emerald-500 hover:brightness-110 disabled:opacity-50 text-stone-950 font-serif font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(16,185,129,0.3)] cursor-pointer transition-all whitespace-nowrap"
+                  >
+                    <Save size={15} />
+                    <span>{savingDiscounts ? 'Aplicando...' : 'Aplicar Desconto'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Live Impact Preview */}
+              {previewSampleCard && previewSamplePricing && (
+                <div className="p-3 rounded-xl bg-stone-950/90 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums">
+                  <span className="text-emerald-200">
+                    Prévia: afeta <strong>{previewMatchedCards.length}</strong>{' '}
+                    {previewMatchedCards.length === 1 ? 'carta' : 'cartas'} na loja
+                  </span>
+                  <span className="text-stone-300">
+                    Ex. ({previewSampleCard.name}):{' '}
+                    <span className="line-through text-stone-500">
+                      {previewSamplePricing.baseGold}
+                    </span>{' '}
+                    <strong className="text-amber-300">
+                      {previewSamplePricing.finalGold} Ouro
+                    </strong>
+                    {previewSamplePricing.baseCrystals !== null &&
+                      previewSamplePricing.finalCrystals !== null && (
+                        <>
+                          {' · '}
+                          <span className="line-through text-stone-500">
+                            {previewSamplePricing.baseCrystals}
+                          </span>{' '}
+                          <strong className="text-cyan-300">
+                            {previewSamplePricing.finalCrystals} Cristais
+                          </strong>
+                        </>
+                      )}
+                  </span>
+                </div>
+              )}
+
+              {previewSamplePack && previewSamplePackPricing && (
+                <div className="p-3 rounded-xl bg-stone-950/90 border border-purple-500/35 flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums">
+                  <span className="text-purple-200">
+                    Prévia: afeta <strong>{previewMatchedPacks.length}</strong>{' '}
+                    {previewMatchedPacks.length === 1 ? 'pacote' : 'pacotes'} na loja
+                  </span>
+                  <span className="text-stone-300">
+                    Ex. ({previewSamplePack.name}):{' '}
+                    <span className="line-through text-stone-500">
+                      {previewSamplePackPricing.baseGold}
+                    </span>{' '}
+                    <strong className="text-amber-300">
+                      {previewSamplePackPricing.finalGold} Ouro
+                    </strong>
+                  </span>
+                </div>
+              )}
+            </form>
+
+            {/* Configured Rules List */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-serif font-black uppercase tracking-widest text-amber-200 flex items-center gap-2">
+                  <Tag size={14} className="text-emerald-400" />
+                  <span>
+                    Regras de Desconto Configuradas ({draftDiscountRules.length})
+                  </span>
+                </h4>
+                {draftDiscountRules.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={savingDiscounts}
+                    onClick={() => void handleClearAllDiscounts()}
+                    className="px-3 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-600 border border-rose-500/50 text-rose-200 hover:text-white text-[11px] font-mono font-bold cursor-pointer transition-colors disabled:opacity-50"
+                  >
+                    Remover Todos
+                  </button>
+                )}
+              </div>
+
+              {draftDiscountRules.length === 0 ? (
+                <div className="p-8 rounded-2xl bg-stone-900/50 border border-stone-800 text-center space-y-1.5">
+                  <p className="text-sm font-serif font-bold text-stone-300">
+                    Nenhum desconto ativo na loja no momento.
+                  </p>
+                  <p className="text-xs text-stone-500">
+                    Use o formulário acima para criar promoções por carta, classe, tier ou pacote.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {draftDiscountRules.map((rule) => {
+                    const isPackRule = rule.scope === 'pack';
+                    const cardObj =
+                      rule.scope === 'card'
+                        ? allCollectibleCards.find((c) => c.id === rule.target)
+                        : null;
+                    const packObj =
+                      isPackRule && rule.target !== 'all'
+                        ? PACK_MAP[rule.target as PackType]
+                        : null;
+                    const affectedCount = isPackRule
+                      ? PACK_DEFINITIONS.filter((p) =>
+                          doesDiscountRuleMatchPack({ ...rule, active: true }, p.id)
+                        ).length
+                      : allCollectibleCards.filter((c) =>
+                          doesDiscountRuleMatchCard({ ...rule, active: true }, c)
+                        ).length;
+                    const scopeBadge =
+                      rule.scope === 'card'
+                        ? 'CARTA'
+                        : rule.scope === 'element'
+                          ? 'CLASSE'
+                          : rule.scope === 'tier'
+                            ? 'TIER'
+                            : 'PACOTE';
+                    const title =
+                      rule.scope === 'card'
+                        ? cardObj
+                          ? `${cardObj.name} (T${cardObj.tier} · ${cardObj.element})`
+                          : rule.target
+                        : rule.scope === 'element'
+                          ? `Classe ${rule.target}`
+                          : rule.scope === 'tier'
+                            ? `Tier ${rule.target}`
+                            : rule.target === 'all'
+                              ? 'Todos os Pacotes da Loja'
+                              : packObj
+                                ? `${packObj.icon} ${packObj.name}`
+                                : rule.target;
+
+                    return (
+                      <div
+                        key={rule.id}
+                        className={`p-4 rounded-2xl border-2 flex items-center justify-between gap-3 transition-all ${
+                          rule.active
+                            ? 'bg-stone-900/90 border-emerald-500/45'
+                            : 'bg-stone-950/80 border-stone-800 opacity-70'
+                        }`}
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/60 text-emerald-200 font-mono font-black text-xs tabular-nums">
+                              -{rule.percent}%
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded bg-stone-950 border text-[10px] font-mono font-bold uppercase ${
+                                isPackRule
+                                  ? 'border-purple-500/50 text-purple-300'
+                                  : 'border-stone-700 text-amber-300'
+                              }`}
+                            >
+                              {scopeBadge}
+                            </span>
+                            {!rule.active && (
+                              <span className="px-2 py-0.5 rounded bg-stone-800 text-[10px] font-mono font-bold text-stone-400 uppercase">
+                                PAUSADO
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-sm font-serif font-bold text-stone-100 truncate">
+                            {title}
+                          </div>
+                          <div className="text-[11px] font-mono text-stone-400 flex items-center gap-2 flex-wrap">
+                            <span>
+                              {affectedCount}{' '}
+                              {isPackRule
+                                ? affectedCount === 1
+                                  ? 'pacote afetado'
+                                  : 'pacotes afetados'
+                                : affectedCount === 1
+                                  ? 'carta afetada'
+                                  : 'cartas afetadas'}
+                            </span>
+                            {rule.label && (
+                              <>
+                                <span>·</span>
+                                <span className="text-emerald-300">{rule.label}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={savingDiscounts}
+                            onClick={() => void handleToggleDiscountRule(rule.id)}
+                            className={`px-2.5 py-2 rounded-xl border text-[11px] font-mono font-bold cursor-pointer transition-colors disabled:opacity-50 ${
+                              rule.active
+                                ? 'bg-stone-950 hover:bg-amber-950/70 border-stone-700 hover:border-amber-400 text-stone-200'
+                                : 'bg-emerald-600/25 hover:bg-emerald-500 border-emerald-400/60 text-emerald-200 hover:text-stone-950'
+                            }`}
+                          >
+                            {rule.active ? 'Pausar' : 'Ativar'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingDiscounts}
+                            onClick={() => void handleRemoveDiscountRule(rule.id)}
+                            className="p-2 rounded-xl bg-stone-950 hover:bg-rose-900/80 border border-stone-700 hover:border-rose-400 text-stone-400 hover:text-rose-200 cursor-pointer transition-colors disabled:opacity-50"
+                            title="Remover desconto"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         ) : (
           /* ================================================================ */
-          /* TAB 2: PERFIS, ENTREGAS DE CARTAS/AVATARES/RECURSOS E BLOQUEIOS  */
+          /* TAB 3: PERFIS, ENTREGAS DE CARTAS/AVATARES/RECURSOS E BLOQUEIOS  */
           /* ================================================================ */
           <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12">
             {/* Left List: Search & Roster */}

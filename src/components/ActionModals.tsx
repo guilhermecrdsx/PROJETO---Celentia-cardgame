@@ -1,5 +1,5 @@
 import React from 'react';
-import { CardInstance } from '../types/game';
+import { CardInstance, ElementType } from '../types/game';
 import { CardView } from './CardView';
 import { FormattedCardDescription } from './FormattedCardDescription';
 import { X, Target, Trash2, Flame, Sparkles } from 'lucide-react';
@@ -528,6 +528,8 @@ export const ZykDiscardModal: React.FC<ZykDiscardModalProps> = ({
 interface ForjaPrimordialModalProps {
   isOpen: boolean;
   alliedBoard: CardInstance[];
+  plannedClasses: ForjaClassOption[];
+  forgedClasses?: ElementType[];
   completedCount?: number;
   allowDefer?: boolean;
   onSelectClass: (cls: ForjaClassOption) => void;
@@ -537,6 +539,8 @@ interface ForjaPrimordialModalProps {
 export const ForjaPrimordialModal: React.FC<ForjaPrimordialModalProps> = ({
   isOpen,
   alliedBoard,
+  plannedClasses,
+  forgedClasses = [],
   completedCount = 0,
   allowDefer = false,
   onSelectClass,
@@ -545,6 +549,9 @@ export const ForjaPrimordialModal: React.FC<ForjaPrimordialModalProps> = ({
   if (!isOpen) return null;
 
   const livingUnits = alliedBoard.filter((u) => u.type === 'unit' && u.hp > 0);
+  const forgedSet = new Set(forgedClasses.map((e) => (e === 'Terra' ? 'Telúrico' : e)));
+  const optionsToShow = plannedClasses.length > 0 ? plannedClasses : FORJA_CLASS_ORDER.slice(0, 3);
+  const nextNumber = Math.min(3, completedCount + 1);
 
   return (
     <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/85 backdrop-blur-md p-3 sm:p-4">
@@ -566,100 +573,126 @@ export const ForjaPrimordialModal: React.FC<ForjaPrimordialModalProps> = ({
           </button>
         )}
 
-        <div className="relative z-10 flex items-start gap-3 border-b border-amber-500/25 pb-3.5 mb-3.5 pr-8">
+        <div className="relative z-10 flex items-start gap-3 border-b border-amber-500/25 pb-3.5 mb-4 pr-8">
           <div className="p-2.5 rounded-xl bg-gradient-to-br from-amber-500/30 to-orange-700/30 text-amber-300 border border-amber-400/50 shadow-[0_0_20px_rgba(245,158,11,0.35)] shrink-0">
             <Flame size={22} />
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-base sm:text-lg font-serif font-black tracking-wide text-amber-200 uppercase">
-                ⚒️ Forja Primordial — {completedCount > 0 ? 'Nova Têmpera Mítica' : 'Escolha a Classe da Têmpera'}
+                ⚒️ Forja Primordial — {completedCount === 0 ? 'Escolha qual Arma Mítica Forjar Primeiro' : `Escolha a ${nextNumber}ª Arma Mítica`}
               </h3>
               <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-[10px] font-bold text-amber-200 uppercase tracking-wider">
-                {FORJA_TEMPER_ROUNDS} Cargas · 0 Mana ao Forjar
+                {FORJA_TEMPER_ROUNDS} Rodadas · {completedCount}/3 Forjadas
               </span>
             </div>
             <p className="text-xs text-stone-300/90 mt-1 leading-relaxed">
-              Escolha 1 das 10 classes para temperar. A Forja acumula{' '}
-              <span className="text-amber-300 font-bold">+1 carga a cada início de rodada</span> e{' '}
-              <span className="text-amber-300 font-bold">+1 carga ao usar Habilidades</span>. Ao atingir{' '}
-              <span className="text-amber-200 font-bold">3/3</span>, a Arma Mítica vai para sua mão. Qualquer unidade
-              pode equipá-la — unidades da <span className="text-yellow-300 font-semibold">mesma classe</span> recebem{' '}
-              <span className="text-yellow-200 font-semibold">bônus de Afinidade</span>.
+              A Forja sorteou <span className="text-amber-200 font-bold">3 classes aleatórias</span> para esta partida
+              (1 de cada, sem repetir). Ganha <span className="text-amber-300 font-bold">+1 carga apenas ao iniciar novas rodadas</span>.
+              Na <span className="text-yellow-300 font-bold">rodada seguinte à 3ª arma forjada</span>, emite a{' '}
+              <span className="text-yellow-200 font-bold">Bênção do Ferreiro (+50% nos valores dos portadores)</span> e encerra sua função.
             </p>
           </div>
         </div>
 
         <div className="relative z-10 flex-1 overflow-y-auto pr-1 custom-scrollbar">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {FORJA_CLASS_ORDER.map((cls) => {
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            {optionsToShow.map((cls) => {
               const spec = MYTHIC_WEAPON_BY_CLASS[cls];
+              const isAlreadyForged = forgedSet.has(cls);
               const matchingUnits = livingUnits.filter((u) => hasCardClass(u, cls));
               const matchingUnequipped = matchingUnits.filter((u) => !u.mythicWeaponId);
-              const hasSynergy = matchingUnequipped.length > 0;
+              const hasSynergy = !isAlreadyForged && matchingUnequipped.length > 0;
 
               return (
                 <button
                   key={cls}
                   type="button"
-                  onClick={() => onSelectClass(cls)}
-                  className={`group relative text-left rounded-xl p-3 border transition-all duration-150 cursor-pointer hover:scale-[1.012] active:scale-[0.99] ${
-                    hasSynergy
-                      ? 'bg-gradient-to-br from-stone-900/95 via-amber-950/35 to-stone-950/95 border-amber-400/70 shadow-[0_0_18px_rgba(245,158,11,0.22)] hover:border-amber-300'
-                      : 'bg-stone-900/80 border-stone-700/70 hover:border-amber-400/60 hover:bg-stone-900'
+                  disabled={isAlreadyForged}
+                  onClick={() => {
+                    if (!isAlreadyForged) onSelectClass(cls);
+                  }}
+                  className={`group relative text-left rounded-xl overflow-hidden border flex flex-col transition-all duration-150 ${
+                    isAlreadyForged
+                      ? 'bg-stone-950/70 border-stone-800/80 opacity-55 cursor-not-allowed'
+                      : hasSynergy
+                      ? 'bg-gradient-to-b from-stone-900/95 via-amber-950/35 to-stone-950/95 border-amber-400/80 shadow-[0_0_22px_rgba(245,158,11,0.25)] hover:border-amber-300 hover:scale-[1.018] active:scale-[0.99] cursor-pointer'
+                      : 'bg-stone-900/85 border-stone-700/80 hover:border-amber-400/70 hover:bg-stone-900 hover:scale-[1.018] active:scale-[0.99] cursor-pointer'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div
-                        className="w-10 h-10 rounded-lg flex items-center justify-center text-xl shrink-0 border shadow-inner relative"
+                  {/* Weapon Art Header */}
+                  <div className="relative h-32 w-full overflow-hidden bg-stone-950 border-b border-white/10">
+                    <img
+                      src={`/cards/${spec.id}.jpeg`}
+                      alt={spec.name}
+                      className={`w-full h-full object-cover object-center transition-transform duration-300 ${
+                        isAlreadyForged ? 'grayscale' : 'group-hover:scale-105'
+                      }`}
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/35 to-transparent"
+                    />
+                    <div className="absolute top-2 left-2 flex items-center gap-1.5 flex-wrap">
+                      <span
+                        className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded border backdrop-blur-sm"
                         style={{
-                          borderColor: `${spec.accentHex}88`,
-                          background: `radial-gradient(circle at 35% 30%, ${spec.accentHex}44, rgba(12,10,9,0.92))`,
-                          boxShadow: `0 0 12px ${spec.accentHex}35`,
+                          color: spec.ringHex,
+                          borderColor: `${spec.accentHex}99`,
+                          backgroundColor: 'rgba(12, 10, 9, 0.85)',
                         }}
                       >
-                        <span>{spec.secondaryRune}</span>
-                        <span className="absolute -bottom-1 -right-1 text-[11px] bg-stone-950 rounded-full px-0.5 leading-none border border-white/15">
-                          {spec.icon}
+                        {spec.icon} {cls}
+                      </span>
+                      {hasSynergy && (
+                        <span className="inline-flex items-center gap-0.5 text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-400/70 text-emerald-200 backdrop-blur-sm">
+                          <Sparkles size={10} /> {matchingUnequipped.length} na mesa
+                        </span>
+                      )}
+                    </div>
+                    {isAlreadyForged && (
+                      <div className="absolute inset-0 flex items-center justify-center bg-black/45">
+                        <span className="px-3 py-1 rounded-lg bg-emerald-950/95 border border-emerald-400/75 text-emerald-200 text-xs font-serif font-black uppercase tracking-wider shadow-lg">
+                          ✓ Já Forjada
                         </span>
                       </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span
-                            className="text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded border"
-                            style={{
-                              color: spec.ringHex,
-                              borderColor: `${spec.accentHex}66`,
-                              backgroundColor: `${spec.accentHex}22`,
-                            }}
-                          >
-                            {cls}
-                          </span>
-                          {hasSynergy && (
-                            <span className="inline-flex items-center gap-0.5 text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-400/60 text-emerald-200">
-                              <Sparkles size={10} /> {matchingUnequipped.length} na mesa
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-sm font-serif font-bold text-amber-100 group-hover:text-amber-200 truncate mt-0.5">
-                          {spec.name}
-                        </div>
+                    )}
+                    <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center gap-2">
+                      <span className="text-lg leading-none drop-shadow">{spec.secondaryRune}</span>
+                      <div className="text-sm font-serif font-black text-amber-100 group-hover:text-amber-200 leading-tight drop-shadow">
+                        {spec.name}
                       </div>
                     </div>
                   </div>
 
-                  <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
-                    <span className="font-semibold text-stone-200">{spec.statSummaryBase}</span>
-                    <span className="text-amber-300/95 font-bold">
-                      · ✨ Afinidade ({cls}): {spec.statSummaryAffinity}
-                    </span>
-                  </div>
+                  {/* Weapon Stats & Passive */}
+                  <div className="p-3 flex-1 flex flex-col justify-between gap-2">
+                    <div>
+                      <div className="flex flex-col gap-0.5 text-[11px]">
+                        <span className="font-semibold text-stone-100">{spec.statSummaryBase}</span>
+                        <span className="text-amber-300 font-bold">
+                          ✨ Afinidade ({cls}): {spec.statSummaryAffinity}
+                        </span>
+                      </div>
+                      <p className="mt-2 text-[11px] text-stone-300/90 leading-snug">
+                        <span className="text-amber-200 font-semibold">{spec.passiveTitle}:</span>{' '}
+                        {spec.passiveDescription}
+                      </p>
+                    </div>
 
-                  <p className="mt-1.5 text-[11px] text-stone-400 leading-snug group-hover:text-stone-300">
-                    <span className="text-stone-200 font-semibold">{spec.passiveTitle}:</span>{' '}
-                    {spec.passiveDescription}
-                  </p>
+                    {!isAlreadyForged && (
+                      <div
+                        className="mt-1 py-1.5 px-2.5 rounded-lg text-center text-[11px] font-serif font-black uppercase tracking-wider border transition-colors"
+                        style={{
+                          borderColor: `${spec.accentHex}88`,
+                          backgroundColor: `${spec.accentHex}24`,
+                          color: spec.ringHex,
+                        }}
+                      >
+                        ⚒️ Forjar {completedCount === 0 ? 'Primeiro' : 'Agora'} (0/3)
+                      </div>
+                    )}
+                  </div>
                 </button>
               );
             })}

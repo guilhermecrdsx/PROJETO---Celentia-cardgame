@@ -209,6 +209,29 @@
         }
       },
       "required": ["blockedFromTier", "updatedAt", "updatedBy"]
+    },
+    "ShopDiscountsConfig": {
+      "title": "ShopDiscountsConfig",
+      "description": "Global administrator-managed shop discount rules scoped by card, class/element, tier, or card pack.",
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "array",
+          "description": "Bounded list (max 60) of validated shop discount rules (id, scope, target, percent 1..90, active, label)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest shop discounts update"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Verified Admin UID who updated shop discounts"
+        }
+      },
+      "required": ["rules", "updatedAt", "updatedBy"]
     }
   },
   "firestore": {
@@ -226,7 +249,7 @@
     },
     "/game_config/{configId}": {
       "schema": { "$ref": "#/entities/ModeQueuesConfig" },
-      "description": "Global game configuration documents (mode_queues and rank_policy). Public get for all clients; verified admin-only create/update."
+      "description": "Global game configuration documents (mode_queues, rank_policy, and shop_discounts). Public get for all clients; verified admin-only create/update."
     }
   }
 }

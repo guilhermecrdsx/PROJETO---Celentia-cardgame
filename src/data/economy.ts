@@ -41,6 +41,10 @@ export const ALL_CARD_BACK_IDS: readonly CardBackId[] = [
 export const FREE_PLAYMAT_IDS: readonly PlaymatId[] = [DEFAULT_PLAYMAT_ID] as const;
 export const FREE_CARD_BACK_IDS: readonly CardBackId[] = [DEFAULT_CARD_BACK_ID] as const;
 
+// Starting currency balance granted to every newly created account
+export const NEW_ACCOUNT_STARTING_GOLD = 2000;
+export const NEW_ACCOUNT_STARTING_CRYSTALS = 5000;
+
 // Card prices in Gold (Tiers 1..6)
 export const TIER_GOLD_COSTS: Record<number, number> = {
   1: 100,

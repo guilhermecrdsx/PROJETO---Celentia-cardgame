@@ -2186,7 +2186,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     tier: 1,
     type: 'structure',
     element: 'Telúrico',
-    hp: 22,
+    hp: 25,
     atk: 0,
     power: 8,
     exclusiveName: 'Coração da Flora',
@@ -2285,7 +2285,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     tier: 3,
     type: 'structure',
     element: 'Mágico',
-    hp: 22,
+    hp: 35,
     atk: 0,
     power: 20,
     exclusiveName: 'Obelisco Arcano',
@@ -2331,13 +2331,13 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     tier: 5,
     type: 'structure',
     element: 'Neutro',
-    hp: 40,
+    hp: 50,
     atk: 0,
-    power: 15,
+    power: 10,
     exclusiveName: 'Têmpera Primordial',
     effectDescription:
-      'Ao ser invocada, escolha 1 das 10 Classes para iniciar uma TÊMPERA de 3 cargas.\nA Forja ganha +1 carga a cada início de rodada e +1 carga sempre que você usar uma Habilidade.\nAo completar 3/3 cargas, conclui a têmpera e entrega na sua mão a Arma Mítica daquela classe (0 de Mana), podendo iniciar uma nova têmpera em seguida.\nQualquer unidade aliada (sem arma) pode equipar qualquer Arma Mítica; unidades da mesma classe da arma recebem bônus numéricos de Afinidade.',
-    lore: 'Forjada no coração incandescente da primeira era, a Bigorna Primordial molda a essência das dez classes em relíquias capazes de decidir guerras inteiras.',
+      'Apenas ganha cargas de têmpera ao iniciar novas rodadas (3 rodadas por Arma Mítica).\nPor partida pode forjar no máximo 3 Armas Míticas de 3 classes aleatórias distintas (sem repetir), escolhendo a ordem no modal. Na rodada seguinte à 3ª arma forjada, emite a BÊNÇÃO DO FERREIRO (+50% em todos os valores dos usuários de Armas Míticas) e encerra sua função.\nQualquer unidade aliada (sem arma) pode equipar qualquer Arma Mítica; unidades da mesma classe recebem bônus de Afinidade.',
+    lore: 'Forjada no coração incandescente da primeira era, a Bigorna Primordial molda três relíquias irrepetíveis por guerra e abençoa seus portadores com o último suspiro de sua chama.',
   },
   {
     id: 'token_arma_fogo',
@@ -2405,7 +2405,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     exclusiveName: 'Arma Mítica · Telúrico',
     conditionPill: 'tenacidade',
     effectDescription:
-      'Arma Mítica (0 Mana · máx. 1 por unidade). Equipe uma unidade aliada: +20 Vida Máxima, +10 Poder e 20 de ESCUDO (Afinidade Telúrico: +26 Vida Máxima, +13 Poder e 26 de ESCUDO).\nConcede TENACIDADE permanente.',
+      'Arma Mítica (0 Mana · máx. 1 por unidade). Equipe uma unidade aliada: +20 Vida Máxima e +10 Poder (Afinidade Telúrico: +26 Vida Máxima e +13 Poder).\nConcede TENACIDADE por 4 rodadas e ESCUDO renovável: 20 de Escudo ao equipar e regenera +10 de Escudo a cada início de rodada (Afinidade: 25 inicial e +12/rodada).',
   },
   {
     id: 'token_arma_eletrico',
@@ -2453,9 +2453,9 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     speed: 'lenta',
     isToken: true,
     exclusiveName: 'Arma Mítica · Cósmico',
-    conditionPill: 'critico',
+    conditionPill: 'barreira',
     effectDescription:
-      'Arma Mítica (0 Mana · máx. 1 por unidade). Equipe uma unidade aliada: +16 Poder e +16 Vida Máx./Sapiência (Afinidade Cósmico: +20 Poder e +20 Vida Máx./Sapiência).\nConcede CRÍTICO permanente.',
+      'Arma Mítica (0 Mana · máx. 1 por unidade). Equipe uma unidade aliada: +16 Poder e +16 Vida Máx./Sapiência (Afinidade Cósmico: +20 Poder e +20 Vida Máx./Sapiência).\nConcede BARREIRA renovável a cada 2 rodadas e ativa REVELAR na primeira vez que a arma é entregue.',
   },
   {
     id: 'token_arma_divino',
@@ -2470,9 +2470,9 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     speed: 'lenta',
     isToken: true,
     exclusiveName: 'Arma Mítica · Divino',
-    conditionPill: 'ressurreicao',
+    conditionPill: 'imunidade',
     effectDescription:
-      'Arma Mítica (0 Mana · máx. 1 por unidade). Equipe uma unidade aliada: +10 Ataque e +10 Poder (Afinidade Divino: +13 Ataque e +13 Poder).\nConcede IMUNIDADE por 2 rodadas e RESSURREIÇÃO permanente até ser consumida.',
+      'Arma Mítica (0 Mana · máx. 1 por unidade). Equipe uma unidade aliada: +10 Ataque e +10 Poder (Afinidade Divino: +13 Ataque e +13 Poder).\nConcede IMUNIDADE permanente e RESSURREIÇÃO que se renova a cada 3 rodadas.',
   },
   {
     id: 'token_arma_sombrio',
@@ -2487,9 +2487,9 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     speed: 'lenta',
     isToken: true,
     exclusiveName: 'Arma Mítica · Sombrio',
-    conditionPill: 'furtividade',
+    conditionPill: 'berserker',
     effectDescription:
-      'Arma Mítica (0 Mana · máx. 1 por unidade). Equipe uma unidade aliada: +12 Ataque e +12 Poder (Afinidade Sombrio: +15 Ataque e +15 Poder).\nConcede FURTIVIDADE ao equipar; ao atacar aplica CORROSÃO (2r) e SANGRAMENTO (2r).',
+      'Arma Mítica (0 Mana · máx. 1 por unidade). Equipe uma unidade aliada: +12 Ataque e +12 Poder (Afinidade Sombrio: +15 Ataque e +15 Poder).\nConcede CRÍTICO e BERSERKER ao equipar; ao atacar aplica CORROSÃO (2r) e SANGRAMENTO (2r).',
   },
   {
     id: 'token_arma_neutro',
@@ -2506,7 +2506,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     exclusiveName: 'Arma Mítica · Neutro',
     conditionPill: 'bravura',
     effectDescription:
-      'Arma Mítica (0 Mana · máx. 1 por unidade). Equipe uma unidade aliada: +10 Vida Máxima, +10 Ataque e +10 Poder (Afinidade Neutro: +13 Vida Máxima, +13 Ataque e +13 Poder).\nConcede BRAVURA e ENFRENTAR permanentes.',
+      'Arma Mítica (0 Mana · máx. 1 por unidade). Equipe uma unidade aliada: +15 em cada atributo (+20 se Neutro).\nConcede todos os Efeitos de Combate (Bravura, Enfrentar, Furtividade, Etéreo, Crítico, Roubo de Vida, Ataque-Duplo e Berserker) por 1 rodada; renovam-se a cada 4 rodadas.',
   },
 
   // Dummy de Treino (Arena de Testes)

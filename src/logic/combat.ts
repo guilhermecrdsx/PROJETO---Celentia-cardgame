@@ -1,4 +1,4 @@
-import {
+import type {
   CardInstance,
   CombatResultDetail,
   ConditionEffect,
@@ -6,13 +6,13 @@ import {
   ConditionSourceInfo,
   ElementType,
   TierType,
-} from '../types/game';
+} from '../types/game.ts';
 import {
   setCardConditionSource,
   removeCardConditionSource,
   isCardFairy,
   isCardDragon,
-} from '../utils/conditionEffectsConfig';
+} from '../utils/conditionEffectsConfig.ts';
 
 /** Escala oficial de Vida Base por Tier (Classes padrão) */
 export const UNIFIED_LIFE_BASE_HP: Record<TierType, number> = {

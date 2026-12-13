@@ -121,7 +121,7 @@ export const ArenaCardHoverPreview: React.FC<ArenaCardHoverPreviewProps> = ({
     <div
       ref={panelRef}
       key={card.instanceId}
-      className="fixed z-[65] pointer-events-none select-none animate-arena-hover-in"
+      className="fixed z-[130] pointer-events-none select-none animate-arena-hover-in"
       style={
         {
           left: `${pos ? pos.left : fallbackLeft}px`,

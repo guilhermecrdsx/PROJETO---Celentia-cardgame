@@ -1,9 +1,11 @@
+import { auth } from '../lib/firebase';
 import { getInMemoryAuthToken } from './accountApi';
 import type {
   ClientPvpMessage,
   OnlineMatchBootstrap,
   OnlineMatchSnapshot,
   PvpMatchType,
+  PvpQueueCountsDTO,
   PvpRematchPrepDTO,
   PvpRoomDetailDTO,
   PvpRoomSummaryDTO,
@@ -17,17 +19,35 @@ type ConnectionListener = (connected: boolean) => void;
 class PvpSocketClient {
   private ws: WebSocket | null = null;
   private isAuthenticated = false;
+  private pendingPostAuthMessages: ClientPvpMessage[] = [];
   private messageListeners = new Set<ServerMessageListener>();
   private connectionListeners = new Set<ConnectionListener>();
   private pingInterval: number | null = null;
   private reconnectTimeout: number | null = null;
   private shouldStayConnected = false;
+  private connectingPromise: Promise<void> | null = null;
+
+  private async resolveFreshToken(): Promise<string | null> {
+    const storedJwt =
+      typeof window !== 'undefined'
+        ? window.localStorage?.getItem('celentia_jwt_token')
+        : null;
+    if (storedJwt) {
+      return getInMemoryAuthToken() || storedJwt;
+    }
+    if (auth.currentUser) {
+      try {
+        const freshFirebaseToken = await auth.currentUser.getIdToken();
+        if (freshFirebaseToken) return freshFirebaseToken;
+      } catch {
+        // Fall back to in-memory token below
+      }
+    }
+    return getInMemoryAuthToken();
+  }
 
   public connect(): void {
     this.shouldStayConnected = true;
-    const token = getInMemoryAuthToken();
-    if (!token) return;
-
     if (
       this.ws &&
       (this.ws.readyState === WebSocket.OPEN ||
@@ -35,62 +55,92 @@ class PvpSocketClient {
     ) {
       return;
     }
+    if (this.connectingPromise) return;
 
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws/pvp?token=${encodeURIComponent(
-      token
-    )}`;
-
-    const socket = new WebSocket(wsUrl);
-    this.ws = socket;
-
-    socket.onopen = () => {
-      this.isAuthenticated = false;
-      this.send({ type: 'AUTH', token });
-      this.startHeartbeat();
-      this.notifyConnection(true);
-    };
-
-    socket.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data) as ServerPvpMessage;
-        if (data.type === 'AUTHENTICATED') {
-          this.isAuthenticated = true;
-        }
-        this.messageListeners.forEach((cb) => cb(data));
-      } catch {
-        // ignore malformed packets
-      }
-    };
-
-    socket.onclose = (event) => {
-      this.stopHeartbeat();
-      this.isAuthenticated = false;
-      this.notifyConnection(false);
-      if (this.ws === socket) {
-        this.ws = null;
-      }
-      if (event.code === 4001 || event.code === 4002) {
-        this.shouldStayConnected = false;
+    this.connectingPromise = (async () => {
+      const token = await this.resolveFreshToken();
+      if (!token || !this.shouldStayConnected) return;
+      if (
+        this.ws &&
+        (this.ws.readyState === WebSocket.OPEN ||
+          this.ws.readyState === WebSocket.CONNECTING)
+      ) {
         return;
       }
-      if (this.shouldStayConnected && getInMemoryAuthToken()) {
-        if (this.reconnectTimeout !== null) {
-          window.clearTimeout(this.reconnectTimeout);
-        }
-        this.reconnectTimeout = window.setTimeout(() => {
-          this.connect();
-        }, 2000);
-      }
-    };
 
-    socket.onerror = () => {
-      // close handler manages reconnection
-    };
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}/ws/pvp?token=${encodeURIComponent(
+        token
+      )}`;
+
+      const socket = new WebSocket(wsUrl);
+      this.ws = socket;
+
+      socket.onopen = () => {
+        this.isAuthenticated = false;
+        this.pendingPostAuthMessages = [];
+        this.send({ type: 'AUTH', token });
+        this.startHeartbeat();
+        this.notifyConnection(true);
+      };
+
+      socket.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data) as ServerPvpMessage;
+          if (data.type === 'AUTHENTICATED') {
+            this.isAuthenticated = true;
+            if (this.pendingPostAuthMessages.length > 0 && this.ws === socket && socket.readyState === WebSocket.OPEN) {
+              const queued = [...this.pendingPostAuthMessages];
+              this.pendingPostAuthMessages = [];
+              for (const queuedMsg of queued) {
+                socket.send(JSON.stringify(queuedMsg));
+              }
+            }
+          }
+          this.messageListeners.forEach((cb) => cb(data));
+        } catch {
+          // ignore malformed packets
+        }
+      };
+
+      socket.onclose = (event) => {
+        this.stopHeartbeat();
+        this.isAuthenticated = false;
+        this.pendingPostAuthMessages = [];
+        this.notifyConnection(false);
+        if (this.ws === socket) {
+          this.ws = null;
+        }
+        if (event.code === 4001 || event.code === 4002) {
+          this.shouldStayConnected = false;
+          return;
+        }
+        const hasSession = Boolean(
+          getInMemoryAuthToken() ||
+            (typeof window !== 'undefined' && window.localStorage?.getItem('celentia_jwt_token')) ||
+            auth.currentUser
+        );
+        if (this.shouldStayConnected && hasSession) {
+          if (this.reconnectTimeout !== null) {
+            window.clearTimeout(this.reconnectTimeout);
+          }
+          this.reconnectTimeout = window.setTimeout(() => {
+            this.connect();
+          }, 2000);
+        }
+      };
+
+      socket.onerror = () => {
+        // close handler manages reconnection
+      };
+    })().finally(() => {
+      this.connectingPromise = null;
+    });
   }
 
   public disconnect(): void {
     this.shouldStayConnected = false;
+    this.pendingPostAuthMessages = [];
     if (this.reconnectTimeout !== null) {
       window.clearTimeout(this.reconnectTimeout);
       this.reconnectTimeout = null;
@@ -138,6 +188,10 @@ class PvpSocketClient {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       return false;
     }
+    if (msg.type !== 'AUTH' && msg.type !== 'PING' && !this.isAuthenticated) {
+      this.pendingPostAuthMessages.push(msg);
+      return true;
+    }
     this.ws.send(JSON.stringify(msg));
     return true;
   }
@@ -159,6 +213,21 @@ class PvpSocketClient {
 
   public listRooms() {
     this.send({ type: 'LIST_ROOMS' });
+  }
+
+  public joinQueue(input: {
+    matchType: PvpMatchType;
+    deckName: string;
+    deckCardIds: string[];
+  }) {
+    this.send({
+      type: 'JOIN_QUEUE',
+      ...input,
+    });
+  }
+
+  public leaveQueue() {
+    this.send({ type: 'LEAVE_QUEUE' });
   }
 
   public createRoom(input: {
@@ -238,6 +307,7 @@ export type {
   OnlineMatchBootstrap,
   OnlineMatchSnapshot,
   PvpMatchType,
+  PvpQueueCountsDTO,
   PvpRematchPrepDTO,
   PvpRoomDetailDTO,
   PvpRoomSummaryDTO,

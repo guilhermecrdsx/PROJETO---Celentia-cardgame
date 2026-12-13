@@ -353,7 +353,7 @@ export const GameModeSelectModal: React.FC<GameModeSelectModalProps> = ({
                 Duelo Casual
               </span>
               <span className="text-[10px] font-mono text-stone-400">
-                Online · Local
+                Online · Fila & Sala
               </span>
             </div>
 
@@ -405,7 +405,7 @@ export const GameModeSelectModal: React.FC<GameModeSelectModalProps> = ({
                 PvP Normal
               </h3>
               <p className={`${isCompactLandscape ? 'text-[10px] mt-0.5' : 'text-xs mt-1.5 max-w-[230px]'} text-stone-300/90 leading-snug`}>
-                Enfrente outro jogador na rede local em partidas livres sem risco de pontos de rank.
+                Enfrente outros jogadores online pela fila automática ou sala manual sem risco de pontos de rank.
               </p>
             </div>
 
@@ -419,7 +419,7 @@ export const GameModeSelectModal: React.FC<GameModeSelectModalProps> = ({
               }}
             >
               <span className="font-serif font-black text-[11px] sm:text-xs uppercase tracking-[0.2em] whitespace-nowrap">
-                Abrir Sala Normal
+                Jogar PvP Normal
               </span>
               <ChevronRight size={14} className="text-sky-300 group-hover:translate-x-1 transition-transform shrink-0" />
             </div>

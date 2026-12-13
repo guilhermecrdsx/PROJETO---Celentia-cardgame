@@ -296,6 +296,9 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
           const targetSpec = getMythicWeaponSpecByClass(card.forjaTargetClass);
           const progress = Math.max(0, card.forjaTemperProgress ?? 0);
           const target = card.forjaTemperTarget || FORJA_TEMPER_ROUNDS;
+          const completed = card.forjaCompletedCount || 0;
+          const isPendingBlessing = Boolean(card.forjaPendingBlessing) && !card.forjaExhausted;
+          const isExhausted = Boolean(card.forjaExhausted) || (!isPendingBlessing && completed >= 3);
           return (
             <div
               aria-hidden="true"
@@ -303,16 +306,28 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
             >
               <div
                 className={`px-1 py-0.5 rounded-[2px] border flex items-center gap-0.5 shadow ${
-                  !targetSpec ? 'bg-amber-950/95 border-amber-300/90 animate-pulse' : 'bg-stone-950/92'
+                  isExhausted
+                    ? 'bg-stone-950/92 border-amber-500/45'
+                    : isPendingBlessing
+                    ? 'bg-amber-950/95 border-yellow-300/95 animate-pulse'
+                    : !targetSpec
+                    ? 'bg-amber-950/95 border-amber-300/90 animate-pulse'
+                    : 'bg-stone-950/92 border-amber-400/80'
                 }`}
                 style={
-                  targetSpec
+                  !isExhausted && !isPendingBlessing && targetSpec
                     ? { borderColor: `${targetSpec.accentHex}cc`, boxShadow: `0 0 8px ${targetSpec.accentHex}66` }
                     : undefined
                 }
               >
                 <span className="text-[6.5px] font-mono font-black leading-none text-amber-100 whitespace-nowrap">
-                  {targetSpec ? `⚒️${targetSpec.icon} ${progress}/${target}` : '⚒️ FORJAR'}
+                  {isExhausted
+                    ? '⚒️✨ 3/3'
+                    : isPendingBlessing
+                    ? '⚒️✨ PRÓX.'
+                    : targetSpec
+                    ? `⚒️${targetSpec.icon} ${progress}/${target}`
+                    : '⚒️ ESCOLHER'}
                 </span>
               </div>
             </div>
@@ -323,6 +338,7 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
           const wSpec = getMythicWeaponSpecById(card.mythicWeaponId);
           if (!wSpec) return null;
           const isAff = Boolean(card.mythicWeaponAffinityActive);
+          const isBlessed = Boolean(card.blacksmithBlessingApplied);
           return (
             <div
               aria-hidden="true"
@@ -331,7 +347,9 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
               <div
                 className="absolute inset-0 rounded-[2px]"
                 style={{
-                  boxShadow: isAff
+                  boxShadow: isBlessed
+                    ? `inset 0 0 14px rgba(251, 191, 36, 0.9), inset 0 0 7px ${wSpec.accentHex}aa`
+                    : isAff
                     ? `inset 0 0 12px ${wSpec.accentHex}99, inset 0 0 5px rgba(253,224,71,0.8)`
                     : `inset 0 0 8px ${wSpec.accentHex}66`,
                 }}
@@ -340,11 +358,12 @@ export const MobileBattleCard: React.FC<MobileBattleCardProps> = ({
                 className="absolute bottom-[27px] left-0.5 px-1 py-0.5 rounded-[2px] border flex items-center gap-0.5 shadow"
                 style={{
                   backgroundColor: 'rgba(12, 10, 18, 0.92)',
-                  borderColor: isAff ? '#fde047' : `${wSpec.accentHex}cc`,
+                  borderColor: isBlessed || isAff ? '#fde047' : `${wSpec.accentHex}cc`,
                 }}
               >
                 <span className="text-[7px] leading-none">{wSpec.secondaryRune}</span>
                 {isAff && <span className="text-[6px] leading-none text-yellow-200 font-black">✨</span>}
+                {isBlessed && <span className="text-[5.5px] leading-none text-amber-200 font-mono font-black">+50%</span>}
               </div>
             </div>
           );

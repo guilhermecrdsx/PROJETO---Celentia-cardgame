@@ -85,7 +85,36 @@ export const PATCH_CATEGORY_META: Record<
   },
 };
 
+export const PATCH_CATEGORY_ORDER: PatchCategory[] = [
+  'feature',
+  'balance',
+  'ui_mobile',
+  'fix',
+];
+
 export const VERSION_REGEX = /^[vV]?[0-9]+\.[0-9]+(\.[0-9]+)?(-[a-zA-Z0-9.]+)?$/;
+
+export function parseSemverTuple(version: string): [number, number, number] {
+  const cleaned = String(version || '')
+    .trim()
+    .replace(/^[vV]/, '')
+    .split('-')[0];
+  const parts = cleaned.split('.').map((p) => Number.parseInt(p, 10));
+  return [
+    Number.isFinite(parts[0]) ? parts[0] : 0,
+    Number.isFinite(parts[1]) ? parts[1] : 0,
+    Number.isFinite(parts[2]) ? parts[2] : 0,
+  ];
+}
+
+export function compareSemverLabels(a: string, b: string): number {
+  const va = parseSemverTuple(a);
+  const vb = parseSemverTuple(b);
+  for (let i = 0; i < 3; i++) {
+    if (va[i] !== vb[i]) return va[i] - vb[i];
+  }
+  return 0;
+}
 
 export function getTodayBrDate(): string {
   const now = new Date();
@@ -95,117 +124,284 @@ export function getTodayBrDate(): string {
   return `${dd}/${mm}/${yyyy}`;
 }
 
+const V160_PATCH_ENTRIES: PatchNoteEntry[] = [
+  // ================= NOVIDADES (12 itens) =================
+  {
+    id: 'v160_feat_mana_system',
+    category: 'feature',
+    text: 'Novo sistema de Fractais de Mana para Habilidades: 4 Principais + 2 Reserva (R1–2: 1/0, R3–4: 2/1, R5–6: 3/2, R7+: 4/2). Sobras da Principal fluem para a Reserva; Unidades e Estruturas custam 0 Mana.',
+  },
+  {
+    id: 'v160_feat_mana_costs',
+    category: 'feature',
+    text: 'Custos de Mana das Habilidades seguem o Tier (T1=1◆ até T5=5◆), habilidades geradas por unidades custam 1◆ e Armas Míticas custam 0◆. A Reserva é consumida antes da Mana Principal.',
+  },
+  {
+    id: 'v160_feat_structures_system',
+    category: 'feature',
+    text: 'Novo tipo de carta: Estruturas! Ocupam pedestal próprio fora dos 5 espaços de combate (máx. 1 ativa e 1 invocação/rodada, 0 Mana), não atacam/bloqueiam, só sofrem dano de habilidades/área e recebem apenas buffs globais.',
+  },
+  {
+    id: 'v160_feat_florelia',
+    category: 'feature',
+    text: 'Nova Estrutura T1 Telúrico — Florélia, o Coração da Flora: gera Planta Carnívora (Corrosão 2r) em rodadas de Ataque e Lírio Místico (Regeneração Telúrica) na Defesa. Com a mesa cheia, concede +2 de Poder por planta em campo.',
+  },
+  {
+    id: 'v160_feat_hylz',
+    category: 'feature',
+    text: 'Nova Estrutura T2 Fogo — Hylz, o Ídolo do Sol: concede Regeneração e +25% de dano a aliados Fogo. Ao ser destruído, detona o Núcleo Solar causando 7 (+35% do Poder) em todos os inimigos e aplicando Queimadura por 2 rodadas.',
+  },
+  {
+    id: 'v160_feat_torre_oder',
+    category: 'feature',
+    text: 'Nova Estrutura T3 Mágico — Torre de Óder: compartilha dinamicamente 50% do seu Poder com todos os aliados e dispara um raio laser em área (7 + 60% do Poder) em rodadas onde seu lado declara ataque.',
+  },
+  {
+    id: 'v160_feat_forja_primordial',
+    category: 'feature',
+    text: 'Nova Estrutura T5 Neutro — Forja Primordial: ganha têmpera apenas no início da rodada (3 rodadas/arma), forja no máx. 3 Armas Míticas por partida (3 classes aleatórias escolhidas no modal) e emite Bênção do Ferreiro (+50% valores) na rodada seguinte à 3ª arma.',
+  },
+  {
+    id: 'v160_feat_mythic_weapons_elem',
+    category: 'feature',
+    text: '10 Armas Míticas (0 Mana, 1 por aliado, com bônus de Afinidade): Lâmina do Sol (Fogo), Tridente da Maré (Água), Alabarda do Inverno (Gelo), Martelo da Raiz (Telúrico · Tenacidade 4r + Escudo 20/+10r) e Lança do Trovão (Elétrico).',
+  },
+  {
+    id: 'v160_feat_mythic_weapons_high',
+    category: 'feature',
+    text: 'Armas Míticas Arcanas/Supremas: Cajado do Éter (Mágico · -1 Mana), Orbe Estelar (Cósmico · Barreira/2r + Revelar), Espada da Aurora (Divino · Imunidade + Ressurreição/3r), Foice (Sombrio · Crítico/Berserker) e Montante (Neutro · +15/+20 e todos efeitos/4r).',
+  },
+  {
+    id: 'v160_feat_multiclass_skills',
+    category: 'feature',
+    text: 'Sistema Multiclasse com 7 novas habilidades elementais: Oceânico (Água), Toque Ígneo (Fogo), Estático/Voltáico (Elétrico), Nevasca (Gelo), Força da Natureza (Telúrico), Encantar (Mágico) e Apoteose (Divino). Classes somam bônus aditivos (exceto Cósmico nativo).',
+  },
+  {
+    id: 'v160_feat_new_units_main',
+    category: 'feature',
+    text: 'Novas unidades adicionadas ao baralho principal: Árbitro do Cósmos (T4 · +2 Recarga, -1 custo Mana e Drenar Éter fugaz), Nelar (T3 Sombrio · Enfraquece área + compra/cópia), Carmen (T1 Sombrio · Imunidade + 20 Escudo) e Kadegron (T1 Mágico · Dragão imune a dano Mágico).',
+  },
+  {
+    id: 'v160_feat_admin_queues_rank',
+    category: 'feature',
+    text: 'Novo Painel Admin de Filas e Ranqueamento: controle ao vivo da disponibilidade de filas (Ranqueado, Normal, PvIA, Arena de Testes e Tutorial) com aviso de manutenção e teto global de elo mantendo acúmulo de pontos.',
+  },
+
+  // ================= BALANCEAMENTO (7 itens) =================
+  {
+    id: 'v160_bal_unified_hp',
+    category: 'balance',
+    text: 'Sistema de Vida Unificada: o antigo atributo fixo de Defesa foi removido e consolidado na barra única [Vida | Ataque | Poder]. Toda proteção extra agora opera exclusivamente pela condição ESCUDO.',
+  },
+  {
+    id: 'v160_bal_ten_classes',
+    category: 'balance',
+    text: 'Recalibração das 10 Classes sob a Vida Unificada: multiplicadores de dano e Vida Extra por Poder revisados para Fogo, Água, Gelo, Telúrico, Elétrico, Mágico, Cósmico (Sapiência + 30% Poder em Vida Extra), Divino, Sombrio e Neutro.',
+  },
+  {
+    id: 'v160_bal_olga_shadow',
+    category: 'balance',
+    text: 'Olga reformulada para a classe Sombrio (22 Vida · 14 Ataque · 12 Poder) e integrada ao baralho principal: ao entrar Enfraquece o inimigo mais forte (dano > vida) por 2r e detona explosão sombria (75% do Poder) ao atacar alvos Enfraquecidos.',
+  },
+  {
+    id: 'v160_bal_conditions_4groups',
+    category: 'balance',
+    text: 'Reorganização oficial das Condições em 4 categorias: Efeitos de Combate, Danos Contínuos, Suporte & Proteção (Cura, Regeneração, Escudo, Barreira, Tenacidade, Imunidade e Ressurreição) e Controle & Debuffs.',
+  },
+  {
+    id: 'v160_bal_testing_arena_units',
+    category: 'balance',
+    text: '6 novas unidades T1 em revisão na Arena de Testes: Nakar (Água · Mana/Recarga), Wolem (Gelo · bônus em Enfraquecidos), Calimar (Gelo · sifão de Mana), Leya (Telúrico · Escudo), Wattax (Elétrico · corrente em 3 alvos) e Syn (Elétrico · +30% dano).',
+  },
+  {
+    id: 'v160_bal_forja_rules',
+    category: 'balance',
+    text: 'Balanceamento da Forja Primordial: máximo de 3 armas por partida sem repetição de classe, têmpera exclusiva no início da rodada (3 rodadas) e entrega da Bênção do Ferreiro (+50% atributos dos portadores) adiada para a rodada seguinte à 3ª arma.',
+  },
+  {
+    id: 'v160_bal_mana_ring_expansion',
+    category: 'balance',
+    text: 'Expansão do teto de Mana de Recarga até 10 barras (círculo completo de 360°) via efeitos acumuláveis como Árbitro do Cósmos (+2 permanente) e Nakar (+1 em campo), com redução de custo empilhável com Cajado do Éter Infinito.',
+  },
+
+  // ================= VISUAL & MOBILE (8 itens) =================
+  {
+    id: 'v160_ui_patch_tabs',
+    category: 'ui_mobile',
+    text: 'Patch Notes reformulado com abas interativas por categoria (Tudo, Novidades, Balanceamento, Visual & Mobile e Correções), contadores em tempo real e filtro também integrado ao editor administrativo.',
+  },
+  {
+    id: 'v160_ui_mana_nexus_ring',
+    category: 'ui_mobile',
+    text: 'Novo Anel de Fractais de Mana (ManaNexusRing) acoplado ao botão central no desktop e mobile, com pré-visualização instantânea do gasto de Reserva/Principal ao passar o mouse sobre cartas de habilidade.',
+  },
+  {
+    id: 'v160_ui_tutorial_overhaul',
+    category: 'ui_mobile',
+    text: 'Tutorial Interativo atualizado: Estruturas adicionadas ao popup de tipos de cartas, aviso de custo de Mana nas Habilidades, novo passo dedicado ao Sistema de Fractais de Mana e botão de confirmação manual em cada etapa.',
+  },
+  {
+    id: 'v160_ui_forja_vfx',
+    category: 'ui_mobile',
+    text: 'Animações cinematográficas e áudio exclusivo da Forja Primordial: pulso de carga de têmpera a cada rodada, conclusão épica da forja, vinculação temática para cada uma das 10 Armas Míticas e explosão dourada da Bênção do Ferreiro.',
+  },
+  {
+    id: 'v160_ui_structures_vfx',
+    category: 'ui_mobile',
+    text: 'Novas animações de combate e efeitos sonoros exclusivos para Florélia (germinação e mesa cheia), Hylz (detonação solar), Torre de Óder (raio laser arcano), Nelar (eclipse sombrio), Olga (explosão sombria) e Árbitro do Cósmos (Drenar Éter).',
+  },
+  {
+    id: 'v160_ui_karlo_classic_vfx',
+    category: 'ui_mobile',
+    text: 'Animações modernizadas em cartas clássicas e multiclasse: escalonamento contínuo por Poder em Karlo (com Pináculo Secreto acima de 100 Poder), Mesmerino espelhado, Falanx, Atlaziel, General Bor, Bonetrus, Craff e as 7 habilidades Multiclasse.',
+  },
+  {
+    id: 'v160_ui_forja_modal_art',
+    category: 'ui_mobile',
+    text: 'Novo modal de escolha de classe da Forja Primordial exibindo as 3 opções sorteadas da partida com atributos base, bônus de Afinidade e artes dedicadas para a Forja e as Armas Míticas.',
+  },
+  {
+    id: 'v160_ui_rules_sandbox_sync',
+    category: 'ui_mobile',
+    text: 'Manual de Regras, Galeria, Construtor de Baralho e Grimório Sandbox atualizados com suporte completo a Estruturas, filtros, prévia de Fractais de Mana, alternador de Mana livre em testes e guia de Vida Unificada.',
+  },
+
+  // ================= CORREÇÕES (5 itens) =================
+  {
+    id: 'v160_fix_tutorial_back_nav',
+    category: 'fix',
+    text: 'Corrigida a navegação do botão Voltar no Tutorial Interativo: agora é possível reler cada balão um a um (para trás e para frente) sem reiniciar etapas, perder progresso ou repetir ações já concluídas na mesa.',
+  },
+  {
+    id: 'v160_fix_tutorial_autoskip',
+    category: 'fix',
+    text: 'Corrigido o avanço automático prematuro dos popups no Tutorial: após concluir uma ação na mesa, o balão permanece visível até o jogador clicar explicitamente em Confirmar e Avançar.',
+  },
+  {
+    id: 'v160_fix_structures_interactions',
+    category: 'fix',
+    text: 'Corrigidas interações de Estruturas na mesa: isolamento rigoroso do pedestal em relação a ataques diretos, bloqueios, buffs individuais e substituição segura de estrutura ativa.',
+  },
+  {
+    id: 'v160_fix_forja_lifecycle',
+    category: 'fix',
+    text: 'Corrigido o ciclo de cargas da Forja Primordial para não acumular têmpera fora da virada de rodada, impedir repetição das 3 classes sorteadas e encerrar corretamente a forja após emitir a Bênção do Ferreiro.',
+  },
+  {
+    id: 'v160_fix_mana_turn_sync',
+    category: 'fix',
+    text: 'Corrigidos cálculos de custo de Mana com reduções ativas (Árbitro do Cósmos e Cajado do Éter Infinito), transbordo de Sobras para a Reserva e atualização instantânea de cartas jogáveis na mão e no modo Guiado PvIA.',
+  },
+];
+
 export const DEFAULT_INITIAL_PATCH_DRAFT: PatchNoteDraft = {
-  version: 'v1.5.0',
-  title: 'Tapetes Animados, Novo Modal de Cartas, Padronização & Animações Tier 1',
+  version: 'v1.6.0',
+  title: 'Fractais de Mana, Estruturas, Forja Primordial, Vida Unificada & Tutorial Reformulado',
   summary:
-    'Grande atualização visual e sistêmica trazendo tapetes exclusivos animados, isolamento de baralhos por conta, novo modal expandido de cartas, padronização global de condições, ajustes em Cristalys, Finn e Fanael e animações modernizadas para cartas de Tier 1.',
+    'Grande marco sistêmico de Celentia trazendo o novo Sistema de Fractais de Mana para Habilidades, Estruturas com pedestal exclusivo (Florélia, Hylz, Torre de Óder e Forja Primordial com 10 Armas Míticas), Vida Unificada, Multiclasse, Olga Sombria, novas animações, Patch Notes em abas e Tutorial Interativo com confirmação manual.',
   releaseDate: getTodayBrDate(),
-  entries: [
-    {
-      id: 'v150_playmats_animated',
-      category: 'feature',
-      text: 'Tapetes de arena receberam animações exclusivas e distintas, predominantes no lado do jogador que o equipa, além de novos efeitos rúnicos no Astrolábio Rúnico.',
-    },
-    {
-      id: 'v150_default_playmat_cardback',
-      category: 'feature',
-      text: 'Adicionados Tapete Padrão e Verso de Carta Inicial sem animações como opções iniciais limpas para todos os duelistas.',
-    },
-    {
-      id: 'v150_card_modal_redesign',
-      category: 'ui_mobile',
-      text: 'Modal expandido de informações das cartas reformulado com dimensões fixas, abas Descrição/História, alternador direto de nível (Tier 5/6) e barras de Dano e Defesa com fórmula detalhada no hover.',
-    },
-    {
-      id: 'v150_passives_overlay_cleanup',
-      category: 'ui_mobile',
-      text: 'Painel detalhado de Passivas e Efeitos agora abre sobreposto à direita em qualquer tela, com legenda de Origem limpa (sem nomes de cores entre parênteses) e remoção do texto redundante de Corte das Fadas mantendo seu ícone dourado.',
-    },
-    {
-      id: 'v150_neutral_icon_and_enemy_deck',
-      category: 'ui_mobile',
-      text: 'Novo ícone visual exclusivo para a classe Neutro e reposicionamento mais recuado do baralho inimigo oculto na arena de combate.',
-    },
-    {
-      id: 'v150_deck_account_isolation',
-      category: 'fix',
-      text: 'Corrigida falha de sincronização de baralhos entre contas: decks agora são estritamente isolados por conta, iniciando com espaços vazios e apenas o deck padrão selecionado.',
-    },
-    {
-      id: 'v150_conditions_standardization',
-      category: 'balance',
-      text: 'Padronização global de efeitos de condição entregues entre unidades: regras, rastreamento de origem e visual padrão unificados preservando as animações próprias de cada carta.',
-    },
-    {
-      id: 'v150_cristalys_rework',
-      category: 'balance',
-      text: 'Cristalys, a Fada reformulada: ao ser invocada aplica CURA por 2 rodadas em uma unidade aliada ou si mesma com ativação instantânea (+9 de Vida na invocação + 1 rodada restante) e nova animação de banho mágico d’água.',
-    },
-    {
-      id: 'v150_finn_rework',
-      category: 'balance',
-      text: 'Finn, o Fada atualizado: na primeira vez que atingir a vida do jogador inimigo, aumenta permanentemente +1 na Vida Máxima e concede +1 de Vida atual, com segmento especial verde-rosa na barra de vida.',
-    },
-    {
-      id: 'v150_fanael_rename_vfx',
-      category: 'feature',
-      text: 'Fanx foi renomeado oficialmente para Fanael, o Arcanjo e recebeu uma nova animação cinematográfica de bênção angelical com asas luminosas, halo celestial e fitas d’água cristalina.',
-    },
-    {
-      id: 'v150_elemental_orbs_vfx',
-      category: 'ui_mobile',
-      text: 'Modernizada a integração das orbes elementais de Fernando (ígnea), Glauco (gélida), Mara (elétrica) e Nulio (divina) com voo curvo, espiral de absorção e brilho fluido fundindo-se à unidade escolhida.',
-    },
-    {
-      id: 'v150_celia_vilma_vfx',
-      category: 'feature',
-      text: 'Celia (Gelo) e Vilma (Fogo) ganharam animações temáticas ao ativarem seus bônus de compra, barreiras mágicas exclusivas ao bloquearem dano de seus elementos e nova onda de chamas para Vilma.',
-    },
-    {
-      id: 'v150_gough_uhr_philio_vfx',
-      category: 'ui_mobile',
-      text: 'Animações modernizadas e adicionadas no Tier 1: arco e flecha elétrica de Gough, magia arcana de compra no Mago Uhr, vórtice de absorção cósmica em Philio, baforada negra em Targor e vida extra em Mipo.',
-    },
-    {
-      id: 'v150_reveal_capture_standard',
-      category: 'ui_mobile',
-      text: 'Animação padrão do efeito REVELAR completamente modernizada e aplicada em Vanusa; Bia passou a utilizar exclusivamente a animação padrão de CAPTURAR.',
-    },
-  ],
+  entries: V160_PATCH_ENTRIES,
 };
 
 export const DEFAULT_PUBLISHED_FALLBACK: PatchNoteRelease = {
-  id: 'baseline-v1-3-0',
-  version: 'v1.3.0',
-  title: 'Celentia: Crônicas Celestiais',
-  summary:
-    'Versão base das notas de atualização. Assim que o administrador publicar a próxima versão, o histórico oficial aparecerá automaticamente aqui para todos os jogadores.',
-  releaseDate: '2026',
+  id: 'bundled-v1-6-0',
+  version: DEFAULT_INITIAL_PATCH_DRAFT.version,
+  title: DEFAULT_INITIAL_PATCH_DRAFT.title,
+  summary: DEFAULT_INITIAL_PATCH_DRAFT.summary,
+  releaseDate: DEFAULT_INITIAL_PATCH_DRAFT.releaseDate,
   isCurrent: true,
   isPublished: true,
-  entries: [
-    {
-      id: 'base_1',
-      category: 'feature',
-      text: 'Modos Treino contra IA, Duelo Online em Salas Privadas, Modo Ranqueado e Arena de Teste de Cartas disponíveis.',
-    },
-    {
-      id: 'base_2',
-      category: 'balance',
-      text: 'Sistema completo de Ascensão de Arcanjos, funções alternadas de Atacante/Defensor e habilidades Rápidas, Lentas e Fugazes.',
-    },
-    {
-      id: 'base_3',
-      category: 'ui_mobile',
-      text: 'Suporte a desktop e dispositivos móveis em modo paisagem com temas visuais configuráveis.',
-    },
-  ],
-  publishedAtMs: 0,
-  updatedAtMs: 0,
+  entries: V160_PATCH_ENTRIES,
+  publishedAtMs: 1797170400000,
+  updatedAtMs: 1797170400000,
   updatedBy: 'system',
   isLocalFallback: true,
 };
+
+export const DEFAULT_HISTORICAL_FALLBACK_RELEASES: PatchNoteRelease[] = [
+  {
+    id: 'baseline-v1-5-0',
+    version: 'v1.5.0',
+    title: 'Tapetes Animados, Novo Modal de Cartas, Padronização & Animações Tier 1',
+    summary:
+      'Atualização visual e sistêmica trazendo tapetes exclusivos animados, isolamento de baralhos por conta, novo modal expandido de cartas, padronização global de condições, ajustes em Cristalys, Finn e Fanael e animações modernizadas para cartas de Tier 1.',
+    releaseDate: '2026',
+    isCurrent: false,
+    isPublished: true,
+    entries: [
+      {
+        id: 'v150_playmats_animated',
+        category: 'feature',
+        text: 'Tapetes de arena receberam animações exclusivas e distintas, predominantes no lado do jogador que o equipa, além de novos efeitos rúnicos no Astrolábio Rúnico.',
+      },
+      {
+        id: 'v150_default_playmat_cardback',
+        category: 'feature',
+        text: 'Adicionados Tapete Padrão e Verso de Carta Inicial sem animações como opções iniciais limpas para todos os duelistas.',
+      },
+      {
+        id: 'v150_card_modal_redesign',
+        category: 'ui_mobile',
+        text: 'Modal expandido de informações das cartas reformulado com dimensões fixas, abas Descrição/História, alternador direto de nível (Tier 5/6) e barras de Dano e Defesa com fórmula detalhada no hover.',
+      },
+      {
+        id: 'v150_deck_account_isolation',
+        category: 'fix',
+        text: 'Corrigida falha de sincronização de baralhos entre contas: decks agora são estritamente isolados por conta, iniciando com espaços vazios e apenas o deck padrão selecionado.',
+      },
+      {
+        id: 'v150_conditions_standardization',
+        category: 'balance',
+        text: 'Padronização global de efeitos de condição entregues entre unidades: regras, rastreamento de origem e visual padrão unificados preservando as animações próprias de cada carta.',
+      },
+      {
+        id: 'v150_cristalys_finn_fanael',
+        category: 'balance',
+        text: 'Reworks em Cristalys (Cura 2r instantânea + banho mágico), Finn (+1 Vida Máxima/Atual permanente ao atingir o líder) e renomeação de Fanx para Fanael, o Arcanjo com animação angelical.',
+      },
+      {
+        id: 'v150_tier1_vfx',
+        category: 'ui_mobile',
+        text: 'Animações modernizadas no Tier 1: orbes elementais de Fernando, Glauco, Mara e Nulio; efeitos exclusivos em Celia, Vilma, Gough, Mago Uhr, Philio, Targor, Mipo, Vanusa e Bia.',
+      },
+    ],
+    publishedAtMs: 1794000000000,
+    updatedAtMs: 1794000000000,
+    updatedBy: 'system',
+    isLocalFallback: true,
+  },
+  {
+    id: 'baseline-v1-3-0',
+    version: 'v1.3.0',
+    title: 'Celentia: Crônicas Celestiais',
+    summary:
+      'Versão base das notas de atualização com os modos principais de combate, ascensão de Arcanjos e suporte completo para desktop e mobile.',
+    releaseDate: '2026',
+    isCurrent: false,
+    isPublished: true,
+    entries: [
+      {
+        id: 'base_1',
+        category: 'feature',
+        text: 'Modos Treino contra IA, Duelo Online em Salas Privadas, Modo Ranqueado e Arena de Teste de Cartas disponíveis.',
+      },
+      {
+        id: 'base_2',
+        category: 'balance',
+        text: 'Sistema completo de Ascensão de Arcanjos, funções alternadas de Atacante/Defensor e habilidades Rápidas, Lentas e Fugazes.',
+      },
+      {
+        id: 'base_3',
+        category: 'ui_mobile',
+        text: 'Suporte a desktop e dispositivos móveis em modo paisagem com temas visuais configuráveis.',
+      },
+    ],
+    publishedAtMs: 0,
+    updatedAtMs: 0,
+    updatedBy: 'system',
+    isLocalFallback: true,
+  },
+];
 
 export function isAdminUser(user: User | null | undefined): boolean {
   if (!user || !user.email) return false;

@@ -360,8 +360,46 @@ export function setupPvpWebSocketServer(
     }
   });
 
+  interface QueuedPlayer {
+    uid: string;
+    matchType: PvpMatchType;
+    deckName: string;
+    deckCardIds: string[];
+    joinedAt: number;
+  }
+
   const clientsByWs = new Map<WebSocket, ConnectedClient>();
   const rooms = new Map<string, ServerPvpRoom>();
+  const matchmakingQueues: Record<PvpMatchType, QueuedPlayer[]> = {
+    normal: [],
+    ranked: [],
+  };
+  const socketLiveness = new WeakMap<WebSocket, boolean>();
+
+  // Keep WebSocket connections alive behind Cloud Run / reverse-proxy idle timeouts
+  const keepAliveInterval = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (ws.readyState !== WebSocket.OPEN) continue;
+      if (socketLiveness.get(ws) === false) {
+        try {
+          ws.terminate();
+        } catch {
+          // ignore
+        }
+        continue;
+      }
+      socketLiveness.set(ws, false);
+      try {
+        ws.ping();
+      } catch {
+        // ignore
+      }
+    }
+  }, 25000);
+
+  wss.on('close', () => {
+    clearInterval(keepAliveInterval);
+  });
 
   const sendToWs = (ws: WebSocket, payload: unknown) => {
     if (ws.readyState === WebSocket.OPEN) {
@@ -435,6 +473,63 @@ export function setupPvpWebSocketServer(
         sendToWs(client.ws, { type: 'LOBBY_LIST', rooms: summary });
       }
     }
+  };
+
+  const getQueueCounts = () => ({
+    normal: matchmakingQueues.normal.length,
+    ranked: matchmakingQueues.ranked.length,
+  });
+
+  const broadcastQueueCounts = () => {
+    const countsByMode = getQueueCounts();
+    for (const client of clientsByWs.values()) {
+      const inPlayingRoom =
+        client.roomCode && rooms.get(client.roomCode)?.status === 'playing';
+      if (!inPlayingRoom) {
+        sendToWs(client.ws, { type: 'QUEUE_COUNTS', countsByMode });
+      }
+    }
+  };
+
+  const pruneDisconnectedFromQueue = (matchType: PvpMatchType): boolean => {
+    const queue = matchmakingQueues[matchType];
+    const before = queue.length;
+    for (let i = queue.length - 1; i >= 0; i--) {
+      const activeClient = findWsForUid(queue[i].uid);
+      if (!activeClient || activeClient.roomCode) {
+        queue.splice(i, 1);
+      }
+    }
+    return queue.length !== before;
+  };
+
+  const removeUidFromQueues = (
+    uid: string,
+    notifyClient?: ConnectedClient | null
+  ): boolean => {
+    let removed = false;
+    for (const mode of ['normal', 'ranked'] as const) {
+      const queue = matchmakingQueues[mode];
+      const idx = queue.findIndex((entry) => entry.uid === uid);
+      if (idx >= 0) {
+        queue.splice(idx, 1);
+        removed = true;
+      }
+    }
+    const countsByMode = getQueueCounts();
+    if (notifyClient) {
+      sendToWs(notifyClient.ws, {
+        type: 'QUEUE_STATUS',
+        inQueue: false,
+        matchType: null,
+        joinedAt: null,
+        countsByMode,
+      });
+    }
+    if (removed) {
+      broadcastQueueCounts();
+    }
+    return removed;
   };
 
   const broadcastRoomState = (room: ServerPvpRoom) => {
@@ -809,7 +904,21 @@ export function setupPvpWebSocketServer(
       return null;
     }
 
-    const dbState = await getPlayerStateByUidOrEmail(authUser.uid);
+    let dbState = null;
+    try {
+      dbState = await getPlayerStateByUidOrEmail(
+        authUser.uid,
+        authUser.email,
+        authUser.nickname
+      );
+    } catch (err) {
+      console.error('Failed to load player state during PvP WebSocket auth:', err);
+    }
+
+    if (ws.readyState !== WebSocket.OPEN) {
+      return null;
+    }
+
     const nickname = dbState?.nickname || authUser.nickname || 'Duelista';
     const level = dbState?.level ?? 1;
     const rankPoints = dbState?.rankPoints ?? 0;
@@ -914,10 +1023,175 @@ export function setupPvpWebSocketServer(
       nickname: client.nickname,
     });
     sendToWs(ws, { type: 'LOBBY_LIST', rooms: getLobbyList() });
+    sendToWs(ws, { type: 'QUEUE_COUNTS', countsByMode: getQueueCounts() });
     return client;
   };
 
-  wss.on('connection', async (ws, req) => {
+  const tryMatchQueue = (matchType: PvpMatchType) => {
+    const queueStatus = hooks?.isQueueEnabled?.(matchType);
+    if (queueStatus && !queueStatus.enabled) {
+      return;
+    }
+
+    const pruned = pruneDisconnectedFromQueue(matchType);
+    const queue = matchmakingQueues[matchType];
+
+    let matchedAny = false;
+    while (queue.length >= 2) {
+      let idxA = 0;
+      let idxB = 1;
+
+      if (matchType === 'ranked' && queue.length > 2) {
+        let bestDiff = Number.POSITIVE_INFINITY;
+        for (let i = 0; i < queue.length; i++) {
+          const cA = findWsForUid(queue[i].uid);
+          if (!cA) continue;
+          for (let j = i + 1; j < queue.length; j++) {
+            const cB = findWsForUid(queue[j].uid);
+            if (!cB || cA.uid === cB.uid) continue;
+            const diff = Math.abs(cA.rankPoints - cB.rankPoints);
+            if (diff < bestDiff) {
+              bestDiff = diff;
+              idxA = i;
+              idxB = j;
+            }
+          }
+        }
+      }
+
+      const firstEntry = queue[idxA];
+      const secondEntry = queue[idxB];
+      const highIdx = Math.max(idxA, idxB);
+      const lowIdx = Math.min(idxA, idxB);
+      queue.splice(highIdx, 1);
+      queue.splice(lowIdx, 1);
+
+      const hostClient = findWsForUid(firstEntry.uid);
+      const guestClient = findWsForUid(secondEntry.uid);
+      if (!hostClient || !guestClient || hostClient.uid === guestClient.uid) {
+        if (hostClient && !hostClient.roomCode) queue.unshift(firstEntry);
+        if (guestClient && !guestClient.roomCode && (!hostClient || guestClient.uid !== hostClient.uid)) {
+          queue.unshift(secondEntry);
+        }
+        break;
+      }
+
+      const hostRankTier = computeEffectiveRankLabel(
+        hostClient.rankPoints,
+        hooks?.getRankPolicy?.(),
+        hostClient.rankBlockedTotal,
+        hostClient.rankBlockFromTier,
+        hostClient.hasPlayedRanked
+      );
+      const guestRankTier = computeEffectiveRankLabel(
+        guestClient.rankPoints,
+        hooks?.getRankPolicy?.(),
+        guestClient.rankBlockedTotal,
+        guestClient.rankBlockFromTier,
+        guestClient.hasPlayedRanked
+      );
+      hostClient.rankTier = hostRankTier;
+      guestClient.rankTier = guestRankTier;
+
+      const code = generateRoomCode(new Set(rooms.keys()));
+      const room: ServerPvpRoom = {
+        code,
+        title:
+          matchType === 'ranked'
+            ? 'Partida Ranqueada · Fila Automática'
+            : 'Partida Normal · Fila Automática',
+        matchType,
+        status: 'waiting',
+        createdAt: Date.now(),
+        host: {
+          uid: hostClient.uid,
+          nickname: hostClient.nickname,
+          level: hostClient.level,
+          rankPoints: hostClient.rankPoints,
+          rankTier: hostRankTier,
+          avatarId: hostClient.avatarId,
+          equippedPlaymat: hostClient.equippedPlaymat,
+          equippedCardBack: hostClient.equippedCardBack,
+          deckName: firstEntry.deckName,
+          deckCardIds: firstEntry.deckCardIds,
+          ready: true,
+          connected: true,
+          disconnectTimer: null,
+        },
+        guest: {
+          uid: guestClient.uid,
+          nickname: guestClient.nickname,
+          level: guestClient.level,
+          rankPoints: guestClient.rankPoints,
+          rankTier: guestRankTier,
+          avatarId: guestClient.avatarId,
+          equippedPlaymat: guestClient.equippedPlaymat,
+          equippedCardBack: guestClient.equippedCardBack,
+          deckName: secondEntry.deckName,
+          deckCardIds: secondEntry.deckCardIds,
+          ready: true,
+          connected: true,
+          disconnectTimer: null,
+        },
+        matchState: null,
+        winnerSeat: null,
+        rematchRequestedBySeat: null,
+        rematchPrepDeadlineAt: null,
+        rematchPrepTimer: null,
+      };
+
+      rooms.set(code, room);
+      hostClient.roomCode = code;
+      guestClient.roomCode = code;
+      matchedAny = true;
+
+      const countsAfterMatch = getQueueCounts();
+      sendToWs(hostClient.ws, {
+        type: 'QUEUE_STATUS',
+        inQueue: false,
+        matchType: null,
+        joinedAt: null,
+        countsByMode: countsAfterMatch,
+      });
+      sendToWs(guestClient.ws, {
+        type: 'QUEUE_STATUS',
+        inQueue: false,
+        matchType: null,
+        joinedAt: null,
+        countsByMode: countsAfterMatch,
+      });
+
+      sendToWs(hostClient.ws, {
+        type: 'MATCH_FOUND',
+        roomCode: code,
+        matchType,
+        opponentNickname: guestClient.nickname,
+        opponentRankTier: guestRankTier,
+        opponentAvatarId: guestClient.avatarId,
+      });
+      sendToWs(guestClient.ws, {
+        type: 'MATCH_FOUND',
+        roomCode: code,
+        matchType,
+        opponentNickname: hostClient.nickname,
+        opponentRankTier: hostRankTier,
+        opponentAvatarId: hostClient.avatarId,
+      });
+
+      launchMatchInRoom(room);
+    }
+
+    if (pruned || matchedAny) {
+      broadcastQueueCounts();
+    }
+  };
+
+  wss.on('connection', (ws, req) => {
+    socketLiveness.set(ws, true);
+    ws.on('pong', () => {
+      socketLiveness.set(ws, true);
+    });
+
     let client: ConnectedClient | null = null;
     let authInFlight: Promise<ConnectedClient | null> | null = null;
 
@@ -929,58 +1203,150 @@ export function setupPvpWebSocketServer(
           if (authed) client = authed;
           return authed;
         })
+        .catch((err) => {
+          console.error('Unexpected error during PvP WebSocket authentication:', err);
+          return null;
+        })
         .finally(() => {
           authInFlight = null;
         });
       return authInFlight;
     };
 
-    try {
-      const urlObj = new URL(req.url || '/ws/pvp', 'http://localhost');
-      const queryToken = urlObj.searchParams.get('token') || '';
-      if (queryToken) {
-        await runAuthOnce(queryToken);
-      }
-    } catch {
-      // Fall back to explicit AUTH message
-    }
-
     ws.on('message', async (raw) => {
-      let msg: any;
       try {
-        msg = JSON.parse(raw.toString());
-      } catch {
-        return;
-      }
-      if (!msg || typeof msg.type !== 'string') return;
-
-      if (msg.type === 'PING') {
-        sendToWs(ws, { type: 'PONG' });
-        return;
-      }
-
-      if (msg.type === 'AUTH') {
-        if (!client && typeof msg.token === 'string') {
-          await runAuthOnce(msg.token);
+        socketLiveness.set(ws, true);
+        let msg: any;
+        try {
+          msg = JSON.parse(raw.toString());
+        } catch {
+          return;
         }
-        return;
-      }
+        if (!msg || typeof msg.type !== 'string') return;
 
-      if (!client && authInFlight) {
-        await authInFlight;
-      }
+        if (msg.type === 'PING') {
+          sendToWs(ws, { type: 'PONG' });
+          return;
+        }
 
-      if (!client) {
-        sendToWs(ws, {
-          type: 'PVP_ERROR',
-          message: 'Conexão não autenticada.',
-        });
-        return;
-      }
+        if (msg.type === 'AUTH') {
+          if (!client && typeof msg.token === 'string') {
+            await runAuthOnce(msg.token);
+          }
+          return;
+        }
 
-      switch (msg.type) {
+        if (!client && authInFlight) {
+          await authInFlight;
+        }
+
+        if (!client) {
+          sendToWs(ws, {
+            type: 'PVP_ERROR',
+            message: 'Conexão não autenticada.',
+          });
+          return;
+        }
+
+        switch (msg.type) {
         case 'LIST_ROOMS': {
           sendToWs(ws, { type: 'LOBBY_LIST', rooms: getLobbyList() });
+          sendToWs(ws, { type: 'QUEUE_COUNTS', countsByMode: getQueueCounts() });
+          break;
+        }
+
+        case 'JOIN_QUEUE': {
+          const matchType: PvpMatchType =
+            msg.matchType === 'ranked' ? 'ranked' : 'normal';
+          const freshDb = await getPlayerStateByUidOrEmail(client.uid, client.email).catch(() => null);
+          if (freshDb) {
+            client.level = freshDb.level;
+            client.rankPoints = freshDb.rankPoints;
+            client.hasPlayedRanked = (freshDb.rankedMatchesPlayed ?? 0) > 0;
+            client.tutorialRewardClaimed = Boolean(freshDb.tutorialRewardClaimed);
+            client.isAdmin = Boolean(freshDb.isAdmin);
+            client.rankBlockedTotal = Boolean(freshDb.rankBlockedTotal);
+            client.rankBlockFromTier = freshDb.rankBlockFromTier ?? null;
+            client.avatarId = freshDb.avatarId || client.avatarId;
+            client.equippedPlaymat = (freshDb.equippedPlaymat as PlaymatId) || DEFAULT_PLAYMAT_ID;
+            client.equippedCardBack = (freshDb.equippedCardBack as CardBackId) || DEFAULT_CARD_BACK_ID;
+          }
+          if (!client.isAdmin && (!client.tutorialRewardClaimed || client.level < 2)) {
+            sendToWs(ws, {
+              type: 'PVP_ERROR',
+              message:
+                'O modo PvP só é liberado após concluir o Tutorial e atingir o Nível 2 de conta jogando PvIA.',
+            });
+            return;
+          }
+          const queueStatus = hooks?.isQueueEnabled?.(matchType);
+          if (queueStatus && !queueStatus.enabled) {
+            sendToWs(ws, {
+              type: 'PVP_ERROR',
+              message:
+                queueStatus.reason ||
+                `A fila ${matchType === 'ranked' ? 'Ranqueada' : 'PvP Normal'} está temporariamente indisponível.`,
+            });
+            return;
+          }
+
+          if (client.roomCode && rooms.get(client.roomCode)?.status === 'playing') {
+            sendToWs(ws, {
+              type: 'PVP_ERROR',
+              message: 'Você já está em uma partida em andamento.',
+            });
+            return;
+          }
+
+          removeClientFromCurrentRoom(client, 'left');
+
+          const deckIds =
+            Array.isArray(msg.deckCardIds) &&
+            msg.deckCardIds.length === 20 &&
+            msg.deckCardIds.every((id: unknown) => typeof id === 'string')
+              ? (msg.deckCardIds as string[])
+              : DEFAULT_DECK_IDS;
+          const deckName =
+            typeof msg.deckName === 'string' && msg.deckName.trim()
+              ? msg.deckName.trim().slice(0, 48)
+              : 'Tríade Elemental';
+
+          // Preserve original joinedAt if updating deck while already in same queue
+          const existingSame = matchmakingQueues[matchType].find(
+            (entry) => entry.uid === client!.uid
+          );
+          const joinedAt = existingSame ? existingSame.joinedAt : Date.now();
+
+          for (const mode of ['normal', 'ranked'] as const) {
+            const idx = matchmakingQueues[mode].findIndex(
+              (entry) => entry.uid === client!.uid
+            );
+            if (idx >= 0) matchmakingQueues[mode].splice(idx, 1);
+          }
+
+          matchmakingQueues[matchType].push({
+            uid: client.uid,
+            matchType,
+            deckName,
+            deckCardIds: deckIds,
+            joinedAt,
+          });
+
+          const countsByMode = getQueueCounts();
+          sendToWs(ws, {
+            type: 'QUEUE_STATUS',
+            inQueue: true,
+            matchType,
+            joinedAt,
+            countsByMode,
+          });
+          broadcastQueueCounts();
+          tryMatchQueue(matchType);
+          break;
+        }
+
+        case 'LEAVE_QUEUE': {
+          removeUidFromQueues(client.uid, client);
           break;
         }
 
@@ -1018,6 +1384,7 @@ export function setupPvpWebSocketServer(
             });
             return;
           }
+          removeUidFromQueues(client.uid, client);
           removeClientFromCurrentRoom(client, 'left');
           const deckIds =
             Array.isArray(msg.deckCardIds) && msg.deckCardIds.length === 20
@@ -1153,6 +1520,7 @@ export function setupPvpWebSocketServer(
             return;
           }
 
+          removeUidFromQueues(client.uid, client);
           removeClientFromCurrentRoom(client, 'left');
           const deckIds =
             Array.isArray(msg.deckCardIds) && msg.deckCardIds.length === 20
@@ -1633,12 +2001,32 @@ export function setupPvpWebSocketServer(
           }
           break;
         }
+        }
+      } catch (err) {
+        console.error('Unhandled error in PvP WebSocket message handler:', err);
+        sendToWs(ws, {
+          type: 'PVP_ERROR',
+          message: 'Ocorreu um erro interno no servidor PvP. Tente novamente.',
+        });
       }
     });
+
+    try {
+      const urlObj = new URL(req.url || '/ws/pvp', 'http://localhost');
+      const queryToken = urlObj.searchParams.get('token') || '';
+      if (queryToken) {
+        void runAuthOnce(queryToken);
+      }
+    } catch {
+      // Fall back to explicit AUTH message
+    }
 
     ws.on('close', () => {
       const disconnectedClient = clientsByWs.get(ws);
       clientsByWs.delete(ws);
+      if (disconnectedClient) {
+        removeUidFromQueues(disconnectedClient.uid);
+      }
       if (!disconnectedClient || !disconnectedClient.roomCode) return;
 
       const room = rooms.get(disconnectedClient.roomCode);

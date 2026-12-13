@@ -80,7 +80,9 @@ export const UNIT_VFX_IMPACT_PROGRESS: Partial<Record<UnitVfxType, number>> = {
   xadrez_checkmate_mark: 0.46,
   hylz_solar_core_detonation: 0.42,
   florelia_floral_bloom: 0.50,
+  forja_temper_charge: 0.44,
   forja_temper_complete: 0.48,
+  forja_blacksmith_blessing: 0.48,
   mythic_weapon_bind: 0.46,
 };
 

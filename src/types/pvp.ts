@@ -197,6 +197,13 @@ export type ClientPvpMessage =
   | { type: 'PING' }
   | { type: 'LIST_ROOMS' }
   | {
+      type: 'JOIN_QUEUE';
+      matchType: PvpMatchType;
+      deckName: string;
+      deckCardIds: string[];
+    }
+  | { type: 'LEAVE_QUEUE' }
+  | {
       type: 'CREATE_ROOM';
       matchType: PvpMatchType;
       title?: string;
@@ -235,10 +242,31 @@ export type ClientPvpMessage =
       deckCardIds?: string[];
     };
 
+export interface PvpQueueCountsDTO {
+  normal: number;
+  ranked: number;
+}
+
 export type ServerPvpMessage =
   | { type: 'PONG' }
   | { type: 'AUTHENTICATED'; uid: string; nickname: string }
   | { type: 'LOBBY_LIST'; rooms: PvpRoomSummaryDTO[] }
+  | { type: 'QUEUE_COUNTS'; countsByMode: PvpQueueCountsDTO }
+  | {
+      type: 'QUEUE_STATUS';
+      inQueue: boolean;
+      matchType: PvpMatchType | null;
+      joinedAt: number | null;
+      countsByMode: PvpQueueCountsDTO;
+    }
+  | {
+      type: 'MATCH_FOUND';
+      roomCode: string;
+      matchType: PvpMatchType;
+      opponentNickname: string;
+      opponentRankTier: string;
+      opponentAvatarId: string;
+    }
   | { type: 'ROOM_STATE'; room: PvpRoomDetailDTO | null; seat: PvpSeat | null }
   | { type: 'MATCH_STARTED'; bootstrap: OnlineMatchBootstrap }
   | { type: 'MATCH_STATE'; snapshot: OnlineMatchSnapshot }

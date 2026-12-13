@@ -22,6 +22,8 @@ import {
   DEFAULT_PLAYMAT_ID,
   FREE_CARD_BACK_IDS,
   FREE_PLAYMAT_IDS,
+  NEW_ACCOUNT_STARTING_CRYSTALS,
+  NEW_ACCOUNT_STARTING_GOLD,
   TIER_GOLD_COSTS,
   calculateMatchCrystalReward,
   getCardBackPrice,
@@ -34,6 +36,11 @@ import {
   type CurrencyType,
   type PlaymatId,
 } from '../data/economy.ts';
+import {
+  resolveCardShopPricing,
+  resolvePackShopPricing,
+  type ShopDiscountsConfig,
+} from '../data/shopDiscounts.ts';
 import {
   MAX_ACCOUNT_LEVEL,
   applyAccountXpProgress,
@@ -54,7 +61,11 @@ import {
   validateHandle,
 } from '../utils/nickname.ts';
 
-export const NON_PURCHASABLE_ELEMENTS = new Set([
+// All collectible classes are now purchasable in the shop.
+export const NON_PURCHASABLE_ELEMENTS = new Set<string>();
+
+// Retained for the admin shortcut button that grants these 4 special classes at once.
+const SPECIAL_EVENT_CLASS_ELEMENTS = new Set([
   'Divino',
   'Cósmico',
   'Sombrio',
@@ -602,8 +613,8 @@ export async function getOrCreateGoogleUser(
         nickname: uniqueHandle,
         level: isAdminEmail ? MAX_ACCOUNT_LEVEL : 1,
         xp: 0,
-        gold: isAdminEmail ? 99999 : 0,
-        crystals: isAdminEmail ? 99999 : 0,
+        gold: isAdminEmail ? 99999 : NEW_ACCOUNT_STARTING_GOLD,
+        crystals: isAdminEmail ? 99999 : NEW_ACCOUNT_STARTING_CRYSTALS,
         rankPoints: isAdminEmail ? CELESTIAL_MIN_POINTS : 0,
         rankedMatchesPlayed: isAdminEmail ? 1 : 0,
         preferredSide: 'balance',
@@ -674,8 +685,8 @@ export async function registerUserWithPassword(
         passwordHash,
         level: 1,
         xp: 0,
-        gold: 0,
-        crystals: 0,
+        gold: NEW_ACCOUNT_STARTING_GOLD,
+        crystals: NEW_ACCOUNT_STARTING_CRYSTALS,
         rankPoints: 0,
         rankedMatchesPlayed: 0,
         preferredSide: 'balance',
@@ -1209,11 +1220,14 @@ export async function unlockCardByUid(
   uid: string,
   cardId: string,
   currency: CurrencyType = 'gold',
-  email?: string
+  email?: string,
+  shopDiscountsConfig?: ShopDiscountsConfig
 ): Promise<{
   state: CloudPlayerStateDTO;
   unlockedCardId: string;
   costPaid: number;
+  baseCost: number;
+  discountPercent: number;
   currency: CurrencyType;
 }> {
   try {
@@ -1245,22 +1259,28 @@ export async function unlockCardByUid(
         state: await buildPlayerStateDTO(userRow),
         unlockedCardId: cardId,
         costPaid: 0,
+        baseCost: 0,
+        discountPercent: 0,
         currency: normalizedCurrency,
       };
     }
 
+    const pricing = resolveCardShopPricing(template, shopDiscountsConfig);
+
     let cost: number;
+    let baseCost: number;
     if (normalizedCurrency === 'crystals') {
-      const crystalCost = getCardCrystalCostByTier(template.tier);
-      if (crystalCost === null) {
+      if (pricing.finalCrystals === null || pricing.baseCrystals === null) {
         throw new Error('CRYSTALS_TIER_LIMIT_EXCEEDED');
       }
-      cost = crystalCost;
+      cost = pricing.finalCrystals;
+      baseCost = pricing.baseCrystals;
       if (userRow.crystals < cost) {
         throw new Error('INSUFFICIENT_CRYSTALS');
       }
     } else {
-      cost = getCardGoldCostByTier(template.tier);
+      cost = pricing.finalGold;
+      baseCost = pricing.baseGold;
       if (userRow.gold < cost) {
         throw new Error('INSUFFICIENT_GOLD');
       }
@@ -1285,6 +1305,8 @@ export async function unlockCardByUid(
       state: await buildPlayerStateDTO(updated[0]),
       unlockedCardId: cardId,
       costPaid: cost,
+      baseCost,
+      discountPercent: pricing.discountPercent,
       currency: normalizedCurrency,
     };
   } catch (error: any) {
@@ -1306,12 +1328,14 @@ export async function unlockCardByUid(
 export async function openCardPackByUid(
   uid: string,
   packType: PackType,
-  options?: { useFreeCommonPack?: boolean },
+  options?: { useFreeCommonPack?: boolean; shopDiscounts?: ShopDiscountsConfig | null },
   email?: string
 ): Promise<{
   state: CloudPlayerStateDTO;
   packType: PackType;
+  baseCost: number;
   costPaid: number;
+  discountPercent: number;
   usedFreePack: boolean;
   drops: PackDropItemDTO[];
   totalRefundCrystals: number;
@@ -1334,7 +1358,10 @@ export async function openCardPackByUid(
       throw new Error('NO_FREE_PACKS_AVAILABLE');
     }
 
-    const costPaid = useFree ? 0 : packDef.cost;
+    const pricing = resolvePackShopPricing(packDef, options?.shopDiscounts);
+    const baseCost = useFree ? 0 : pricing.baseGold;
+    const costPaid = useFree ? 0 : pricing.finalGold;
+    const discountPercent = useFree ? 0 : pricing.discountPercent;
     if (!useFree && userRow.gold < costPaid) {
       throw new Error('INSUFFICIENT_GOLD');
     }
@@ -1405,7 +1432,9 @@ export async function openCardPackByUid(
     return {
       state: await buildPlayerStateDTO(updated[0]),
       packType,
+      baseCost,
       costPaid,
+      discountPercent,
       usedFreePack: useFree,
       drops,
       totalRefundCrystals,
@@ -1695,8 +1724,8 @@ export async function ensureSeededTestProfiles(
         passwordHash: starterPasswordHash,
         level: 1,
         xp: 0,
-        gold: 0,
-        crystals: 0,
+        gold: NEW_ACCOUNT_STARTING_GOLD,
+        crystals: NEW_ACCOUNT_STARTING_CRYSTALS,
         rankPoints: 0,
         rankedMatchesPlayed: 0,
         preferredSide: 'balance',
@@ -1763,7 +1792,7 @@ export async function executeAdminActionByUid(
       patch.unlockedCardIds = allCardIds;
     } else if (action === 'grant_event_classes') {
       const eventCardIds = collectible
-        .filter((c) => isEventOrAdminExclusiveCard(c))
+        .filter((c) => Boolean(c.element && SPECIAL_EVENT_CLASS_ELEMENTS.has(c.element)))
         .map((c) => c.id);
       const currentUnlocked = Array.isArray(userRow.unlockedCardIds)
         ? userRow.unlockedCardIds
@@ -1779,8 +1808,8 @@ export async function executeAdminActionByUid(
       patch.equippedPlaymat = DEFAULT_PLAYMAT_ID;
       patch.unlockedCardBacks = [...FREE_CARD_BACK_IDS];
       patch.equippedCardBack = DEFAULT_CARD_BACK_ID;
-      patch.gold = 0;
-      patch.crystals = 0;
+      patch.gold = NEW_ACCOUNT_STARTING_GOLD;
+      patch.crystals = NEW_ACCOUNT_STARTING_CRYSTALS;
       patch.level = 1;
       patch.xp = 0;
       patch.pendingCommonPacks = 0;
@@ -2449,7 +2478,7 @@ export async function adminExecuteActionOnTargetUser(
       patch.unlockedCardIds = allCardIds;
     } else if (action === 'grant_event_classes') {
       const eventCardIds = collectible
-        .filter((c) => isEventOrAdminExclusiveCard(c))
+        .filter((c) => Boolean(c.element && SPECIAL_EVENT_CLASS_ELEMENTS.has(c.element)))
         .map((c) => c.id);
       const currentUnlocked = Array.isArray(target.unlockedCardIds)
         ? target.unlockedCardIds
@@ -2465,8 +2494,8 @@ export async function adminExecuteActionOnTargetUser(
       patch.equippedPlaymat = DEFAULT_PLAYMAT_ID;
       patch.unlockedCardBacks = [...FREE_CARD_BACK_IDS];
       patch.equippedCardBack = DEFAULT_CARD_BACK_ID;
-      patch.gold = 0;
-      patch.crystals = 0;
+      patch.gold = NEW_ACCOUNT_STARTING_GOLD;
+      patch.crystals = NEW_ACCOUNT_STARTING_CRYSTALS;
       patch.level = 1;
       patch.xp = 0;
       patch.pendingCommonPacks = 0;

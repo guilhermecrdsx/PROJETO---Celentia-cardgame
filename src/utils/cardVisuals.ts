@@ -480,6 +480,17 @@ export const CARD_ART_ALIASES: Record<string, string[]> = {
   g_concessao_divina: ['/cards/g_concessao_divina.jpg', '/cards/concessao_divina.jpg', '/cards/m_concessao_divina.jpg', '/cards/n_concessao_divina.jpg'],
   n_veto_do_indomito: ['/cards/n_veto_do_indomito.jpg', '/cards/veto_do_indomito.jpg', '/cards/g_veto_do_indomito.jpg', '/cards/m_veto_do_indomito.jpg'],
   n_wyr: ['/cards/n_wyr.jpg', '/cards/wyr.jpg'],
+  n_forja_primordial: ['/cards/n_forja_primordial.jpeg', '/cards/n_forja_primordial.jpg'],
+  token_arma_fogo: ['/cards/token_arma_fogo.jpeg', '/cards/token_arma_fogo.jpg'],
+  token_arma_agua: ['/cards/token_arma_agua.jpeg', '/cards/token_arma_agua.jpg'],
+  token_arma_gelo: ['/cards/token_arma_gelo.jpeg', '/cards/token_arma_gelo.jpg'],
+  token_arma_telurico: ['/cards/token_arma_telurico.jpeg', '/cards/token_arma_telurico.jpg'],
+  token_arma_eletrico: ['/cards/token_arma_eletrico.jpeg', '/cards/token_arma_eletrico.jpg'],
+  token_arma_magico: ['/cards/token_arma_magico.jpeg', '/cards/token_arma_magico.jpg'],
+  token_arma_cosmico: ['/cards/token_arma_cosmico.jpeg', '/cards/token_arma_cosmico.jpg'],
+  token_arma_divino: ['/cards/token_arma_divino.jpeg', '/cards/token_arma_divino.jpg'],
+  token_arma_sombrio: ['/cards/token_arma_sombrio.jpeg', '/cards/token_arma_sombrio.jpg'],
+  token_arma_neutro: ['/cards/token_arma_neutro.jpeg', '/cards/token_arma_neutro.jpg'],
 };
 
 export const ART_CACHE_BUST = 'v=20261115_2';

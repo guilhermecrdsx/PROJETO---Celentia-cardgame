@@ -13,6 +13,7 @@ import {
   UserCircle2,
   Coins,
   Gem,
+  Tag,
 } from 'lucide-react';
 import { CARD_TEMPLATES } from '../data/cards';
 import { CardTemplate, ElementType, KingdomType, TierType } from '../types/game';
@@ -56,8 +57,6 @@ import {
   useCloudPlayerState,
   isCardUnlocked,
   isEventExclusiveCard,
-  getCardUnlockCost,
-  getCardCrystalCost,
   unlockCardWithGoldInCloud,
   openPackInCloud,
   unlockAvatarInCloud,
@@ -67,6 +66,8 @@ import {
   getCollectibleCards,
   type PackDropItemDTO,
 } from '../services/accountApi';
+import { useShopDiscounts } from '../services/shopDiscountsService';
+import { resolveCardShopPricing, resolvePackShopPricing } from '../data/shopDiscounts';
 import {
   useVisualPreferences,
   PLAYMAT_OPTIONS,
@@ -81,7 +82,7 @@ interface ShopModalProps {
 }
 
 type ShopTab = 'cards' | 'packs' | 'avatars' | 'themes';
-type OwnershipFilter = 'available' | 'all' | 'owned' | 'exclusive';
+type OwnershipFilter = 'available' | 'discounted' | 'all' | 'owned';
 type AvatarFilter = 'store' | 'available' | 'owned';
 
 const SHOP_ELEMENTS: ('all' | ElementType)[] = [
@@ -104,6 +105,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   initialTab = 'cards',
 }) => {
   const { playerState } = useCloudPlayerState();
+  const { shopDiscounts } = useShopDiscounts();
   const { playmat, cardBack, setPlaymat, setCardBack } = useVisualPreferences();
 
   const [activeTab, setActiveTab] = useState<ShopTab>(initialTab);
@@ -146,19 +148,45 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   const shopStats = useMemo(() => {
     let owned = 0;
     let purchasableRemaining = 0;
+    let discountedRemaining = 0;
+    let maxDiscountPercent = 0;
     for (const c of collectibleCards) {
+      const pricing = resolveCardShopPricing(c, shopDiscounts);
+      if (pricing.discountPercent > maxDiscountPercent) {
+        maxDiscountPercent = pricing.discountPercent;
+      }
       if (isCardUnlocked(c.id)) {
         owned += 1;
       } else if (!isEventExclusiveCard(c.id)) {
         purchasableRemaining += 1;
+        if (pricing.discountPercent > 0) {
+          discountedRemaining += 1;
+        }
       }
     }
     return {
       owned,
       total: collectibleCards.length,
       purchasableRemaining,
+      discountedRemaining,
+      maxDiscountPercent,
     };
-  }, [collectibleCards, playerState?.unlockedCardIds]);
+  }, [collectibleCards, playerState?.unlockedCardIds, shopDiscounts]);
+
+  const packPromoStats = useMemo(() => {
+    let discountedCount = 0;
+    let maxDiscountPercent = 0;
+    for (const pack of PACK_DEFINITIONS) {
+      const pricing = resolvePackShopPricing(pack, shopDiscounts);
+      if (pricing.discountPercent > 0) {
+        discountedCount += 1;
+        if (pricing.discountPercent > maxDiscountPercent) {
+          maxDiscountPercent = pricing.discountPercent;
+        }
+      }
+    }
+    return { discountedCount, maxDiscountPercent };
+  }, [shopDiscounts]);
 
   const unlockedAvatarSet = useMemo(() => {
     const set = new Set<string>(FREE_AVATAR_IDS);
@@ -189,10 +217,13 @@ export const ShopModal: React.FC<ShopModalProps> = ({
       .filter((card) => {
         const unlocked = isCardUnlocked(card.id);
         const exclusive = isEventExclusiveCard(card.id);
+        const pricing = resolveCardShopPricing(card, shopDiscounts);
 
         if (ownershipFilter === 'available' && (unlocked || exclusive)) return false;
+        if (ownershipFilter === 'discounted' && (unlocked || exclusive || pricing.discountPercent <= 0)) {
+          return false;
+        }
         if (ownershipFilter === 'owned' && !unlocked) return false;
-        if (ownershipFilter === 'exclusive' && !exclusive) return false;
 
         if (kingdomFilter !== 'all' && card.kingdom !== kingdomFilter) return false;
         if (elementFilter !== 'all') {
@@ -226,6 +257,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
     tierFilter,
     searchQuery,
     playerState?.unlockedCardIds,
+    shopDiscounts,
   ]);
 
   const filteredAvatars = useMemo(() => {
@@ -287,7 +319,14 @@ export const ShopModal: React.FC<ShopModalProps> = ({
       const res = await unlockCardWithGoldInCloud(card.id, currency);
       sound.playSpell();
       const unitLabel = res.currency === 'crystals' ? 'Cristais' : 'Ouro';
-      showNotice(`${card.name} adicionada à sua coleção (-${res.costPaid} ${unitLabel})!`, 'success');
+      const discountSuffix =
+        res.discountPercent && res.discountPercent > 0
+          ? ` (${res.discountPercent}% OFF)`
+          : '';
+      showNotice(
+        `${card.name} adicionada à sua coleção (-${res.costPaid} ${unitLabel}${discountSuffix})!`,
+        'success'
+      );
     } catch (err: any) {
       sound.playTick();
       showNotice(err?.message || 'Não foi possível comprar esta carta.', 'error');
@@ -335,8 +374,12 @@ export const ShopModal: React.FC<ShopModalProps> = ({
       const dupCount = resolvedDrops.length - newCount;
       const refundMsg =
         res.totalRefundCrystals > 0 ? ` (+${res.totalRefundCrystals} Cristais de repetidas)` : '';
+      const discountMsg =
+        !res.usedFreePack && res.discountPercent && res.discountPercent > 0
+          ? ` (-${res.costPaid} Ouro · ${res.discountPercent}% OFF)`
+          : '';
       showNotice(
-        `${pack.name} aberto: ${resolvedDrops.length} cartas (${newCount} nova(s), ${dupCount} repetida(s))${refundMsg}.`,
+        `${pack.name} aberto${discountMsg}: ${resolvedDrops.length} cartas (${newCount} nova(s), ${dupCount} repetida(s))${refundMsg}.`,
         'success'
       );
     } catch (err: any) {
@@ -531,6 +574,11 @@ export const ShopModal: React.FC<ShopModalProps> = ({
             >
               <Package size={14} />
               <span>Pacotes</span>
+              {packPromoStats.discountedCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/70 text-emerald-200 font-mono text-[10px] font-black tabular-nums">
+                  -{packPromoStats.maxDiscountPercent}%
+                </span>
+              )}
               {pendingCommonPacks > 0 && (
                 <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/70 text-emerald-200 font-mono text-[10px] font-black">
                   {pendingCommonPacks} GRÁTIS
@@ -599,13 +647,13 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       />
                     </div>
 
-                    <div className="flex items-center gap-1 p-1 rounded-xl bg-stone-950 border border-stone-800">
+                    <div className="flex items-center gap-1 p-1 rounded-xl bg-stone-950 border border-stone-800 flex-wrap">
                       {(
                         [
                           { id: 'available', label: 'À Venda' },
+                          { id: 'discounted', label: 'Promoções' },
                           { id: 'all', label: 'Todas' },
                           { id: 'owned', label: 'Na Coleção' },
-                          { id: 'exclusive', label: 'Eventos' },
                         ] as const
                       ).map((opt) => (
                         <button
@@ -614,13 +662,26 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                             sound.playTick();
                             setOwnershipFilter(opt.id);
                           }}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
                             ownershipFilter === opt.id
-                              ? 'bg-amber-500 text-stone-950'
+                              ? opt.id === 'discounted'
+                                ? 'bg-emerald-400 text-stone-950'
+                                : 'bg-amber-500 text-stone-950'
                               : 'text-stone-400 hover:text-stone-200'
                           }`}
                         >
-                          {opt.label}
+                          <span>{opt.label}</span>
+                          {opt.id === 'discounted' && shopStats.discountedRemaining > 0 && (
+                            <span
+                              className={`px-1.5 py-0.2 rounded font-mono text-[10px] font-black tabular-nums ${
+                                ownershipFilter === 'discounted'
+                                  ? 'bg-stone-950 text-emerald-300'
+                                  : 'bg-emerald-500/25 text-emerald-300'
+                              }`}
+                            >
+                              {shopStats.discountedRemaining}
+                            </span>
+                          )}
                         </button>
                       ))}
                     </div>
@@ -695,11 +756,40 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                     <span className="flex items-center gap-1.5">
                       <Coins size={12} className="text-amber-400 shrink-0" />
                       <span>
-                        Cartas <strong className="text-amber-300">Tier 4+</strong> são exclusivas de Ouro.
+                        Cartas <strong className="text-amber-300">Tier 4+</strong> são exclusivas de Ouro. Todas as classes podem ser compradas!
                       </span>
                     </span>
                   </div>
                 </div>
+
+                {shopStats.discountedRemaining > 0 && (
+                  <div className="p-3.5 rounded-2xl bg-gradient-to-r from-emerald-950/75 via-stone-900 to-amber-950/60 border border-emerald-400/55 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 text-xs text-emerald-100">
+                      <Tag size={15} className="text-emerald-400 shrink-0" />
+                      <span>
+                        <strong className="text-emerald-300">Promoção Ativa:</strong>{' '}
+                        {shopStats.discountedRemaining}{' '}
+                        {shopStats.discountedRemaining === 1 ? 'carta' : 'cartas'} com até{' '}
+                        <strong className="font-mono text-amber-300">
+                          {shopStats.maxDiscountPercent}% OFF
+                        </strong>{' '}
+                        em Ouro e Cristais!
+                      </span>
+                    </div>
+                    {ownershipFilter !== 'discounted' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sound.playTick();
+                          setOwnershipFilter('discounted');
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-serif font-black text-[11px] uppercase tracking-wider cursor-pointer whitespace-nowrap"
+                      >
+                        Ver Promoções
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {filteredCards.length === 0 ? (
                   <div className="py-16 text-center rounded-2xl bg-stone-900/40 border border-stone-800 text-stone-400 text-sm">
@@ -710,8 +800,12 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                     {filteredCards.map((card) => {
                       const unlocked = isCardUnlocked(card.id);
                       const exclusive = isEventExclusiveCard(card.id);
-                      const goldCost = getCardUnlockCost(card.id);
-                      const crystalCost = getCardCrystalCost(card.id);
+                      const pricing = resolveCardShopPricing(card, shopDiscounts);
+                      const goldCost = pricing.finalGold;
+                      const baseGoldCost = pricing.baseGold;
+                      const crystalCost = pricing.finalCrystals;
+                      const baseCrystalCost = pricing.baseCrystals;
+                      const hasDiscount = !unlocked && pricing.discountPercent > 0;
                       const canAffordGold = playerGold >= goldCost;
                       const canAffordCrystals = crystalCost !== null && playerCrystals >= crystalCost;
                       const isBuyingThis =
@@ -722,8 +816,25 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       return (
                         <div
                           key={card.id}
-                          className="p-3 rounded-2xl bg-stone-900/75 border border-stone-800 hover:border-amber-500/45 transition-all flex flex-col items-center justify-between gap-2.5"
+                          className={`relative p-3 rounded-2xl bg-stone-900/75 border transition-all flex flex-col items-center justify-between gap-2.5 ${
+                            hasDiscount
+                              ? 'border-emerald-400/60 shadow-[0_0_20px_rgba(16,185,129,0.12)] hover:border-emerald-300'
+                              : 'border-stone-800 hover:border-amber-500/45'
+                          }`}
                         >
+                          {hasDiscount && (
+                            <div
+                              className="absolute top-2.5 right-2.5 z-20 px-2 py-0.5 rounded-lg bg-emerald-400 text-stone-950 font-mono font-black text-[11px] tabular-nums shadow-lg"
+                              title={
+                                pricing.appliedRule?.label
+                                  ? `${pricing.appliedRule.label} (-${pricing.discountPercent}%)`
+                                  : `Desconto de ${pricing.discountPercent}%`
+                              }
+                            >
+                              -{pricing.discountPercent}%
+                            </div>
+                          )}
+
                           <div className="relative flex items-center justify-center">
                             <CardView
                               card={previewInst}
@@ -741,6 +852,11 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                             <div className="text-[11px] text-stone-400">
                               Tier {card.tier} · {card.element}
                             </div>
+                            {hasDiscount && pricing.appliedRule?.label && (
+                              <div className="text-[10px] font-mono font-bold text-emerald-300 truncate">
+                                {pricing.appliedRule.label}
+                              </div>
+                            )}
                           </div>
 
                           <div className="w-full space-y-1.5">
@@ -798,12 +914,23 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                                   }`}
                                   title={
                                     canAffordCrystals
-                                      ? `Comprar ${card.name} por ${crystalCost} Cristais`
+                                      ? `Comprar ${card.name} por ${crystalCost} Cristais${hasDiscount && baseCrystalCost ? ` (de ${baseCrystalCost})` : ''}`
                                       : `Cristais insuficientes (precisa de ${crystalCost} Cristais)`
                                   }
                                 >
                                   <Gem size={11} className="shrink-0" />
-                                  <span>{unlockingCardId === `${card.id}_crystals` ? '...' : crystalCost}</span>
+                                  {unlockingCardId === `${card.id}_crystals` ? (
+                                    <span>...</span>
+                                  ) : (
+                                    <span className="flex items-center gap-1">
+                                      {hasDiscount && baseCrystalCost !== null && (
+                                        <span className="line-through opacity-65 text-[9px] font-bold">
+                                          {baseCrystalCost}
+                                        </span>
+                                      )}
+                                      <span>{crystalCost}</span>
+                                    </span>
+                                  )}
                                 </button>
                                 <button
                                   type="button"
@@ -816,12 +943,23 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                                   }`}
                                   title={
                                     canAffordGold
-                                      ? `Comprar ${card.name} por ${goldCost} Ouro`
+                                      ? `Comprar ${card.name} por ${goldCost} Ouro${hasDiscount ? ` (de ${baseGoldCost})` : ''}`
                                       : `Ouro insuficiente (precisa de ${goldCost} Ouro)`
                                   }
                                 >
                                   <Coins size={11} className="shrink-0" />
-                                  <span>{unlockingCardId === `${card.id}_gold` ? '...' : goldCost}</span>
+                                  {unlockingCardId === `${card.id}_gold` ? (
+                                    <span>...</span>
+                                  ) : (
+                                    <span className="flex items-center gap-1">
+                                      {hasDiscount && (
+                                        <span className="line-through opacity-65 text-[9px] font-bold">
+                                          {baseGoldCost}
+                                        </span>
+                                      )}
+                                      <span>{goldCost}</span>
+                                    </span>
+                                  )}
                                 </button>
                               </div>
                             ) : (
@@ -846,7 +984,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                                     }`}
                                     title={
                                       canAffordGold
-                                        ? `Comprar ${card.name} por ${goldCost} Ouro`
+                                        ? `Comprar ${card.name} por ${goldCost} Ouro${hasDiscount ? ` (de ${baseGoldCost})` : ''}`
                                         : `Ouro insuficiente (precisa de ${goldCost} Ouro)`
                                     }
                                   >
@@ -855,6 +993,11 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                                     ) : (
                                       <>
                                         <Coins size={12} className="shrink-0" />
+                                        {hasDiscount && (
+                                          <span className="line-through opacity-65 text-[10px] font-bold">
+                                            {baseGoldCost}
+                                          </span>
+                                        )}
                                         <span>{goldCost} Ouro</span>
                                       </>
                                     )}
@@ -917,26 +1060,55 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                   </div>
                 </div>
 
+                {/* Active Pack Promotions Banner */}
+                {packPromoStats.discountedCount > 0 && (
+                  <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-emerald-950/75 via-stone-900/90 to-purple-950/60 border border-emerald-400/55 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2.5 text-emerald-200">
+                      <Tag size={15} className="text-emerald-400 shrink-0" />
+                      <span>
+                        <strong>Promoção ativa em Pacotes!</strong> {packPromoStats.discountedCount}{' '}
+                        {packPromoStats.discountedCount === 1 ? 'pacote está' : 'pacotes estão'} com até{' '}
+                        <strong className="text-emerald-300 font-mono tabular-nums">
+                          {packPromoStats.maxDiscountPercent}% OFF
+                        </strong>{' '}
+                        no valor em Ouro.
+                      </span>
+                    </div>
+                  </div>
+                )}
+
                 {/* 6 Packs Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {PACK_DEFINITIONS.map((pack) => {
                     const isOpeningThis = openingPackKey === `${pack.id}_gold`;
-                    const canAfford = playerGold >= pack.cost;
+                    const pricing = resolvePackShopPricing(pack, shopDiscounts);
+                    const hasDiscount = pricing.discountPercent > 0;
+                    const finalGoldCost = pricing.finalGold;
+                    const canAfford = playerGold >= finalGoldCost;
                     const isLucky = pack.id === 'lucky';
 
                     return (
                       <div
                         key={pack.id}
-                        className={`rounded-3xl p-5 bg-gradient-to-b ${pack.accentGradient} border-2 ${pack.borderClass} flex flex-col justify-between gap-4 shadow-xl`}
+                        className={`relative rounded-3xl p-5 bg-gradient-to-b ${pack.accentGradient} border-2 ${
+                          hasDiscount ? 'border-emerald-400/80 shadow-[0_0_25px_rgba(16,185,129,0.2)]' : pack.borderClass
+                        } flex flex-col justify-between gap-4 shadow-xl`}
                       >
                         <div className="space-y-3">
                           <div className="flex items-start justify-between gap-3">
                             <div className="w-14 h-14 rounded-2xl bg-black/45 border border-white/20 flex items-center justify-center text-3xl shadow-inner shrink-0">
                               {pack.icon}
                             </div>
-                            <span className="px-2.5 py-1 rounded-lg bg-black/50 border border-white/15 text-[10px] font-mono font-black text-amber-200 uppercase">
-                              {pack.badgeText}
-                            </span>
+                            <div className="flex flex-col items-end gap-1.5">
+                              <span className="px-2.5 py-1 rounded-lg bg-black/50 border border-white/15 text-[10px] font-mono font-black text-amber-200 uppercase">
+                                {pack.badgeText}
+                              </span>
+                              {hasDiscount && (
+                                <span className="px-2 py-0.5 rounded-lg bg-emerald-500 text-stone-950 font-mono font-black text-[11px] tabular-nums shadow">
+                                  -{pricing.discountPercent}% OFF
+                                </span>
+                              )}
+                            </div>
                           </div>
 
                           <div>
@@ -946,6 +1118,12 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                             <p className="text-xs font-bold text-amber-300 mt-0.5">
                               {pack.subtitle}
                             </p>
+                            {hasDiscount && pricing.appliedRule?.label && (
+                              <div className="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-md bg-emerald-950/80 border border-emerald-400/50 text-[10px] font-mono font-bold text-emerald-200">
+                                <Tag size={10} />
+                                <span>{pricing.appliedRule.label}</span>
+                              </div>
+                            )}
                             <p className="text-xs text-stone-300 mt-1.5 leading-relaxed">
                               {pack.description}
                             </p>
@@ -967,7 +1145,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                                 ))}
                                 <div className="flex justify-between text-emerald-300 font-bold">
                                   <span>4ª Carta:</span>
-                                  <span>10%</span>
+                                  <span>{Math.round(pack.extraCardChance * 100)}%</span>
                                 </div>
                               </div>
                             </div>
@@ -983,13 +1161,26 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                               ? 'bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 hover:brightness-110 text-stone-950 shadow-[0_0_20px_rgba(245,158,11,0.35)]'
                               : 'bg-stone-950/80 border border-stone-700 text-stone-500 cursor-not-allowed'
                           }`}
+                          title={
+                            canAfford
+                              ? `Comprar ${pack.name} por ${finalGoldCost} Ouro${hasDiscount ? ` (de ${pricing.baseGold} Ouro)` : ''}`
+                              : `Ouro insuficiente (precisa de ${finalGoldCost} Ouro)`
+                          }
                         >
-                          <Sparkles size={15} />
-                          <span>
-                            {isOpeningThis
-                              ? 'Abrindo Pacote...'
-                              : `Comprar Pacote · ${pack.cost} 🪙`}
-                          </span>
+                          <Sparkles size={15} className="shrink-0" />
+                          {isOpeningThis ? (
+                            <span>Abrindo Pacote...</span>
+                          ) : (
+                            <span className="flex items-center gap-1.5">
+                              <span>Comprar Pacote ·</span>
+                              {hasDiscount && (
+                                <span className="line-through opacity-65 text-[11px] font-mono">
+                                  {pricing.baseGold}
+                                </span>
+                              )}
+                              <span className="font-mono font-black">{finalGoldCost} 🪙</span>
+                            </span>
+                          )}
                         </button>
                       </div>
                     );

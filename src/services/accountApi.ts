@@ -22,12 +22,8 @@ import { setPlaymatTheme, setCardBackTheme } from '../utils/visualTheme';
 
 export { TIER_GOLD_COSTS, TIER_CRYSTAL_COSTS, type CurrencyType, type PlaymatId, type CardBackId };
 
-export const NON_PURCHASABLE_ELEMENTS = new Set([
-  'Divino',
-  'Cósmico',
-  'Sombrio',
-  'Mágico',
-]);
+// All collectible classes are now purchasable in the shop.
+export const NON_PURCHASABLE_ELEMENTS = new Set<string>();
 
 export function isEventExclusiveCard(cardId: string): boolean {
   const card = CARD_TEMPLATES.find((c) => c.id === cardId);
@@ -593,12 +589,16 @@ export async function unlockCardWithGoldInCloud(
   player: CloudPlayerStateDTO;
   unlockedCardId: string;
   costPaid: number;
+  baseCost?: number;
+  discountPercent?: number;
   currency: CurrencyType;
 }> {
   const res = await apiRequest<{
     player: CloudPlayerStateDTO;
     unlockedCardId: string;
     costPaid: number;
+    baseCost?: number;
+    discountPercent?: number;
     currency: CurrencyType;
   }>('/api/player/unlock-card', {
     method: 'POST',
@@ -683,7 +683,9 @@ export async function openPackInCloud(
 ): Promise<{
   player: CloudPlayerStateDTO;
   packType: PackType;
+  baseCost?: number;
   costPaid: number;
+  discountPercent?: number;
   usedFreePack: boolean;
   drops: PackDropItemDTO[];
   totalRefundCrystals: number;
@@ -691,7 +693,9 @@ export async function openPackInCloud(
   const res = await apiRequest<{
     player: CloudPlayerStateDTO;
     packType: PackType;
+    baseCost?: number;
     costPaid: number;
+    discountPercent?: number;
     usedFreePack: boolean;
     drops: PackDropItemDTO[];
     totalRefundCrystals: number;

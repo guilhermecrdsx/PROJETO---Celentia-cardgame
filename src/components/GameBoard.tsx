@@ -140,13 +140,16 @@ import { CardModal } from './CardModal';
 import { RulesModal } from './RulesModal';
 import { TargetSelectModal, DiscardSelectModal, ConfirmActionModal, ZykDiscardModal, ForjaPrimordialModal } from './ActionModals';
 import {
+  FORJA_MAX_WEAPONS_PER_MATCH,
   FORJA_TEMPER_ROUNDS,
+  MYTHIC_NEUTRO_COMBAT_EFFECTS,
   type ForjaClassOption,
+  ensureForjaMatchPool,
   getMythicWeaponSpecByClass,
   getMythicWeaponSpecById,
   isForjaPrimordialCard,
   isMythicWeaponCard,
-  pickAiForjaClass,
+  pickAiForjaClassFromPool,
   unitHasWeaponAffinity,
 } from '../logic/mythicWeapons';
 import { RevealSelectionModal } from './RevealSelectionModal';
@@ -1654,14 +1657,66 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     ownerId?: 'player' | 'opponent';
   } | null>(null);
 
-  // Forja Primordial — Modal de seleção de 1 das 10 Classes para Têmpera (3 cargas)
+  // Forja Primordial — Modal para escolher qual das 3 classes aleatórias da partida forjar primeiro/próximo
   const [forjaClassModal, setForjaClassModal] = useState<{
     isOpen: boolean;
     forjaInstanceId: string;
     ownerSide: 'player' | 'opponent';
+    plannedClasses: ForjaClassOption[];
     completedCount: number;
     allowDefer: boolean;
   } | null>(null);
+
+  // Forja Primordial — Bênção do Ferreiro (+50% em todos os valores dos usuários de Armas Míticas)
+  const applyBlacksmithBlessingToUnit = (u: CardInstance): boolean => {
+    if (!u.mythicWeaponId || u.blacksmithBlessingApplied || u.hp <= 0) return false;
+    const hpBonus = Math.max(1, roundGameValue(u.hp * 0.5));
+    const maxHpBonus = Math.max(1, roundGameValue(u.maxHp * 0.5));
+    u.maxHp += maxHpBonus;
+    u.hp += hpBonus;
+    if (u.element === 'Cósmico' || u.sapience != null) {
+      u.sapience = u.hp;
+      if (u.baseSapience != null) {
+        u.baseSapience += maxHpBonus;
+      }
+    }
+    const atkBonus = Math.max(1, roundGameValue(u.atk * 0.5));
+    u.atk += atkBonus;
+    u.baseAtk += atkBonus;
+    const powerBonus = Math.max(0, roundGameValue(u.power * 0.5));
+    if (powerBonus > 0) {
+      addPowerPoints(u, powerBonus, false, 'Bênção do Ferreiro');
+    }
+    if (u.shieldAmount && u.shieldAmount > 0) {
+      const shieldBonus = Math.max(1, roundGameValue(u.shieldAmount * 0.5));
+      applyShieldCondition(u, shieldBonus, 'Bênção do Ferreiro', 'unidade_compartilhada');
+      if (isValtraxCard(u)) {
+        u.shieldMaxAmount = Math.max(u.shieldMaxAmount || 0, u.shieldAmount || 0);
+      }
+    }
+    u.blacksmithBlessingApplied = true;
+    return true;
+  };
+
+  // Montante do Campeão Real (Neutro): concede todos os 8 Efeitos de Combate positivos por 1 rodada
+  const applyNeutroCombatEffectsBurst = (target: CardInstance, sourceName: string) => {
+    const existingTracked = new Set<ConditionEffect>(target.mythicNeutroGrantedEffects || []);
+    for (const eff of MYTHIC_NEUTRO_COMBAT_EFFECTS) {
+      if (!target.conditions.has(eff)) {
+        target.conditions.add(eff);
+        setCardConditionSource(target, eff, 'habilidade', sourceName);
+        existingTracked.add(eff);
+        if (eff === 'roubo_de_vida') {
+          target.hasLifeSteal = true;
+        }
+        if (eff === 'ataque_duplo') {
+          target.hasDoubleAttack = true;
+        }
+      }
+    }
+    target.mythicNeutroCombatRoundsRemaining = 1;
+    target.mythicNeutroGrantedEffects = Array.from(existingTracked);
+  };
 
   // Nova Regra Global: Janela de Contra-Resposta de Cartas de Habilidade
   const [pendingSpell, setPendingSpell] = useState<{
@@ -2642,7 +2697,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 ) {
                   conds.delete('tenacidade');
                   removeCardConditionSource(next, 'tenacidade');
-                  addLog(`🛡️ A Tenacidade temporária de ${c.name} expirou após 2 rodadas.`, 'info');
+                  addLog(`🛡️ A Tenacidade temporária de ${c.name} expirou.`, 'info');
                 }
               }
             }
@@ -2705,6 +2760,31 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 conds.delete('berserker');
                 removeCardConditionSource(next, 'berserker');
                 addLog(`💢 O efeito BERSERKER de ${c.name} cessou ao fim da rodada.`, 'info');
+              }
+            }
+
+            // Montante do Campeão Real (Arma Mítica Neutro): todos os 8 Efeitos de Combate duram 1 rodada
+            if (next.mythicNeutroCombatRoundsRemaining && next.mythicNeutroCombatRoundsRemaining > 0) {
+              next.mythicNeutroCombatRoundsRemaining -= 1;
+              if (next.mythicNeutroCombatRoundsRemaining <= 0) {
+                const granted = next.mythicNeutroGrantedEffects || [];
+                for (const eff of granted) {
+                  conds.delete(eff);
+                  removeCardConditionSource(next, eff);
+                  if (eff === 'roubo_de_vida') {
+                    next.hasLifeSteal = false;
+                  }
+                  if (eff === 'ataque_duplo') {
+                    next.hasDoubleAttack = false;
+                  }
+                }
+                next.mythicNeutroGrantedEffects = undefined;
+                if (granted.length > 0) {
+                  addLog(
+                    `⚔️ Os Efeitos de Combate temporários de ${next.mythicWeaponName || 'Montante do Campeão Real'} em ${c.name} expiraram ao fim da rodada.`,
+                    'info'
+                  );
+                }
               }
             }
 
@@ -3448,17 +3528,78 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           }
         }
 
-        // Forja Primordial (Jogador): +1 carga de têmpera a cada início de rodada; ao completar 3/3 entrega a Arma Mítica na mão!
+        // Forja Primordial (Jogador):
+        // 1) Se a 3ª Arma Mítica foi forjada na rodada anterior (forjaPendingBlessing), emite a BÊNÇÃO DO FERREIRO agora e encerra sua função!
+        let nextForjaPlannedP = p.forjaPlannedClasses;
+        const nextForjaForgedP = [...(p.forjaForgedClasses || [])];
+        let nextBlacksmithBlessingActiveP = Boolean(p.forjaBlacksmithBlessingActive);
+
+        const pendingBlessingForjasP = updatedBoard.filter(
+          (c) =>
+            isForjaPrimordialCard(c) &&
+            c.hp > 0 &&
+            c.silencedRounds === 0 &&
+            Boolean(c.forjaPendingBlessing) &&
+            !c.forjaExhausted
+        );
+        if (pendingBlessingForjasP.length > 0) {
+          for (const forja of pendingBlessingForjasP) {
+            forja.forjaPendingBlessing = false;
+            forja.forjaExhausted = true;
+            forja.forjaTargetClass = undefined;
+            forja.forjaCompletedCount = FORJA_MAX_WEAPONS_PER_MATCH;
+            nextBlacksmithBlessingActiveP = true;
+
+            const blessedIds: string[] = [];
+            for (const ally of updatedBoard) {
+              if (applyBlacksmithBlessingToUnit(ally)) {
+                blessedIds.push(ally.instanceId);
+              }
+            }
+            const forjaId = forja.instanceId;
+            setTimeout(() => {
+              queueUnitVfx({
+                type: 'forja_blacksmith_blessing',
+                sourceId: forjaId,
+                targetIds: blessedIds.length > 0 ? blessedIds : [forjaId],
+                ownerSide: 'player',
+                label: `⚒️✨ BÊNÇÃO DO FERREIRO · +50% NOS VALORES DOS PORTADORES DE ARMAS MÍTICAS!`,
+              });
+            }, 130);
+            addLog(
+              `⚒️✨ [BÊNÇÃO DO FERREIRO] Na rodada seguinte à 3ª Arma Mítica, Forja Primordial emitiu sua Bênção! Todos os portadores de Armas Míticas recebem +50% em seus valores (${blessedIds.length} fortalecido(s) na mesa) e a Forja encerra sua função!`,
+              'spell'
+            );
+          }
+        }
+
+        // 2) Ganha +1 carga de têmpera APENAS no início de novas rodadas (máx. 3 Armas Míticas por partida).
         const activeForjasP = updatedBoard.filter(
-          (c) => isForjaPrimordialCard(c) && c.hp > 0 && c.silencedRounds === 0 && Boolean(c.forjaTargetClass)
+          (c) =>
+            isForjaPrimordialCard(c) &&
+            c.hp > 0 &&
+            c.silencedRounds === 0 &&
+            !c.forjaExhausted &&
+            !c.forjaPendingBlessing &&
+            Boolean(c.forjaTargetClass)
         );
         if (activeForjasP.length > 0) {
           for (const forja of activeForjasP) {
+            if (nextForjaForgedP.length >= FORJA_MAX_WEAPONS_PER_MATCH) {
+              forja.forjaExhausted = nextBlacksmithBlessingActiveP;
+              forja.forjaPendingBlessing = !nextBlacksmithBlessingActiveP;
+              forja.forjaTargetClass = undefined;
+              forja.forjaTemperProgress = 0;
+              forja.forjaCompletedCount = FORJA_MAX_WEAPONS_PER_MATCH;
+              continue;
+            }
             const targetCls = forja.forjaTargetClass;
             const spec = getMythicWeaponSpecByClass(targetCls);
             if (!spec) continue;
             const targetCharges = forja.forjaTemperTarget || FORJA_TEMPER_ROUNDS;
             const nextCharges = (forja.forjaTemperProgress || 0) + 1;
+            const forjaId = forja.instanceId;
+
             if (nextCharges >= targetCharges) {
               const weaponTpl = CARD_TEMPLATES.find((t) => t.id === spec.id);
               if (weaponTpl) {
@@ -3466,19 +3607,21 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 weaponInst.isGeneratedCard = true;
                 nextHand = [...nextHand, weaponInst];
               }
-              const nextCompleted = (forja.forjaCompletedCount || 0) + 1;
-              forja.forjaTargetClass = undefined;
+              if (!nextForjaForgedP.includes(spec.element)) {
+                nextForjaForgedP.push(spec.element);
+              }
+              const forgedCountNow = nextForjaForgedP.length;
+              forja.forjaCompletedCount = forgedCountNow;
               forja.forjaTemperProgress = 0;
               forja.forjaTemperTarget = FORJA_TEMPER_ROUNDS;
-              forja.forjaCompletedCount = nextCompleted;
-              const forjaId = forja.instanceId;
+
               setTimeout(() => {
                 queueUnitVfx({
                   type: 'forja_temper_complete',
                   sourceId: forjaId,
                   targetIds: [forjaId],
                   ownerSide: 'player',
-                  label: `⚒️🔥 TÊMPERA CONCLUÍDA · ${spec.name.toUpperCase()} (${spec.element})!`,
+                  label: `⚒️🔥 TÊMPERA CONCLUÍDA (${forgedCountNow}/${FORJA_MAX_WEAPONS_PER_MATCH}) · ${spec.name.toUpperCase()} (${spec.element})!`,
                   metadata: {
                     mythicWeaponId: spec.id,
                     mythicWeaponName: spec.name,
@@ -3489,29 +3632,125 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 });
               }, 110);
               addLog(
-                `⚒️🔥 [Forja Primordial] TÊMPERA CONCLUÍDA (3/3)! ${spec.name} (${spec.element} · 0 Mana) foi entregue na sua mão!`,
+                `⚒️🔥 [Forja Primordial] TÊMPERA CONCLUÍDA (${forgedCountNow}/${FORJA_MAX_WEAPONS_PER_MATCH})! ${spec.name} (${spec.element} · 0 Mana) foi entregue na sua mão!`,
                 'spell'
               );
-              setTimeout(() => {
-                const liveForja = playerRef.current.board.find(
-                  (u) => u.instanceId === forjaId && u.hp > 0 && u.silencedRounds === 0 && !u.forjaTargetClass
+
+              if (forgedCountNow >= FORJA_MAX_WEAPONS_PER_MATCH) {
+                forja.forjaTargetClass = undefined;
+                forja.forjaPendingBlessing = true;
+                forja.forjaExhausted = false;
+                addLog(
+                  `⚒️✨ [Forja Primordial] 3/3 Armas Míticas forjadas! Na próxima rodada, a Forja emitirá a BÊNÇÃO DO FERREIRO (+50% nos valores dos portadores) e encerrará sua função!`,
+                  'spell'
                 );
-                if (liveForja) {
-                  setForjaClassModal({
-                    isOpen: true,
-                    forjaInstanceId: liveForja.instanceId,
-                    ownerSide: 'player',
-                    completedCount: nextCompleted,
-                    allowDefer: true,
-                  });
+              } else {
+                const { planned, remaining } = ensureForjaMatchPool(nextForjaPlannedP, nextForjaForgedP);
+                nextForjaPlannedP = planned;
+                if (remaining.length === 1) {
+                  // Apenas 1 das 3 opções restantes: inicia a têmpera final automaticamente
+                  const lastCls = remaining[0];
+                  forja.forjaTargetClass = lastCls;
+                  const lastSpec = getMythicWeaponSpecByClass(lastCls);
+                  addLog(
+                    `⚒️ [Forja Primordial] Última arma da sequência iniciada automaticamente (${forgedCountNow + 1}/${FORJA_MAX_WEAPONS_PER_MATCH}): ${lastSpec?.name || lastCls} (${lastCls} · 0/${FORJA_TEMPER_ROUNDS})!`,
+                    'info'
+                  );
+                } else {
+                  // 2 opções restantes: abre o modal após a animação para o jogador escolher qual forjar em seguida
+                  forja.forjaTargetClass = undefined;
+                  setTimeout(() => {
+                    const liveForja = playerRef.current.board.find(
+                      (u) => u.instanceId === forjaId && u.hp > 0 && u.silencedRounds === 0 && !u.forjaTargetClass && !u.forjaExhausted
+                    );
+                    if (liveForja) {
+                      setForjaClassModal({
+                        isOpen: true,
+                        forjaInstanceId: liveForja.instanceId,
+                        ownerSide: 'player',
+                        plannedClasses: planned,
+                        completedCount: forgedCountNow,
+                        allowDefer: true,
+                      });
+                    }
+                  }, 2450);
                 }
-              }, 2450);
+              }
             } else {
               forja.forjaTemperProgress = nextCharges;
               forja.forjaTemperTarget = targetCharges;
+              setTimeout(() => {
+                queueUnitVfx({
+                  type: 'forja_temper_charge',
+                  sourceId: forjaId,
+                  targetIds: [forjaId],
+                  ownerSide: 'player',
+                  label: `⚒️🔥 TÊMPERA +1 CARGA (${nextCharges}/${targetCharges}) · ${spec.element.toUpperCase()}!`,
+                  metadata: {
+                    mythicWeaponId: spec.id,
+                    mythicWeaponName: spec.name,
+                    mythicWeaponElement: spec.element,
+                    mythicWeaponShape: spec.shape,
+                    mythicWeaponAccent: spec.accentHex,
+                    forjaChargeCurrent: nextCharges,
+                    forjaChargeTarget: targetCharges,
+                  },
+                });
+              }, 110);
               addLog(
-                `⚒️ [Forja Primordial] Início de rodada: têmpera de ${spec.name} (${spec.element}) avançou para ${nextCharges}/${targetCharges} cargas!`,
+                `⚒️ [Forja Primordial] Nova carga de têmpera! ${spec.name} (${spec.element}): ${nextCharges}/${targetCharges} cargas.`,
                 'info'
+              );
+            }
+          }
+        }
+
+        // Armas Míticas (Jogador): Efeitos renováveis a cada início de rodada
+        const mythicWieldersP = updatedBoard.filter(
+          (c) => c.hp > 0 && c.silencedRounds === 0 && Boolean(c.mythicWeaponId)
+        );
+        for (const wielder of mythicWieldersP) {
+          const nextCounter = (wielder.mythicWeaponRoundCounter || 0) + 1;
+          wielder.mythicWeaponRoundCounter = nextCounter;
+          const wName = wielder.mythicWeaponName || 'Arma Mítica';
+          const hasAff = Boolean(wielder.mythicWeaponAffinityActive);
+
+          if (wielder.mythicWeaponId === 'token_arma_telurico') {
+            const regenShield = hasAff ? 12 : 10;
+            const shieldRes = applyShieldCondition(wielder, regenShield, wName, 'habilidade');
+            if (shieldRes.applied) {
+              if (isValtraxCard(wielder)) {
+                wielder.shieldMaxAmount = Math.max(wielder.shieldMaxAmount || 0, wielder.shieldAmount || 0);
+              }
+              queueConditionVfx([{ condition: 'escudo', targetUnitId: wielder.instanceId, targetUnitName: wielder.name, targetSide: 'player' }]);
+              addLog(
+                `🪨🛡️ [${wName}] Regenerou +${regenShield} de ESCUDO em ${wielder.name} (Total: ${shieldRes.totalShield})!`,
+                'spell'
+              );
+            }
+          } else if (wielder.mythicWeaponId === 'token_arma_cosmico') {
+            if (nextCounter % 2 === 0 && !wielder.conditions.has('barreira')) {
+              wielder.conditions.add('barreira');
+              wielder.barreiraRoundsRemaining = undefined;
+              setCardConditionSource(wielder, 'barreira', 'habilidade', wName);
+              queueConditionVfx([{ condition: 'barreira', targetUnitId: wielder.instanceId, targetUnitName: wielder.name, targetSide: 'player' }]);
+              addLog(`🌌🛡️ [${wName}] Renovou BARREIRA em ${wielder.name} (a cada 2 rodadas)!`, 'spell');
+            }
+          } else if (wielder.mythicWeaponId === 'token_arma_divino') {
+            if (nextCounter % 3 === 0 && !wielder.conditions.has('ressurreicao')) {
+              wielder.conditions.add('ressurreicao');
+              wielder.permanentRessurreicao = true;
+              setCardConditionSource(wielder, 'ressurreicao', 'habilidade', wName);
+              queueConditionVfx([{ condition: 'ressurreicao', targetUnitId: wielder.instanceId, targetUnitName: wielder.name, targetSide: 'player' }]);
+              addLog(`✨🕊️ [${wName}] Renovou RESSURREIÇÃO em ${wielder.name} (a cada 3 rodadas)!`, 'spell');
+            }
+          } else if (wielder.mythicWeaponId === 'token_arma_neutro') {
+            if (nextCounter % 4 === 0) {
+              applyNeutroCombatEffectsBurst(wielder, wName);
+              queueConditionVfx([{ condition: 'bravura', targetUnitId: wielder.instanceId, targetUnitName: wielder.name, targetSide: 'player' }]);
+              addLog(
+                `⚔️👑 [${wName}] Renovou TODOS os Efeitos de Combate em ${wielder.name} por 1 rodada (a cada 4 rodadas)!`,
+                'spell'
               );
             }
           }
@@ -3673,6 +3912,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           secondAttackDone: false,
           canAttackOnDefense: false,
           totalCardsDrawnMatch: nextTotalDrawn,
+          forjaPlannedClasses: nextForjaPlannedP,
+          forjaForgedClasses: nextForjaForgedP,
+          forjaBlacksmithBlessingActive: nextBlacksmithBlessingActiveP,
           scheduledLetargia: nextScheduledLetargia,
         };
       });
@@ -3983,17 +4225,78 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           }
         }
 
-        // Forja Primordial (Oponente): +1 carga de têmpera a cada início de rodada; ao completar 3/3 entrega a Arma Mítica na mão!
+        // Forja Primordial (Oponente):
+        // 1) Se a 3ª Arma Mítica foi forjada na rodada anterior (forjaPendingBlessing), emite a BÊNÇÃO DO FERREIRO agora e encerra sua função!
+        let nextForjaPlannedO = o.forjaPlannedClasses;
+        const nextForjaForgedO = [...(o.forjaForgedClasses || [])];
+        let nextBlacksmithBlessingActiveO = Boolean(o.forjaBlacksmithBlessingActive);
+
+        const pendingBlessingForjasO = updatedBoard.filter(
+          (c) =>
+            isForjaPrimordialCard(c) &&
+            c.hp > 0 &&
+            c.silencedRounds === 0 &&
+            Boolean(c.forjaPendingBlessing) &&
+            !c.forjaExhausted
+        );
+        if (pendingBlessingForjasO.length > 0) {
+          for (const forja of pendingBlessingForjasO) {
+            forja.forjaPendingBlessing = false;
+            forja.forjaExhausted = true;
+            forja.forjaTargetClass = undefined;
+            forja.forjaCompletedCount = FORJA_MAX_WEAPONS_PER_MATCH;
+            nextBlacksmithBlessingActiveO = true;
+
+            const blessedIds: string[] = [];
+            for (const ally of updatedBoard) {
+              if (applyBlacksmithBlessingToUnit(ally)) {
+                blessedIds.push(ally.instanceId);
+              }
+            }
+            const forjaId = forja.instanceId;
+            setTimeout(() => {
+              queueUnitVfx({
+                type: 'forja_blacksmith_blessing',
+                sourceId: forjaId,
+                targetIds: blessedIds.length > 0 ? blessedIds : [forjaId],
+                ownerSide: 'opponent',
+                label: `⚒️✨ BÊNÇÃO DO FERREIRO (${o.name.toUpperCase()}) · +50% NOS VALORES DOS PORTADORES!`,
+              });
+            }, 160);
+            addLog(
+              `⚒️✨ [BÊNÇÃO DO FERREIRO] Na rodada seguinte à 3ª Arma Mítica, ${o.name} emitiu a Bênção! Todos os portadores aliados recebem +50% em seus valores e a Forja encerra sua função!`,
+              'spell'
+            );
+          }
+        }
+
+        // 2) Ganha +1 carga de têmpera APENAS no início de novas rodadas (máx. 3 Armas Míticas por partida).
         const activeForjasO = updatedBoard.filter(
-          (c) => isForjaPrimordialCard(c) && c.hp > 0 && c.silencedRounds === 0 && Boolean(c.forjaTargetClass)
+          (c) =>
+            isForjaPrimordialCard(c) &&
+            c.hp > 0 &&
+            c.silencedRounds === 0 &&
+            !c.forjaExhausted &&
+            !c.forjaPendingBlessing &&
+            Boolean(c.forjaTargetClass)
         );
         if (activeForjasO.length > 0) {
           for (const forja of activeForjasO) {
+            if (nextForjaForgedO.length >= FORJA_MAX_WEAPONS_PER_MATCH) {
+              forja.forjaExhausted = nextBlacksmithBlessingActiveO;
+              forja.forjaPendingBlessing = !nextBlacksmithBlessingActiveO;
+              forja.forjaTargetClass = undefined;
+              forja.forjaTemperProgress = 0;
+              forja.forjaCompletedCount = FORJA_MAX_WEAPONS_PER_MATCH;
+              continue;
+            }
             const targetCls = forja.forjaTargetClass;
             const spec = getMythicWeaponSpecByClass(targetCls);
             if (!spec) continue;
             const targetCharges = forja.forjaTemperTarget || FORJA_TEMPER_ROUNDS;
             const nextCharges = (forja.forjaTemperProgress || 0) + 1;
+            const forjaId = forja.instanceId;
+
             if (nextCharges >= targetCharges) {
               const weaponTpl = CARD_TEMPLATES.find((t) => t.id === spec.id);
               if (weaponTpl) {
@@ -4001,40 +4304,21 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 weaponInst.isGeneratedCard = true;
                 nextHand = [...nextHand, weaponInst];
               }
-              const nextCompleted = (forja.forjaCompletedCount || 0) + 1;
-              forja.forjaCompletedCount = nextCompleted;
-              const forjaId = forja.instanceId;
-              if (isTestingArena) {
-                forja.forjaTargetClass = undefined;
-                forja.forjaTemperProgress = 0;
-                forja.forjaTemperTarget = FORJA_TEMPER_ROUNDS;
-                setTimeout(() => {
-                  const liveForja = opponentRef.current.board.find(
-                    (u) => u.instanceId === forjaId && u.hp > 0 && u.silencedRounds === 0 && !u.forjaTargetClass
-                  );
-                  if (liveForja) {
-                    setForjaClassModal({
-                      isOpen: true,
-                      forjaInstanceId: liveForja.instanceId,
-                      ownerSide: 'opponent',
-                      completedCount: nextCompleted,
-                      allowDefer: true,
-                    });
-                  }
-                }, 2450);
-              } else {
-                const nextAiCls = pickAiForjaClass({ board: updatedBoard, hand: nextHand });
-                forja.forjaTargetClass = nextAiCls;
-                forja.forjaTemperProgress = 0;
-                forja.forjaTemperTarget = FORJA_TEMPER_ROUNDS;
+              if (!nextForjaForgedO.includes(spec.element)) {
+                nextForjaForgedO.push(spec.element);
               }
+              const forgedCountNow = nextForjaForgedO.length;
+              forja.forjaCompletedCount = forgedCountNow;
+              forja.forjaTemperProgress = 0;
+              forja.forjaTemperTarget = FORJA_TEMPER_ROUNDS;
+
               setTimeout(() => {
                 queueUnitVfx({
                   type: 'forja_temper_complete',
                   sourceId: forjaId,
                   targetIds: [forjaId],
                   ownerSide: 'opponent',
-                  label: `⚒️🔥 TÊMPERA CONCLUÍDA · ${spec.name.toUpperCase()} (${spec.element})!`,
+                  label: `⚒️🔥 TÊMPERA CONCLUÍDA (${forgedCountNow}/${FORJA_MAX_WEAPONS_PER_MATCH}) · ${spec.name.toUpperCase()} (${spec.element})!`,
                   metadata: {
                     mythicWeaponId: spec.id,
                     mythicWeaponName: spec.name,
@@ -4045,15 +4329,131 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 });
               }, 140);
               addLog(
-                `⚒️🔥 [Forja Primordial Inimiga] TÊMPERA CONCLUÍDA (3/3)! ${o.name} forjou ${spec.name} (${spec.element})!`,
+                `⚒️🔥 [Forja Primordial Inimiga] TÊMPERA CONCLUÍDA (${forgedCountNow}/${FORJA_MAX_WEAPONS_PER_MATCH})! ${o.name} forjou ${spec.name} (${spec.element})!`,
                 'spell'
               );
+
+              if (forgedCountNow >= FORJA_MAX_WEAPONS_PER_MATCH) {
+                forja.forjaTargetClass = undefined;
+                forja.forjaPendingBlessing = true;
+                forja.forjaExhausted = false;
+                addLog(
+                  `⚒️✨ [Forja Primordial Inimiga] ${o.name} forjou 3/3 Armas Míticas! Na próxima rodada, emitirá a BÊNÇÃO DO FERREIRO (+50%) e encerrará sua função!`,
+                  'spell'
+                );
+              } else {
+                const { planned, remaining } = ensureForjaMatchPool(nextForjaPlannedO, nextForjaForgedO);
+                nextForjaPlannedO = planned;
+                if (remaining.length === 1) {
+                  const lastCls = remaining[0];
+                  forja.forjaTargetClass = lastCls;
+                  const lastSpec = getMythicWeaponSpecByClass(lastCls);
+                  addLog(
+                    `⚒️ [Forja Primordial Inimiga] Última arma iniciada (${forgedCountNow + 1}/${FORJA_MAX_WEAPONS_PER_MATCH}): ${lastSpec?.name || lastCls} (${lastCls} · 0/${FORJA_TEMPER_ROUNDS}).`,
+                    'info'
+                  );
+                } else if (isTestingArena) {
+                  forja.forjaTargetClass = undefined;
+                  setTimeout(() => {
+                    const liveForja = opponentRef.current.board.find(
+                      (u) => u.instanceId === forjaId && u.hp > 0 && u.silencedRounds === 0 && !u.forjaTargetClass && !u.forjaExhausted
+                    );
+                    if (liveForja) {
+                      setForjaClassModal({
+                        isOpen: true,
+                        forjaInstanceId: liveForja.instanceId,
+                        ownerSide: 'opponent',
+                        plannedClasses: planned,
+                        completedCount: forgedCountNow,
+                        allowDefer: true,
+                      });
+                    }
+                  }, 2450);
+                } else {
+                  const nextAiCls = pickAiForjaClassFromPool({ board: updatedBoard, hand: nextHand }, remaining);
+                  forja.forjaTargetClass = nextAiCls;
+                  const nextSpec = getMythicWeaponSpecByClass(nextAiCls);
+                  addLog(
+                    `⚒️ [Forja Primordial Inimiga] Nova têmpera iniciada (${forgedCountNow + 1}/${FORJA_MAX_WEAPONS_PER_MATCH}): ${nextSpec?.name || nextAiCls} (${nextAiCls} · 0/${FORJA_TEMPER_ROUNDS}).`,
+                    'info'
+                  );
+                }
+              }
             } else {
               forja.forjaTemperProgress = nextCharges;
               forja.forjaTemperTarget = targetCharges;
+              setTimeout(() => {
+                queueUnitVfx({
+                  type: 'forja_temper_charge',
+                  sourceId: forjaId,
+                  targetIds: [forjaId],
+                  ownerSide: 'opponent',
+                  label: `⚒️🔥 TÊMPERA INIMIGA +1 CARGA (${nextCharges}/${targetCharges}) · ${spec.element.toUpperCase()}!`,
+                  metadata: {
+                    mythicWeaponId: spec.id,
+                    mythicWeaponName: spec.name,
+                    mythicWeaponElement: spec.element,
+                    mythicWeaponShape: spec.shape,
+                    mythicWeaponAccent: spec.accentHex,
+                    forjaChargeCurrent: nextCharges,
+                    forjaChargeTarget: targetCharges,
+                  },
+                });
+              }, 140);
               addLog(
-                `⚒️ [Forja Primordial Inimiga] Têmpera de ${spec.name} (${spec.element}) avançou para ${nextCharges}/${targetCharges} cargas.`,
+                `⚒️ [Forja Primordial Inimiga] Nova carga de têmpera! ${spec.name} (${spec.element}): ${nextCharges}/${targetCharges} cargas.`,
                 'info'
+              );
+            }
+          }
+        }
+
+        // Armas Míticas (Oponente): Efeitos renováveis a cada início de rodada
+        const mythicWieldersO = updatedBoard.filter(
+          (c) => c.hp > 0 && c.silencedRounds === 0 && Boolean(c.mythicWeaponId)
+        );
+        for (const wielder of mythicWieldersO) {
+          const nextCounter = (wielder.mythicWeaponRoundCounter || 0) + 1;
+          wielder.mythicWeaponRoundCounter = nextCounter;
+          const wName = wielder.mythicWeaponName || 'Arma Mítica';
+          const hasAff = Boolean(wielder.mythicWeaponAffinityActive);
+
+          if (wielder.mythicWeaponId === 'token_arma_telurico') {
+            const regenShield = hasAff ? 12 : 10;
+            const shieldRes = applyShieldCondition(wielder, regenShield, wName, 'habilidade');
+            if (shieldRes.applied) {
+              if (isValtraxCard(wielder)) {
+                wielder.shieldMaxAmount = Math.max(wielder.shieldMaxAmount || 0, wielder.shieldAmount || 0);
+              }
+              queueConditionVfx([{ condition: 'escudo', targetUnitId: wielder.instanceId, targetUnitName: wielder.name, targetSide: 'opponent' }]);
+              addLog(
+                `🪨🛡️ [${wName}] Regenerou +${regenShield} de ESCUDO em ${wielder.name} (Total: ${shieldRes.totalShield})!`,
+                'spell'
+              );
+            }
+          } else if (wielder.mythicWeaponId === 'token_arma_cosmico') {
+            if (nextCounter % 2 === 0 && !wielder.conditions.has('barreira')) {
+              wielder.conditions.add('barreira');
+              wielder.barreiraRoundsRemaining = undefined;
+              setCardConditionSource(wielder, 'barreira', 'habilidade', wName);
+              queueConditionVfx([{ condition: 'barreira', targetUnitId: wielder.instanceId, targetUnitName: wielder.name, targetSide: 'opponent' }]);
+              addLog(`🌌🛡️ [${wName}] Renovou BARREIRA em ${wielder.name} (a cada 2 rodadas)!`, 'spell');
+            }
+          } else if (wielder.mythicWeaponId === 'token_arma_divino') {
+            if (nextCounter % 3 === 0 && !wielder.conditions.has('ressurreicao')) {
+              wielder.conditions.add('ressurreicao');
+              wielder.permanentRessurreicao = true;
+              setCardConditionSource(wielder, 'ressurreicao', 'habilidade', wName);
+              queueConditionVfx([{ condition: 'ressurreicao', targetUnitId: wielder.instanceId, targetUnitName: wielder.name, targetSide: 'opponent' }]);
+              addLog(`✨🕊️ [${wName}] Renovou RESSURREIÇÃO em ${wielder.name} (a cada 3 rodadas)!`, 'spell');
+            }
+          } else if (wielder.mythicWeaponId === 'token_arma_neutro') {
+            if (nextCounter % 4 === 0) {
+              applyNeutroCombatEffectsBurst(wielder, wName);
+              queueConditionVfx([{ condition: 'bravura', targetUnitId: wielder.instanceId, targetUnitName: wielder.name, targetSide: 'opponent' }]);
+              addLog(
+                `⚔️👑 [${wName}] Renovou TODOS os Efeitos de Combate em ${wielder.name} por 1 rodada (a cada 4 rodadas)!`,
+                'spell'
               );
             }
           }
@@ -4139,6 +4539,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           secondAttackDone: false,
           canAttackOnDefense: false,
           totalCardsDrawnMatch: nextTotalDrawn,
+          forjaPlannedClasses: nextForjaPlannedO,
+          forjaForgedClasses: nextForjaForgedO,
+          forjaBlacksmithBlessingActive: nextBlacksmithBlessingActiveO,
         };
       });
 
@@ -10459,24 +10862,98 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     }
 
     // Forja Primordial - TIER 5 | Granty (Estrutura · Neutro):
-    // Ao ser invocada, escolhe 1 das 10 classes para iniciar uma Têmpera de 3 cargas.
+    // Ao ser invocada, sorteia 3 classes aleatórias (sem repetir) para a partida e abre o modal para o jogador escolher qual forjar primeiro!
+    // Ganha cargas de têmpera APENAS no início de novas rodadas (3 rodadas por arma).
     if (isForjaPrimordialCard(card)) {
+      const ownerSnap = isPlayer ? playerRef.current : opponentRef.current;
       const ownerSideForja: 'player' | 'opponent' = isPlayer ? 'player' : 'opponent';
-      if (isInteractiveUser) {
+      const forgedAlready = ownerSnap.forjaForgedClasses || [];
+      const { planned, remaining } = ensureForjaMatchPool(ownerSnap.forjaPlannedClasses, forgedAlready);
+
+      if (remaining.length === 0) {
+        const blessingAlreadyDone = Boolean(ownerSnap.forjaBlacksmithBlessingActive);
+        setState((prev) => ({
+          ...prev,
+          forjaPlannedClasses: planned,
+          board: prev.board.map((u) =>
+            u.instanceId === card.instanceId
+              ? {
+                  ...u,
+                  forjaTargetClass: undefined,
+                  forjaTemperProgress: 0,
+                  forjaTemperTarget: FORJA_TEMPER_ROUNDS,
+                  forjaCompletedCount: FORJA_MAX_WEAPONS_PER_MATCH,
+                  forjaPendingBlessing: !blessingAlreadyDone,
+                  forjaExhausted: blessingAlreadyDone,
+                }
+              : u
+          ),
+        }));
+        addLog(
+          blessingAlreadyDone
+            ? `⚒️ [Forja Primordial] ${ownerSnap.name} já forjou as 3 Armas Míticas e emitiu a Bênção do Ferreiro nesta partida.`
+            : `⚒️✨ [Forja Primordial] 3/3 armas já foram forjadas! Na próxima rodada, a Forja emitirá a BÊNÇÃO DO FERREIRO (+50%) e encerrará sua função.`,
+          'info'
+        );
+      } else if (remaining.length === 1) {
+        const lastCls = remaining[0];
+        const chosenSpec = getMythicWeaponSpecByClass(lastCls);
+        setState((prev) => ({
+          ...prev,
+          forjaPlannedClasses: planned,
+          board: prev.board.map((u) =>
+            u.instanceId === card.instanceId
+              ? {
+                  ...u,
+                  forjaTargetClass: lastCls,
+                  forjaTemperProgress: 0,
+                  forjaTemperTarget: FORJA_TEMPER_ROUNDS,
+                  forjaCompletedCount: forgedAlready.length,
+                  forjaExhausted: false,
+                }
+              : u
+          ),
+        }));
+        addLog(
+          `⚒️🔥 [Forja Primordial] ${ownerSnap.name} iniciou a têmpera da última arma (${forgedAlready.length + 1}/${FORJA_MAX_WEAPONS_PER_MATCH}): ${chosenSpec?.name || lastCls} (${lastCls} · 0/${FORJA_TEMPER_ROUNDS} rodadas)!`,
+          'spell'
+        );
+      } else if (isInteractiveUser) {
+        setState((prev) => ({
+          ...prev,
+          forjaPlannedClasses: planned,
+          board: prev.board.map((u) =>
+            u.instanceId === card.instanceId
+              ? {
+                  ...u,
+                  forjaTargetClass: undefined,
+                  forjaTemperProgress: 0,
+                  forjaTemperTarget: FORJA_TEMPER_ROUNDS,
+                  forjaCompletedCount: forgedAlready.length,
+                  forjaExhausted: false,
+                }
+              : u
+          ),
+        }));
         setForjaClassModal({
           isOpen: true,
           forjaInstanceId: card.instanceId,
           ownerSide: ownerSideForja,
-          completedCount: 0,
+          plannedClasses: planned,
+          completedCount: forgedAlready.length,
           allowDefer: false,
         });
+        addLog(
+          `⚒️🔥 [Forja Primordial] 3 classes sorteadas para a partida: ${planned.join(', ')}! Escolha qual Arma Mítica forjar primeiro.`,
+          'spell'
+        );
       } else {
-        const ownerSnap = isPlayer ? playerRef.current : opponentRef.current;
         const aiBoard = explicitBoard && explicitBoard.length > 0 ? explicitBoard : ownerSnap.board;
-        const chosenCls = pickAiForjaClass({ board: aiBoard, hand: ownerSnap.hand });
+        const chosenCls = pickAiForjaClassFromPool({ board: aiBoard, hand: ownerSnap.hand }, remaining);
         const chosenSpec = getMythicWeaponSpecByClass(chosenCls);
         setState((prev) => ({
           ...prev,
+          forjaPlannedClasses: planned,
           board: prev.board.map((u) =>
             u.instanceId === card.instanceId
               ? {
@@ -10484,12 +10961,14 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   forjaTargetClass: chosenCls,
                   forjaTemperProgress: 0,
                   forjaTemperTarget: FORJA_TEMPER_ROUNDS,
+                  forjaCompletedCount: forgedAlready.length,
+                  forjaExhausted: false,
                 }
               : u
           ),
         }));
         addLog(
-          `⚒️ [Forja Primordial] ${ownerSnap.name} iniciou a têmpera da classe ${chosenCls} (${chosenSpec?.name || chosenCls} · 0/${FORJA_TEMPER_ROUNDS})!`,
+          `⚒️🔥 [Forja Primordial] ${ownerSnap.name} escolheu ${chosenCls} entre [${planned.join(', ')}] (${chosenSpec?.name || chosenCls} · 0/${FORJA_TEMPER_ROUNDS} rodadas)!`,
           'spell'
         );
       }
@@ -14268,100 +14747,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         }
       }
 
-      // Efeito Único da Forja Primordial: +1 carga de têmpera sempre que o dono usar uma Carta de Habilidade (exceto a própria Arma Mítica)
-      if (!isMythicWeaponCard(card)) {
-        const activeForjasOnSkill = caster.board.filter(
-          (c) => isForjaPrimordialCard(c) && c.hp > 0 && c.silencedRounds === 0 && Boolean(c.forjaTargetClass)
-        );
-        if (activeForjasOnSkill.length > 0) {
-          const forgedWeaponsNow: CardInstance[] = [];
-          const setter = isPlayer ? setPlayer : setOpponent;
-          const forjaOwnerSide: 'player' | 'opponent' = isPlayer ? 'player' : 'opponent';
-
-          for (const forja of activeForjasOnSkill) {
-            const spec = getMythicWeaponSpecByClass(forja.forjaTargetClass);
-            if (!spec) continue;
-            const targetCharges = forja.forjaTemperTarget || FORJA_TEMPER_ROUNDS;
-            const nextCharges = (forja.forjaTemperProgress || 0) + 1;
-            if (nextCharges >= targetCharges) {
-              const weaponTpl = CARD_TEMPLATES.find((t) => t.id === spec.id);
-              if (weaponTpl) {
-                const weaponInst = createCardInstance(weaponTpl);
-                weaponInst.isGeneratedCard = true;
-                forgedWeaponsNow.push(weaponInst);
-              }
-              const nextCompleted = (forja.forjaCompletedCount || 0) + 1;
-              forja.forjaCompletedCount = nextCompleted;
-              const forjaId = forja.instanceId;
-              if (isInteractiveUser) {
-                forja.forjaTargetClass = undefined;
-                forja.forjaTemperProgress = 0;
-                forja.forjaTemperTarget = FORJA_TEMPER_ROUNDS;
-                setTimeout(() => {
-                  const latestOwner = isPlayer ? playerRef.current : opponentRef.current;
-                  const liveForja = latestOwner.board.find(
-                    (u) => u.instanceId === forjaId && u.hp > 0 && u.silencedRounds === 0 && !u.forjaTargetClass
-                  );
-                  if (liveForja) {
-                    setForjaClassModal({
-                      isOpen: true,
-                      forjaInstanceId: liveForja.instanceId,
-                      ownerSide: forjaOwnerSide,
-                      completedCount: nextCompleted,
-                      allowDefer: true,
-                    });
-                  }
-                }, 2450);
-              } else {
-                const nextAiCls = pickAiForjaClass(caster);
-                forja.forjaTargetClass = nextAiCls;
-                forja.forjaTemperProgress = 0;
-                forja.forjaTemperTarget = FORJA_TEMPER_ROUNDS;
-              }
-              setTimeout(() => {
-                queueUnitVfx({
-                  type: 'forja_temper_complete',
-                  sourceId: forjaId,
-                  targetIds: [forjaId],
-                  ownerSide: forjaOwnerSide,
-                  label: `⚒️🔥 TÊMPERA CONCLUÍDA · ${spec.name.toUpperCase()} (${spec.element})!`,
-                  metadata: {
-                    mythicWeaponId: spec.id,
-                    mythicWeaponName: spec.name,
-                    mythicWeaponElement: spec.element,
-                    mythicWeaponShape: spec.shape,
-                    mythicWeaponAccent: spec.accentHex,
-                  },
-                });
-              }, 140);
-              addLog(
-                `⚒️🔥 [Forja Primordial] Habilidade ativou a 3ª carga! TÊMPERA CONCLUÍDA — ${spec.name} (${spec.element} · 0 Mana) foi forjada na mão de ${caster.name}!`,
-                'spell'
-              );
-            } else {
-              forja.forjaTemperProgress = nextCharges;
-              forja.forjaTemperTarget = targetCharges;
-              addLog(
-                `⚒️ [Forja Primordial] Uso de habilidade acelerou a têmpera de ${spec.name} (${spec.element}): ${nextCharges}/${targetCharges} cargas!`,
-                'info'
-              );
-            }
-          }
-
-          if (forgedWeaponsNow.length > 0) {
-            setter((prev) => ({
-              ...prev,
-              hand: [...prev.hand, ...forgedWeaponsNow],
-              board: [...prev.board],
-            }));
-          } else {
-            setter((prev) => ({
-              ...prev,
-              board: [...prev.board],
-            }));
-          }
-        }
-      }
+      // Forja Primordial: NÃO ganha cargas ao conjurar habilidades — apenas no início de novas rodadas.
 
       // Se estamos na Janela de Contra-Resposta:
       if (pendingSpell) {
@@ -17497,7 +17883,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           setCardConditionSource(target, 'barreira', 'habilidade', spec.name);
         } else if (spec.id === 'token_arma_telurico') {
           target.conditions.add('tenacidade');
-          target.tenacidadeRoundsRemaining = undefined;
+          target.tenacidadeRoundsRemaining = 4;
           setCardConditionSource(target, 'tenacidade', 'habilidade', spec.name);
         } else if (spec.id === 'token_arma_eletrico') {
           target.conditions.add('ataque_duplo');
@@ -17527,30 +17913,45 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             };
           });
         } else if (spec.id === 'token_arma_cosmico') {
-          target.conditions.add('critico');
-          target.criticoRoundsRemaining = undefined;
-          setCardConditionSource(target, 'critico', 'habilidade', spec.name);
+          target.conditions.add('barreira');
+          target.barreiraRoundsRemaining = undefined;
+          setCardConditionSource(target, 'barreira', 'habilidade', spec.name);
+          // Concede REVELAR na primeira vez que a arma é entregue
+          if (isInteractiveUser) {
+            setTimeout(() => triggerInteractiveReveal(casterSide), 950);
+          } else {
+            setTimeout(() => triggerAiReveal(), 550);
+          }
         } else if (spec.id === 'token_arma_divino') {
           target.conditions.add('imunidade');
-          target.immunedRounds = Math.max(target.immunedRounds || 0, 2);
+          target.immunedRounds = undefined; // Imunidade permanente!
           target.conditions.add('ressurreicao');
           target.permanentRessurreicao = true;
           setCardConditionSource(target, 'imunidade', 'habilidade', spec.name);
           setCardConditionSource(target, 'ressurreicao', 'habilidade', spec.name);
         } else if (spec.id === 'token_arma_sombrio') {
-          target.conditions.add('furtividade');
-          setCardConditionSource(target, 'furtividade', 'habilidade', spec.name);
+          target.conditions.add('critico');
+          target.criticoRoundsRemaining = undefined;
+          target.conditions.add('berserker');
+          target.berserkerRoundsRemaining = undefined;
+          setCardConditionSource(target, 'critico', 'habilidade', spec.name);
+          setCardConditionSource(target, 'berserker', 'habilidade', spec.name);
         } else if (spec.id === 'token_arma_neutro') {
-          target.conditions.add('bravura');
-          target.conditions.add('enfrentar');
-          setCardConditionSource(target, 'bravura', 'habilidade', spec.name);
-          setCardConditionSource(target, 'enfrentar', 'habilidade', spec.name);
+          applyNeutroCombatEffectsBurst(target, spec.name);
         }
 
         target.mythicWeaponId = spec.id;
         target.mythicWeaponName = spec.name;
         target.mythicWeaponElement = spec.element;
         target.mythicWeaponAffinityActive = hasAffinity;
+        target.mythicWeaponRoundCounter = 0;
+
+        // Se a Bênção do Ferreiro já foi emitida nesta partida, aplica +50% nos valores deste portador imediatamente!
+        const ownerLatest = isPlayer ? playerRef.current : opponentRef.current;
+        let blessingAppliedNow = false;
+        if (ownerLatest.forjaBlacksmithBlessingActive) {
+          blessingAppliedNow = applyBlacksmithBlessingToUnit(target);
+        }
 
         queueUnitVfx({
           type: 'mythic_weapon_bind',
@@ -17573,7 +17974,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         addLog(
           `${spec.secondaryRune}${hasAffinity ? '✨' : ''} [Arma Mítica] ${spec.name} foi vinculada a ${target.name}${
             hasAffinity ? ` com AFINIDADE DE CLASSE (${spec.element})!` : '!'
-          } (${hasAffinity ? spec.statSummaryAffinity : spec.statSummaryBase} — ${spec.passiveTitle})`,
+          } (${hasAffinity ? spec.statSummaryAffinity : spec.statSummaryBase} — ${spec.passiveTitle})${
+            blessingAppliedNow ? ' ⚒️✨ [+50% Bênção do Ferreiro aplicada!]' : ''
+          }`,
           'spell'
         );
       };
@@ -21120,7 +21523,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         if (!msg.connected) {
           setOpponentDisconnectNotice(msg.graceSeconds ?? 20);
           addLog(
-            `⚠️ ${onlineMatchBootstrap.opponentName} perdeu conexão na rede local. Aguardando retorno (${msg.graceSeconds ?? 20}s)...`,
+            `⚠️ ${onlineMatchBootstrap.opponentName} perdeu a conexão. Aguardando retorno (${msg.graceSeconds ?? 20}s)...`,
             'info'
           );
         } else {
@@ -23339,18 +23742,26 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                             onClick={() => {
                               if (
                                 isForjaPrimordialCard(plyStructure) &&
+                                !plyStructure.forjaExhausted &&
                                 !plyStructure.forjaTargetClass &&
                                 plyStructure.hp > 0 &&
                                 plyStructure.silencedRounds === 0
                               ) {
-                                setForjaClassModal({
-                                  isOpen: true,
-                                  forjaInstanceId: plyStructure.instanceId,
-                                  ownerSide: 'player',
-                                  completedCount: plyStructure.forjaCompletedCount || 0,
-                                  allowDefer: true,
-                                });
-                                return;
+                                const { planned, remaining } = ensureForjaMatchPool(
+                                  player.forjaPlannedClasses,
+                                  player.forjaForgedClasses
+                                );
+                                if (remaining.length > 0) {
+                                  setForjaClassModal({
+                                    isOpen: true,
+                                    forjaInstanceId: plyStructure.instanceId,
+                                    ownerSide: 'player',
+                                    plannedClasses: planned,
+                                    completedCount: (player.forjaForgedClasses || []).length,
+                                    allowDefer: true,
+                                  });
+                                  return;
+                                }
                               }
                               setInspectedCard(plyStructure);
                             }}
@@ -23728,18 +24139,20 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 };
 
                 return (
-                  <ManaNexusRing
-                    mana={activeMobileHandOwner.mana ?? INITIAL_MANA_FRACTALS}
-                    maxMana={activeMobileHandOwner.maxMana ?? INITIAL_MANA_FRACTALS}
-                    skillMana={activeMobileHandOwner.skillMana ?? 0}
-                    maxReserve={getMaxReserveManaForRound(round, getEffectiveBonusMaxReserve(activeMobileHandOwner))}
-                    round={round}
-                    freeSkillMana={isFreeSkillMana}
-                    manaCostReduction={getManaCostReductionFromBoard(activeMobileHandOwner.board)}
-                    compact
-                  >
-                    {renderMobileOrb()}
-                  </ManaNexusRing>
+                  <div data-tutorial-target="mana-ring" className="inline-flex">
+                    <ManaNexusRing
+                      mana={activeMobileHandOwner.mana ?? INITIAL_MANA_FRACTALS}
+                      maxMana={activeMobileHandOwner.maxMana ?? INITIAL_MANA_FRACTALS}
+                      skillMana={activeMobileHandOwner.skillMana ?? 0}
+                      maxReserve={getMaxReserveManaForRound(round, getEffectiveBonusMaxReserve(activeMobileHandOwner))}
+                      round={round}
+                      freeSkillMana={isFreeSkillMana}
+                      manaCostReduction={getManaCostReductionFromBoard(activeMobileHandOwner.board)}
+                      compact
+                    >
+                      {renderMobileOrb()}
+                    </ManaNexusRing>
+                  </div>
                 );
               })()}
 
@@ -25370,18 +25783,26 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                             setHoveredArenaCard(null);
                             if (
                               isForjaPrimordialCard(plyStructure) &&
+                              !plyStructure.forjaExhausted &&
                               !plyStructure.forjaTargetClass &&
                               plyStructure.hp > 0 &&
                               plyStructure.silencedRounds === 0
                             ) {
-                              setForjaClassModal({
-                                isOpen: true,
-                                forjaInstanceId: plyStructure.instanceId,
-                                ownerSide: 'player',
-                                completedCount: plyStructure.forjaCompletedCount || 0,
-                                allowDefer: true,
-                              });
-                              return;
+                              const { planned, remaining } = ensureForjaMatchPool(
+                                player.forjaPlannedClasses,
+                                player.forjaForgedClasses
+                              );
+                              if (remaining.length > 0) {
+                                setForjaClassModal({
+                                  isOpen: true,
+                                  forjaInstanceId: plyStructure.instanceId,
+                                  ownerSide: 'player',
+                                  plannedClasses: planned,
+                                  completedCount: (player.forjaForgedClasses || []).length,
+                                  allowDefer: true,
+                                });
+                                return;
+                              }
                             }
                             setInspectedCard(plyStructure);
                           }}
@@ -25841,18 +26262,20 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
               return (
                 <div data-tutorial-target="action-orb" className="w-full flex justify-center">
-                  <ManaNexusRing
-                    mana={player.mana ?? INITIAL_MANA_FRACTALS}
-                    maxMana={player.maxMana ?? INITIAL_MANA_FRACTALS}
-                    skillMana={player.skillMana ?? 0}
-                    maxReserve={getMaxReserveManaForRound(round, getEffectiveBonusMaxReserve(player))}
-                    round={round}
-                    freeSkillMana={isFreeSkillMana}
-                    previewCard={hoveredManaCard}
-                    manaCostReduction={getManaCostReductionFromBoard(player.board)}
-                  >
-                    {coreButtonNode}
-                  </ManaNexusRing>
+                  <div data-tutorial-target="mana-ring" className="inline-flex">
+                    <ManaNexusRing
+                      mana={player.mana ?? INITIAL_MANA_FRACTALS}
+                      maxMana={player.maxMana ?? INITIAL_MANA_FRACTALS}
+                      skillMana={player.skillMana ?? 0}
+                      maxReserve={getMaxReserveManaForRound(round, getEffectiveBonusMaxReserve(player))}
+                      round={round}
+                      freeSkillMana={isFreeSkillMana}
+                      previewCard={hoveredManaCard}
+                      manaCostReduction={getManaCostReductionFromBoard(player.board)}
+                    >
+                      {coreButtonNode}
+                    </ManaNexusRing>
+                  </div>
                 </div>
               );
             })()}
@@ -27042,11 +27465,17 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         />
       )}
 
-      {/* Forja Primordial — Modal de Escolha de Classe (1 das 10 Classes · 3 Cargas) */}
+      {/* Forja Primordial — Modal de Escolha entre as 3 Classes Aleatórias da Partida */}
       {forjaClassModal && (
         <ForjaPrimordialModal
           isOpen={forjaClassModal.isOpen}
           alliedBoard={forjaClassModal.ownerSide === 'opponent' ? opponent.board : player.board}
+          plannedClasses={forjaClassModal.plannedClasses}
+          forgedClasses={
+            forjaClassModal.ownerSide === 'opponent'
+              ? opponent.forjaForgedClasses || []
+              : player.forjaForgedClasses || []
+          }
           completedCount={forjaClassModal.completedCount}
           allowDefer={forjaClassModal.allowDefer}
           onDefer={() => setForjaClassModal(null)}
@@ -27057,6 +27486,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             const setter = side === 'opponent' ? setOpponent : setPlayer;
             setter((prev) => ({
               ...prev,
+              forjaPlannedClasses: forjaClassModal.plannedClasses,
               board: prev.board.map((u) =>
                 u.instanceId === targetId
                   ? {
@@ -27064,13 +27494,14 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                       forjaTargetClass: cls,
                       forjaTemperProgress: 0,
                       forjaTemperTarget: FORJA_TEMPER_ROUNDS,
+                      forjaCompletedCount: (prev.forjaForgedClasses || []).length,
                     }
                   : u
               ),
             }));
             sound.playSpell();
             addLog(
-              `⚒️🔥 [Forja Primordial] Têmpera iniciada para a classe ${cls} (${spec?.name || cls}) — 0/${FORJA_TEMPER_ROUNDS} cargas!`,
+              `⚒️🔥 [Forja Primordial] Têmpera iniciada para ${spec?.name || cls} (${cls}) — 0/${FORJA_TEMPER_ROUNDS} rodadas!`,
               'spell'
             );
             setForjaClassModal(null);
@@ -27138,6 +27569,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             opponentHp={opponent.hp}
             playerHp={player.hp}
             winner={gameOverWinner}
+            isHoveringCard={Boolean(resolvedHoveredArenaCard)}
             onDismissGuided={isGuidedPviaMode ? () => setTutorialOverlayActive(false) : undefined}
           />
         );
@@ -27252,7 +27684,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       {/* Floating Mobile Drag Preview */}
       {mobileDragCard?.isDragging && (
         <div
-          className="fixed z-[95] pointer-events-none"
+          className="fixed z-[125] pointer-events-none"
           style={{
             left: mobileDragCard.currentX,
             top: mobileDragCard.currentY,

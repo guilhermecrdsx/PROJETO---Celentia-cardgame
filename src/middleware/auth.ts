@@ -2,8 +2,19 @@ import type { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { adminAuth } from '../lib/firebase-admin.ts';
 
+let warnedMissingJwtSecret = false;
+
 function getJwtSecret(): string {
-  return process.env.JWT_SECRET || 'celentia-royal-sanctuary-secret-key-2026';
+  if (process.env.JWT_SECRET) {
+    return process.env.JWT_SECRET;
+  }
+  if (process.env.NODE_ENV === 'production' && !warnedMissingJwtSecret) {
+    warnedMissingJwtSecret = true;
+    console.warn(
+      '[auth] JWT_SECRET não definido no ambiente de produção. Defina JWT_SECRET nas variáveis de ambiente do servidor.'
+    );
+  }
+  return 'celentia-royal-sanctuary-secret-key-2026';
 }
 
 export interface AuthenticatedUser {

@@ -22,13 +22,16 @@ import {
 } from 'lucide-react';
 import { ADMIN_EMAIL, auth } from '../lib/firebase';
 import {
+  compareSemverLabels,
   createNewPatchEntry,
+  DEFAULT_HISTORICAL_FALLBACK_RELEASES,
   DEFAULT_INITIAL_PATCH_DRAFT,
   DEFAULT_PUBLISHED_FALLBACK,
   deletePublishedRelease,
   getTodayBrDate,
   isAdminUser,
   PATCH_CATEGORY_META,
+  PATCH_CATEGORY_ORDER,
   publishDraftAsNewRelease,
   saveAdminDraft,
   signInAdminWithGoogle,
@@ -41,6 +44,16 @@ import {
   type PatchNoteEntry,
   type PatchNoteRelease,
 } from '../services/patchNotesService';
+
+type PatchCategoryFilter = 'all' | PatchCategory;
+
+const PATCH_TAB_LABELS: Record<PatchCategoryFilter, string> = {
+  all: 'Tudo',
+  feature: 'Novidades',
+  balance: 'Balanceamento',
+  ui_mobile: 'Visual & Mobile',
+  fix: 'Correções',
+};
 
 interface PatchNotesPanelProps {
   onActiveVersionChange?: (version: string) => void;
@@ -102,6 +115,8 @@ export const PatchNotesPanel: React.FC<PatchNotesPanelProps> = ({
   } | null>(null);
 
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
+  const [activePublicTab, setActivePublicTab] = useState<PatchCategoryFilter>('all');
+  const [activeDraftTab, setActiveDraftTab] = useState<PatchCategoryFilter>('all');
 
   // Track Firebase Auth user state
   useEffect(() => {
@@ -164,8 +179,19 @@ export const PatchNotesPanel: React.FC<PatchNotesPanelProps> = ({
   }, [adminAuthorized, draftDirty, draftLoadedOnce, editingReleaseId]);
 
   const effectiveReleases = useMemo<PatchNoteRelease[]>(() => {
-    if (publishedReleases.length > 0) return publishedReleases;
-    return [DEFAULT_PUBLISHED_FALLBACK];
+    if (publishedReleases.length === 0) {
+      return [DEFAULT_PUBLISHED_FALLBACK, ...DEFAULT_HISTORICAL_FALLBACK_RELEASES];
+    }
+    const hasBundledOrNewerOnline = publishedReleases.some(
+      (r) => compareSemverLabels(r.version, DEFAULT_PUBLISHED_FALLBACK.version) >= 0
+    );
+    if (hasBundledOrNewerOnline) {
+      return publishedReleases;
+    }
+    return [
+      DEFAULT_PUBLISHED_FALLBACK,
+      ...publishedReleases.map((r) => ({ ...r, isCurrent: false })),
+    ];
   }, [publishedReleases]);
 
   const currentRelease = useMemo<PatchNoteRelease>(() => {
@@ -175,6 +201,49 @@ export const PatchNotesPanel: React.FC<PatchNotesPanelProps> = ({
   const historyReleases = useMemo<PatchNoteRelease[]>(() => {
     return effectiveReleases.filter((r) => r.id !== currentRelease.id);
   }, [effectiveReleases, currentRelease.id]);
+
+  const publicCategoryCounts = useMemo<Record<PatchCategoryFilter, number>>(() => {
+    const counts: Record<PatchCategoryFilter, number> = {
+      all: currentRelease.entries.length,
+      feature: 0,
+      balance: 0,
+      ui_mobile: 0,
+      fix: 0,
+    };
+    for (const entry of currentRelease.entries) {
+      if (entry.category in counts) {
+        counts[entry.category] += 1;
+      }
+    }
+    return counts;
+  }, [currentRelease.entries]);
+
+  const filteredPublicEntries = useMemo<PatchNoteEntry[]>(() => {
+    if (activePublicTab === 'all') return currentRelease.entries;
+    return currentRelease.entries.filter((e) => e.category === activePublicTab);
+  }, [currentRelease.entries, activePublicTab]);
+
+  const draftCategoryCounts = useMemo<Record<PatchCategoryFilter, number>>(() => {
+    const counts: Record<PatchCategoryFilter, number> = {
+      all: draft.entries.length,
+      feature: 0,
+      balance: 0,
+      ui_mobile: 0,
+      fix: 0,
+    };
+    for (const entry of draft.entries) {
+      if (entry.category in counts) {
+        counts[entry.category] += 1;
+      }
+    }
+    return counts;
+  }, [draft.entries]);
+
+  const filteredDraftEntriesWithIndex = useMemo(() => {
+    return draft.entries
+      .map((entry, idx) => ({ entry, idx }))
+      .filter(({ entry }) => activeDraftTab === 'all' || entry.category === activeDraftTab);
+  }, [draft.entries, activeDraftTab]);
 
   const suggestedVersion = DEFAULT_INITIAL_PATCH_DRAFT.version.trim();
   const hasUnpublishedSuggestedRelease = useMemo<boolean>(() => {
@@ -576,26 +645,67 @@ export const PatchNotesPanel: React.FC<PatchNotesPanelProps> = ({
                   </p>
                 )}
 
-                {/* Categorized Entries List */}
-                <div className="space-y-2">
-                  {currentRelease.entries.map((entry) => {
-                    const meta = PATCH_CATEGORY_META[entry.category] || PATCH_CATEGORY_META.feature;
+                {/* Interactive Category Filter Tabs */}
+                <div
+                  role="tablist"
+                  aria-label="Filtrar notas por categoria"
+                  className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-stone-950/85 border border-white/10"
+                >
+                  {(['all', ...PATCH_CATEGORY_ORDER] as PatchCategoryFilter[]).map((tabKey) => {
+                    const isSelected = activePublicTab === tabKey;
+                    const count = publicCategoryCounts[tabKey];
                     return (
-                      <div
-                        key={entry.id}
-                        className="flex items-start gap-2.5 p-2.5 rounded-xl bg-stone-900/75 border border-white/5"
+                      <button
+                        key={tabKey}
+                        type="button"
+                        role="tab"
+                        aria-selected={isSelected}
+                        onClick={() => setActivePublicTab(tabKey)}
+                        className={`min-h-[36px] px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                          isSelected
+                            ? 'bg-amber-500 text-stone-950 shadow-sm'
+                            : 'text-stone-300 hover:text-amber-100 hover:bg-white/5'
+                        }`}
                       >
+                        <span>{PATCH_TAB_LABELS[tabKey]}</span>
                         <span
-                          className={`shrink-0 mt-0.5 px-2 py-0.5 rounded border text-[10px] font-bold uppercase tracking-wider ${meta.badgeClass}`}
+                          className={`font-mono text-[10px] tabular-nums ${
+                            isSelected ? 'text-stone-900/85' : 'text-stone-400'
+                          }`}
                         >
-                          {meta.shortLabel}
+                          {count}
                         </span>
-                        <span className="text-xs text-stone-200 leading-relaxed">
-                          {entry.text}
-                        </span>
-                      </div>
+                      </button>
                     );
                   })}
+                </div>
+
+                {/* Categorized Entries List */}
+                <div className="space-y-2" role="tabpanel">
+                  {filteredPublicEntries.length === 0 ? (
+                    <div className="p-4 rounded-xl bg-stone-900/50 border border-white/5 text-center text-xs text-stone-400">
+                      Nenhuma alteração registrada na aba <strong className="text-stone-200">{PATCH_TAB_LABELS[activePublicTab]}</strong> nesta versão.
+                    </div>
+                  ) : (
+                    filteredPublicEntries.map((entry) => {
+                      const meta = PATCH_CATEGORY_META[entry.category] || PATCH_CATEGORY_META.feature;
+                      return (
+                        <div
+                          key={entry.id}
+                          className="flex items-start gap-2.5 p-2.5 rounded-xl bg-stone-900/75 border border-white/5"
+                        >
+                          <span
+                            className={`shrink-0 mt-0.5 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border ${meta.badgeClass}`}
+                          >
+                            {meta.shortLabel}
+                          </span>
+                          <span className="text-xs text-stone-200 leading-relaxed">
+                            {entry.text}
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               </section>
 
@@ -837,84 +947,131 @@ export const PatchNotesPanel: React.FC<PatchNotesPanelProps> = ({
           </div>
 
           {/* Dynamic Entries Editor */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300 tabular-nums">
                 Lista de Mudanças ({draft.entries.length}/40)
               </span>
               <button
                 type="button"
-                onClick={() => addEntry('feature')}
-                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-500/45 text-emerald-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                onClick={() =>
+                  addEntry(activeDraftTab === 'all' ? 'feature' : activeDraftTab)
+                }
+                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-500/45 text-emerald-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Plus size={13} />
-                <span>Adicionar Item</span>
+                <span>
+                  {activeDraftTab === 'all'
+                    ? 'Adicionar Item'
+                    : `Adicionar em ${PATCH_TAB_LABELS[activeDraftTab]}`}
+                </span>
               </button>
             </div>
 
-            <div className="space-y-2">
-              {draft.entries.map((entry, idx) => (
-                <div
-                  key={entry.id}
-                  className="p-2.5 rounded-xl bg-stone-950/90 border border-stone-800 space-y-2"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <select
-                      value={entry.category}
-                      onChange={(e) =>
-                        updateEntry(idx, { category: e.target.value as PatchCategory })
-                      }
-                      className="px-2 py-1 rounded-md bg-stone-900 border border-stone-700 text-[11px] font-bold text-stone-200 focus:border-amber-400 focus:outline-none cursor-pointer"
+            {/* Admin Editor Category Filter Tabs */}
+            <div
+              role="tablist"
+              aria-label="Filtrar itens do rascunho por categoria"
+              className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-stone-950/90 border border-stone-800"
+            >
+              {(['all', ...PATCH_CATEGORY_ORDER] as PatchCategoryFilter[]).map((tabKey) => {
+                const isSelected = activeDraftTab === tabKey;
+                const count = draftCategoryCounts[tabKey];
+                return (
+                  <button
+                    key={tabKey}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => setActiveDraftTab(tabKey)}
+                    className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                      isSelected
+                        ? 'bg-emerald-500 text-stone-950 shadow-sm'
+                        : 'text-stone-300 hover:text-emerald-200 hover:bg-white/5'
+                    }`}
+                  >
+                    <span>{PATCH_TAB_LABELS[tabKey]}</span>
+                    <span
+                      className={`font-mono text-[10px] tabular-nums ${
+                        isSelected ? 'text-stone-900/85' : 'text-stone-400'
+                      }`}
                     >
-                      <option value="feature">Novidade</option>
-                      <option value="balance">Balanceamento</option>
-                      <option value="ui_mobile">Visual & Mobile</option>
-                      <option value="fix">Correção</option>
-                    </select>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
 
-                    <div className="flex items-center gap-1">
-                      <span className="text-[10px] font-mono text-stone-500 mr-1">
-                        {entry.text.length}/280
-                      </span>
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={() => moveEntry(idx, -1)}
-                        className="p-1 rounded bg-stone-900 hover:bg-stone-800 disabled:opacity-30 text-stone-300 cursor-pointer"
-                        title="Mover para cima"
-                      >
-                        <ArrowUp size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === draft.entries.length - 1}
-                        onClick={() => moveEntry(idx, 1)}
-                        className="p-1 rounded bg-stone-900 hover:bg-stone-800 disabled:opacity-30 text-stone-300 cursor-pointer"
-                        title="Mover para baixo"
-                      >
-                        <ArrowDown size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => removeEntry(idx)}
-                        className="p-1 rounded bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 cursor-pointer"
-                        title="Remover item"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  </div>
-
-                  <textarea
-                    rows={2}
-                    maxLength={280}
-                    value={entry.text}
-                    onChange={(e) => updateEntry(idx, { text: e.target.value })}
-                    placeholder="Descreva a melhoria, ajuste ou correção..."
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-stone-900/90 border border-stone-800 focus:border-amber-400 focus:outline-none text-stone-200 text-xs resize-y"
-                  />
+            <div className="space-y-2">
+              {filteredDraftEntriesWithIndex.length === 0 ? (
+                <div className="p-3 rounded-xl bg-stone-950/60 border border-stone-800 text-center text-[11px] text-stone-400">
+                  Nenhum item nesta aba. Clique em <strong className="text-emerald-300">Adicionar</strong> acima para criar um item aqui.
                 </div>
-              ))}
+              ) : (
+                filteredDraftEntriesWithIndex.map(({ entry, idx }) => (
+                  <div
+                    key={entry.id}
+                    className="p-2.5 rounded-xl bg-stone-950/90 border border-stone-800 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <select
+                        value={entry.category}
+                        onChange={(e) =>
+                          updateEntry(idx, { category: e.target.value as PatchCategory })
+                        }
+                        className="px-2 py-1 rounded-md bg-stone-900 border border-stone-700 text-[11px] font-bold text-stone-200 focus:border-amber-400 focus:outline-none cursor-pointer"
+                      >
+                        <option value="feature">Novidade</option>
+                        <option value="balance">Balanceamento</option>
+                        <option value="ui_mobile">Visual & Mobile</option>
+                        <option value="fix">Correção</option>
+                      </select>
+
+                      <div className="flex items-center gap-1">
+                        <span className="text-[10px] font-mono text-stone-500 mr-1 tabular-nums">
+                          {entry.text.length}/280
+                        </span>
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => moveEntry(idx, -1)}
+                          className="p-1 rounded bg-stone-900 hover:bg-stone-800 disabled:opacity-30 text-stone-300 cursor-pointer"
+                          title="Mover para cima"
+                        >
+                          <ArrowUp size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === draft.entries.length - 1}
+                          onClick={() => moveEntry(idx, 1)}
+                          className="p-1 rounded bg-stone-900 hover:bg-stone-800 disabled:opacity-30 text-stone-300 cursor-pointer"
+                          title="Mover para baixo"
+                        >
+                          <ArrowDown size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeEntry(idx)}
+                          className="p-1 rounded bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 cursor-pointer"
+                          title="Remover item"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <textarea
+                      rows={2}
+                      maxLength={280}
+                      value={entry.text}
+                      onChange={(e) => updateEntry(idx, { text: e.target.value })}
+                      placeholder="Descreva a melhoria, ajuste ou correção..."
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-stone-900/90 border border-stone-800 focus:border-amber-400 focus:outline-none text-stone-200 text-xs resize-y"
+                    />
+                  </div>
+                ))
+              )}
             </div>
           </div>
 

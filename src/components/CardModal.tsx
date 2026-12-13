@@ -1010,23 +1010,48 @@ const CardModalContent: React.FC<Omit<CardModalProps, 'card'> & { card: CardInst
           title: `${isAff ? wSpec.statSummaryAffinity : wSpec.statSummaryBase} — ${wSpec.passiveDescription}`,
         });
       }
+      if (displayCard.blacksmithBlessingApplied) {
+        list.push({
+          key: 'forja_blacksmith_blessing',
+          icon: '⚒️✨',
+          label: 'Bênção do Ferreiro: +50% nos Valores',
+          origin: 'Forja Primordial (3/3)',
+          toneClass: 'border-yellow-300/90 bg-amber-950/75 text-yellow-100',
+          title: 'Após forjar as 3 Armas Míticas da partida, a Forja concedeu +50% em todos os valores desta unidade.',
+        });
+      }
     }
 
     if (isForjaPrimordialCard(displayCard) && !isSilenced) {
       const fSpec = getMythicWeaponSpecByClass(displayCard.forjaTargetClass);
       const prog = displayCard.forjaTemperProgress ?? 0;
       const target = displayCard.forjaTemperTarget || FORJA_TEMPER_ROUNDS;
+      const completed = displayCard.forjaCompletedCount || 0;
+      const isPendingBlessing = Boolean(displayCard.forjaPendingBlessing) && !displayCard.forjaExhausted;
+      const isExhausted = Boolean(displayCard.forjaExhausted) || (!isPendingBlessing && completed >= 3);
       list.push({
         key: 'forja_temper_status',
-        icon: '⚒️',
-        label: fSpec
-          ? `Temperando ${fSpec.name} (${fSpec.element}): ${prog}/${target}`
-          : 'Pronta para escolher Classe da Têmpera',
-        origin: `Forjadas: ${displayCard.forjaCompletedCount || 0}`,
-        toneClass: 'border-amber-400/80 bg-amber-950/55 text-amber-100',
-        title: fSpec
-          ? `Ganha +1 carga no início de cada rodada e +1 carga ao usar habilidades. Em ${target}/${target} entrega ${fSpec.name} (0 Mana).`
-          : 'Clique na Forja Primordial em campo para escolher a próxima classe.',
+        icon: isExhausted || isPendingBlessing ? '⚒️✨' : '⚒️',
+        label: isExhausted
+          ? 'Forja Encerrada — Bênção do Ferreiro Emitida (3/3)'
+          : isPendingBlessing
+          ? 'Bênção do Ferreiro Pronta (Início da Próxima Rodada)'
+          : fSpec
+          ? `Temperando #${Math.min(3, completed + 1)}/3 · ${fSpec.name} (${fSpec.element}): ${prog}/${target}`
+          : `Pronta para escolher a próxima Arma Mítica (${completed}/3)`,
+        origin: `Forjadas na partida: ${completed}/3`,
+        toneClass: isExhausted
+          ? 'border-stone-500/70 bg-stone-900/75 text-stone-300'
+          : isPendingBlessing
+          ? 'border-yellow-300/90 bg-amber-950/75 text-yellow-100'
+          : 'border-amber-400/80 bg-amber-950/55 text-amber-100',
+        title: isExhausted
+          ? 'As 3 Armas Míticas aleatórias desta partida já foram forjadas e a Bênção do Ferreiro (+50%) foi emitida. A Forja não possui mais função.'
+          : isPendingBlessing
+          ? 'As 3 Armas Míticas foram forjadas! No início da próxima rodada, a Forja emitirá a Bênção do Ferreiro (+50% nos valores dos portadores) e encerrará sua função.'
+          : fSpec
+          ? `Ganha +1 carga de têmpera apenas no início de novas rodadas. Em ${target}/${target} entrega ${fSpec.name} (0 Mana).`
+          : 'Clique na Forja Primordial em campo para escolher qual das opções sorteadas forjar em seguida.',
       });
     }
 

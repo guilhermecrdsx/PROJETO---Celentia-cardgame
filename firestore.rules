@@ -189,6 +189,29 @@ service cloud.firestore {
         data.updatedBy == request.auth.uid;
     }
 
+    function isValidShopDiscountItem(item) {
+      return item is map &&
+        item.keys().hasAll(['id', 'scope', 'target', 'percent', 'active', 'label']) &&
+        item.keys().hasOnly(['id', 'scope', 'target', 'percent', 'active', 'label']) &&
+        item.id is string && item.id.size() >= 1 && item.id.size() <= 64 && item.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        item.scope is string && item.scope in ['card', 'element', 'tier', 'pack'] &&
+        item.target is string && item.target.size() >= 1 && item.target.size() <= 64 &&
+        item.percent is int && item.percent >= 1 && item.percent <= 90 &&
+        item.active is bool &&
+        item.label is string && item.label.size() <= 48;
+    }
+
+    function isValidShopDiscountsConfig(data) {
+      return data.keys().hasAll(['rules', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['rules', 'updatedAt', 'updatedBy']) &&
+        data.rules is list &&
+        data.rules.size() <= 60 &&
+        (data.rules.size() == 0 || isValidShopDiscountItem(data.rules[0])) &&
+        data.updatedAt == request.time &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedBy == request.auth.uid;
+    }
+
     // --- Collection 3: Trusted Admin Registry (No Client Writes) ---
     match /admins/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
@@ -198,19 +221,18 @@ service cloud.firestore {
 
     // --- Collection 4: Global Game Config (Public Get, Verified Admin Write) ---
     match /game_config/{configId} {
-      allow get: if isValidId(configId) && configId in ['mode_queues', 'rank_policy'];
+      allow get: if isValidId(configId) && configId in ['mode_queues', 'rank_policy', 'shop_discounts'];
       allow list: if false;
 
       allow create: if isSignedIn() &&
-        isValidId(configId) &&
-        isAdmin() && (
+        isValidId(configId) && (
           (configId == 'mode_queues' && isValidModeQueuesConfig(incoming())) ||
-          (configId == 'rank_policy' && isValidRankPolicyConfig(incoming()))
-        );
+          (configId == 'rank_policy' && isValidRankPolicyConfig(incoming())) ||
+          (configId == 'shop_discounts' && isValidShopDiscountsConfig(incoming()))
+        ) && isAdmin();
 
       allow update: if isSignedIn() &&
-        isValidId(configId) &&
-        isAdmin() && (
+        isValidId(configId) && (
           (
             configId == 'mode_queues' &&
             isValidModeQueuesConfig(incoming()) &&
@@ -225,8 +247,15 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'blockedFromTier', 'updatedAt', 'updatedBy'
             ])
+          ) ||
+          (
+            configId == 'shop_discounts' &&
+            isValidShopDiscountsConfig(incoming()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'rules', 'updatedAt', 'updatedBy'
+            ])
           )
-        );
+        ) && isAdmin();
 
       allow delete: if false;
     }

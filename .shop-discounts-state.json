@@ -1,0 +1,55 @@
+{
+  "config": {
+    "rules": [
+      {
+        "id": "disc_pack_all",
+        "scope": "pack",
+        "target": "all",
+        "percent": 90,
+        "active": true,
+        "label": "TESTES"
+      },
+      {
+        "id": "disc_tier_1",
+        "scope": "tier",
+        "target": "1",
+        "percent": 90,
+        "active": true,
+        "label": "TESTES"
+      },
+      {
+        "id": "disc_tier_2",
+        "scope": "tier",
+        "target": "2",
+        "percent": 90,
+        "active": true,
+        "label": "TESTES"
+      },
+      {
+        "id": "disc_tier_3",
+        "scope": "tier",
+        "target": "3",
+        "percent": 90,
+        "active": true,
+        "label": "TESTES"
+      },
+      {
+        "id": "disc_tier_4",
+        "scope": "tier",
+        "target": "4",
+        "percent": 90,
+        "active": true,
+        "label": "TESTES"
+      },
+      {
+        "id": "disc_tier_5",
+        "scope": "tier",
+        "target": "5",
+        "percent": 90,
+        "active": true,
+        "label": "TESTES"
+      }
+    ]
+  },
+  "updatedAtMs": 1797180360135
+}

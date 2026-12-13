@@ -22,6 +22,8 @@ import {
   SkipForward,
   Hand,
   RotateCcw,
+  Gem,
+  Landmark,
 } from 'lucide-react';
 import { sound } from '../services/soundEffects';
 
@@ -31,7 +33,9 @@ export type TutorialStepId =
   | 'step_1_3_coin'
   | 'step_2_deck'
   | 'step_3_hand'
-  | 'step_4_board'
+  | 'step_3_2_mana'
+  | 'step_4_attack'
+  | 'step_4_2_defense'
   | 'step_5_hp'
   | 'step_6_orb'
   | 'step_7_finish';
@@ -64,6 +68,7 @@ export interface CombatTutorialOverlayProps {
   opponentHp: number;
   playerHp: number;
   winner: 'player' | 'opponent' | 'draw' | null;
+  isHoveringCard?: boolean;
   onDismissGuided?: () => void;
 }
 
@@ -80,23 +85,20 @@ const TUTORIAL_STEP_ORDER: TutorialStepId[] = [
   'step_1_3_coin',
   'step_2_deck',
   'step_3_hand',
-  'step_4_board',
+  'step_3_2_mana',
+  'step_4_attack',
+  'step_4_2_defense',
   'step_5_hp',
   'step_6_orb',
   'step_7_finish',
 ];
 
-const TUTORIAL_STEP_LABEL: Record<TutorialStepId, string> = {
-  step_1_dial: 'Passo 1 de 7',
-  step_1_2_role: 'Passo 1.2 de 7',
-  step_1_3_coin: 'Passo 1.3 de 7',
-  step_2_deck: 'Passo 2 de 7',
-  step_3_hand: 'Passo 3 de 7',
-  step_4_board: 'Passo 4 de 7',
-  step_5_hp: 'Passo 5 de 7',
-  step_6_orb: 'Passo 6 de 7',
-  step_7_finish: 'Passo 7 de 7',
-};
+const TOTAL_TUTORIAL_STEPS = TUTORIAL_STEP_ORDER.length;
+
+function getStepProgressText(stepId: TutorialStepId): string {
+  const idx = TUTORIAL_STEP_ORDER.indexOf(stepId);
+  return `Passo ${idx + 1} de ${TOTAL_TUTORIAL_STEPS}`;
+}
 
 function findVisibleTargetElement(selector: string | null): HTMLElement | null {
   if (!selector) return null;
@@ -143,78 +145,106 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
   playerAttackCompletedCount,
   opponentHp,
   winner,
+  isHoveringCard = false,
   onDismissGuided,
 }) => {
-  // Separate real mandatory progress from the currently viewed step (allows re-reading earlier steps freely without repeating actions)
-  const [progressStep, setProgressStep] = useState<TutorialStepId>('step_1_dial');
-  const [viewingStep, setViewingStep] = useState<TutorialStepId>('step_1_dial');
+  // Decoupled monotonic progression state:
+  // - highestUnlockedIndex ONLY moves forward when the player explicitly clicks Confirm/Next.
+  // - viewingIndex is 100% user-controlled via Voltar / Próximo / Ir ao passo atual (never auto-skipped!).
+  // - completedActionSteps is strictly monotonic so returning to re-read NEVER resets progress or forces repeating actions.
+  const [highestUnlockedIndex, setHighestUnlockedIndex] = useState<number>(0);
+  const [viewingIndex, setViewingIndex] = useState<number>(0);
+  const [completedActionSteps, setCompletedActionSteps] = useState<
+    Partial<Record<TutorialStepId, boolean>>
+  >({});
   const [expandedDetail, setExpandedDetail] = useState<boolean>(false);
   const [spotlightRect, setSpotlightRect] = useState<SpotlightRect | null>(null);
   const [guidedMinimized, setGuidedMinimized] = useState<boolean>(false);
   const [guidedSpotlightOn, setGuidedSpotlightOn] = useState<boolean>(true);
-  const [step6EntryOrbCount, setStep6EntryOrbCount] = useState<number>(0);
 
-  const prevViewingStepRef = useRef<TutorialStepId>(viewingStep);
-  const prevProgressStepRef = useRef<TutorialStepId>(progressStep);
+  // Latched ONCE when the player first unlocks step_6_orb so navigating back/forward never resets it
+  const step6BaselineOrbCountRef = useRef<number | null>(null);
+  const prevViewingIndexRef = useRef<number>(viewingIndex);
 
-  const progressIndex = TUTORIAL_STEP_ORDER.indexOf(progressStep);
-  const viewingIndex = TUTORIAL_STEP_ORDER.indexOf(viewingStep);
-  const isReviewingPastStep = viewingIndex < progressIndex;
+  const progressStep = TUTORIAL_STEP_ORDER[highestUnlockedIndex];
+  const viewingStep = TUTORIAL_STEP_ORDER[viewingIndex];
+  const isReviewingPastStep = viewingIndex < highestUnlockedIndex;
 
   // Collapse expandable rule drawer when switching viewed step
   useEffect(() => {
-    if (prevViewingStepRef.current !== viewingStep) {
-      prevViewingStepRef.current = viewingStep;
+    if (prevViewingIndexRef.current !== viewingIndex) {
+      prevViewingIndexRef.current = viewingIndex;
       setExpandedDetail(false);
     }
-  }, [viewingStep]);
+  }, [viewingIndex]);
 
-  // Capture orb action baseline when reaching Step 6
+  // Capture Step 6 Action Orb baseline ONCE on first arrival (monotonic, never overwritten on Back/Forward)
   useEffect(() => {
-    if (prevProgressStepRef.current !== progressStep) {
-      prevProgressStepRef.current = progressStep;
-      if (progressStep === 'step_6_orb') {
-        setStep6EntryOrbCount(playerOrbActionCount);
-      }
+    const step6Idx = TUTORIAL_STEP_ORDER.indexOf('step_6_orb');
+    if (highestUnlockedIndex >= step6Idx && step6BaselineOrbCountRef.current === null) {
+      step6BaselineOrbCountRef.current = playerOrbActionCount;
     }
-  }, [progressStep, playerOrbActionCount]);
+  }, [highestUnlockedIndex, playerOrbActionCount]);
 
-  // Mandatory automatic progression for interactive steps in Tutorial mode
+  // Passive completion observer for interactive board-action steps:
+  // Marks step action as completed (unlocking the Confirm & Advance button) WITHOUT auto-skipping viewingIndex!
   useEffect(() => {
     if (!isActive || mode !== 'tutorial' || winner) return;
 
-    // Step 3 (Hand): MUST summon at least 1 unit onto the table
-    if (progressStep === 'step_3_hand' && playerBoardCount >= 1) {
-      sound.playDraw();
-      setProgressStep('step_4_board');
-      setViewingStep('step_4_board');
-      return;
+    const markCompleted = (stepId: TutorialStepId) => {
+      setCompletedActionSteps((prev) => {
+        if (prev[stepId]) return prev;
+        sound.playDraw();
+        return { ...prev, [stepId]: true };
+      });
+    };
+
+    // Step 5 (step_3_hand): Summon at least 1 unit onto the board
+    if (
+      highestUnlockedIndex >= TUTORIAL_STEP_ORDER.indexOf('step_3_hand') &&
+      !completedActionSteps.step_3_hand &&
+      playerBoardCount >= 1
+    ) {
+      markCompleted('step_3_hand');
     }
 
-    // Step 4 (Board — Attack & Defense simulation):
-    // Requires completing 1 real attack AND 1 real defense (or reaching Round 3 after attacking)
-    if (progressStep === 'step_4_board') {
-      const attacked = playerAttackCompletedCount >= 1;
-      const defended = playerDefenseCompletedCount >= 1 || (attacked && round >= 3);
-      if (attacked && defended && !isCombatAnimating && !isDefendingPhase) {
-        sound.playDraw();
-        setProgressStep('step_5_hp');
-        setViewingStep('step_5_hp');
-        return;
+    // Step 7 (step_4_attack): Complete 1 real attack
+    if (
+      highestUnlockedIndex >= TUTORIAL_STEP_ORDER.indexOf('step_4_attack') &&
+      !completedActionSteps.step_4_attack &&
+      playerAttackCompletedCount >= 1 &&
+      !isCombatAnimating
+    ) {
+      markCompleted('step_4_attack');
+    }
+
+    // Step 8 (step_4_2_defense): Complete 1 real defense (or advance to Round 3 after attacking)
+    if (
+      highestUnlockedIndex >= TUTORIAL_STEP_ORDER.indexOf('step_4_2_defense') &&
+      !completedActionSteps.step_4_2_defense
+    ) {
+      const defended =
+        playerDefenseCompletedCount >= 1 || (playerAttackCompletedCount >= 1 && round >= 3);
+      if (defended && !isCombatAnimating && !isDefendingPhase) {
+        markCompleted('step_4_2_defense');
       }
     }
 
-    // Step 6 (Action Orb / Pass Turn): MUST press the Action Orb once on your turn
-    if (progressStep === 'step_6_orb' && playerOrbActionCount > step6EntryOrbCount) {
-      sound.playDraw();
-      setProgressStep('step_7_finish');
-      setViewingStep('step_7_finish');
+    // Step 10 (step_6_orb): Press the Action Orb once after reaching Step 10
+    if (
+      highestUnlockedIndex >= TUTORIAL_STEP_ORDER.indexOf('step_6_orb') &&
+      !completedActionSteps.step_6_orb &&
+      step6BaselineOrbCountRef.current !== null &&
+      playerOrbActionCount > step6BaselineOrbCountRef.current
+    ) {
+      markCompleted('step_6_orb');
     }
   }, [
     isActive,
     mode,
     winner,
-    progressStep,
+    highestUnlockedIndex,
+    completedActionSteps,
     playerBoardCount,
     playerAttackCompletedCount,
     playerDefenseCompletedCount,
@@ -222,7 +252,6 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
     isCombatAnimating,
     isDefendingPhase,
     playerOrbActionCount,
-    step6EntryOrbCount,
   ]);
 
   // Compute Guided PvIA recommendation dynamically
@@ -287,7 +316,6 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
       };
     }
 
-    // Player's turn!
     const timerWarning = turnTimeLeft > 0 && turnTimeLeft <= 10;
 
     if (selectedAttackerCount > 0) {
@@ -306,7 +334,7 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
         title: timerWarning
           ? `Atenção ao Contador (${turnTimeLeft}s)! Invoque uma Unidade`
           : 'Invoque uma Unidade da sua Mão',
-        body: `Você ainda pode invocar ${remaining} unidade(s) nesta rodada. Passe o mouse sobre uma carta na mão para ver o efeito e clique (ou arraste) para colocá-la na mesa.`,
+        body: `Você ainda pode invocar ${remaining} unidade(s) nesta rodada (custo 0 de Mana). Passe o mouse sobre uma carta na mão para ver o efeito e clique (ou arraste) para colocá-la na mesa.`,
         targetSelector: '[data-hand-zone="player"]',
         urgency: timerWarning ? ('timer' as const) : ('action' as const),
         badge: timerWarning ? `Relógio: ${turnTimeLeft}s` : `Invocações: ${summonsThisRound}/${maxAllowedSummons}`,
@@ -326,14 +354,13 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
     if (hasPlayableSkillInHand) {
       return {
         title: timerWarning ? `Relógio (${turnTimeLeft}s)! Habilidade Disponível` : 'Você tem uma Habilidade Jogável',
-        body: 'Habilidades não gastam seu limite de invocações. Use uma Habilidade da sua mão se fizer sentido tático — ou passe a vez para economizá-la.',
+        body: 'Habilidades não gastam seu limite de invocações — elas consomem Fractais de Mana no anel central. Use uma Habilidade se fizer sentido tático ou passe a vez para guardar Mana na Reserva.',
         targetSelector: '[data-hand-zone="player"]',
         urgency: timerWarning ? ('timer' as const) : ('action' as const),
         badge: timerWarning ? `Relógio: ${turnTimeLeft}s` : 'Habilidade Pronta',
       };
     }
 
-    // No playable action left — instruct player to Pass Turn!
     return {
       title: timerWarning ? `Relógio (${turnTimeLeft}s)! Passe a Vez Agora` : 'Sem Ações Disponíveis — Passe a Vez',
       body: isPostAttackFinalTurn
@@ -356,7 +383,6 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
       return guidedHint?.targetSelector ?? null;
     }
 
-    // Tutorial mode
     switch (viewingStep) {
       case 'step_1_dial':
         return '[data-tutorial-target="round-dial-core"], [data-tutorial-target="round-dial"]';
@@ -368,17 +394,22 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
         return '[data-deck-zone="player"]';
       case 'step_3_hand':
         return '[data-hand-zone="player"]';
-      case 'step_4_board': {
-        if (isReviewingPastStep) {
+      case 'step_3_2_mana':
+        return '[data-tutorial-target="mana-ring"], [data-tutorial-target="action-orb"]';
+      case 'step_4_attack': {
+        if (isReviewingPastStep || completedActionSteps.step_4_attack) {
+          return '[data-tutorial-target="player-board"]';
+        }
+        return selectedAttackerCount > 0
+          ? '[data-tutorial-target="action-orb"]'
+          : '[data-tutorial-target="player-board"]';
+      }
+      case 'step_4_2_defense': {
+        if (isReviewingPastStep || completedActionSteps.step_4_2_defense) {
           return '[data-tutorial-target="player-board"]';
         }
         if (isDefendingPhase) {
           return assignedBlocksCount > 0 || playerBoardCount === 0
-            ? '[data-tutorial-target="action-orb"]'
-            : '[data-tutorial-target="player-board"]';
-        }
-        if (playerAttackCompletedCount === 0) {
-          return selectedAttackerCount > 0
             ? '[data-tutorial-target="action-orb"]'
             : '[data-tutorial-target="player-board"]';
         }
@@ -495,7 +526,9 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
             </div>
           ) : (
             <div
-              className={`pointer-events-auto rounded-2xl border bg-gradient-to-br from-[#08131d]/96 via-[#0a0f1c]/96 to-[#050811]/97 p-3 sm:p-3.5 text-stone-100 ${borderColor}`}
+              className={`pointer-events-auto rounded-2xl border bg-gradient-to-br from-[#08131d]/96 via-[#0a0f1c]/96 to-[#050811]/97 p-3 sm:p-3.5 text-stone-100 transition-opacity duration-150 ${borderColor} ${
+                isHoveringCard ? 'opacity-25 pointer-events-none' : 'opacity-100'
+              }`}
             >
               <div className="flex items-center justify-between gap-2 mb-1.5">
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -569,34 +602,35 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
   }
 
   // =========================================================================
-  // RENDER MODE 1: MANDATORY INTERACTIVE TUTORIAL (CRISP FOCUS + RE-READ NAV)
+  // RENDER MODE 1: MANDATORY INTERACTIVE TUTORIAL (MANUAL CONFIRM + 1-BY-1 NAV)
   // =========================================================================
-  const progressPct = Math.round(((progressIndex + 1) / TUTORIAL_STEP_ORDER.length) * 100);
+  const progressPct = Math.round(((highestUnlockedIndex + 1) / TOTAL_TUTORIAL_STEPS) * 100);
 
   const handleGoBack = () => {
     if (viewingIndex <= 0) return;
     sound.playDraw();
-    setViewingStep(TUTORIAL_STEP_ORDER[viewingIndex - 1]);
+    setViewingIndex((prev) => Math.max(0, prev - 1));
   };
 
-  const handleStepForwardInReview = () => {
-    if (viewingIndex >= progressIndex) return;
+  const handleStepForwardOne = () => {
+    if (viewingIndex >= highestUnlockedIndex) return;
     sound.playDraw();
-    setViewingStep(TUTORIAL_STEP_ORDER[viewingIndex + 1]);
+    setViewingIndex((prev) => Math.min(highestUnlockedIndex, prev + 1));
   };
 
-  const handleResumeCurrentStep = () => {
+  const handleJumpToActiveStep = () => {
     sound.playSummon();
-    setViewingStep(progressStep);
+    setViewingIndex(highestUnlockedIndex);
   };
 
-  const handleAdvanceReadingStep = (nextStep: TutorialStepId) => {
+  const handleConfirmAndAdvance = () => {
+    const nextIdx = Math.min(TOTAL_TUTORIAL_STEPS - 1, viewingIndex + 1);
     sound.playSummon();
-    setProgressStep(nextStep);
-    setViewingStep(nextStep);
+    setHighestUnlockedIndex((prev) => Math.max(prev, nextIdx));
+    setViewingIndex(nextIdx);
   };
 
-  // Step 7: Compact non-blocking mission banner with "Rever" button to re-read any earlier step
+  // Final Step (11/11): Compact non-blocking mission banner with "← Rever Dicas" button
   if (viewingStep === 'step_7_finish') {
     const liveTip = isDefendingPhase
       ? assignedBlocksCount === 0 && playerBoardCount > 0
@@ -611,21 +645,21 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
       : attackerRole === 'player' && !hasPlayerAttackedThisRound && canDeclareAttackNow
       ? 'Você é o Atacante! Clique nas suas unidades na mesa para atacar e reduzir a vida do Instrutor.'
       : hasPlayableSkillInHand
-      ? 'Você pode usar uma Habilidade da mão ou clicar em PASSAR A VEZ.'
+      ? 'Você pode usar uma Habilidade (usando Fractais de Mana) ou clicar em PASSAR A VEZ.'
       : 'Sem ações restantes — clique em PASSAR A VEZ no botão central.';
 
     return (
-      <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[94] pointer-events-none w-[min(95vw,600px)]">
+      <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[94] pointer-events-none w-[min(95vw,620px)]">
         <div className="pointer-events-auto rounded-2xl border border-emerald-400/75 bg-gradient-to-r from-[#071e16]/96 via-[#0a1322]/96 to-[#161209]/96 px-3.5 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.85),0_0_24px_rgba(16,185,129,0.28)] flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-emerald-950/90 border border-emerald-400/60 flex items-center justify-center text-emerald-300 shrink-0">
             <GraduationCap size={18} />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+            <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
               <span className="font-black uppercase tracking-wider text-emerald-300">
-                Passo 7 de 7 · Conclua a Partida
+                {getStepProgressText('step_7_finish')} · Conclua a Partida
               </span>
-              <span className="inline-flex items-center gap-1 font-bold text-amber-300 tabular-nums">
+              <span className="inline-flex items-center gap-1 font-bold text-amber-300">
                 <Coins size={11} />
                 +250 Ouro ao vencer
               </span>
@@ -637,18 +671,18 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
           <button
             type="button"
             onClick={handleGoBack}
-            className="shrink-0 min-h-[34px] px-2.5 py-1.5 rounded-lg bg-stone-900/95 hover:bg-stone-800 border border-stone-600/80 text-stone-200 hover:text-amber-200 text-[11px] font-serif font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
-            title="Voltar para reler passos anteriores"
+            className="shrink-0 min-h-[38px] px-3 py-1.5 rounded-lg bg-stone-900/95 hover:bg-stone-800 border border-stone-600/80 text-stone-200 hover:text-amber-200 text-[11px] font-serif font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+            title="Voltar para reler cada balão de dica um a um"
           >
-            <ChevronLeft size={13} />
-            <span>Rever</span>
+            <ChevronLeft size={14} />
+            <span>Rever Dicas</span>
           </button>
         </div>
       </div>
     );
   }
 
-  // Build step content dynamically for the currently viewed step (1 -> 6)
+  // Build step content dynamically for the currently viewed step (1 -> 10)
   const stepMeta = (() => {
     switch (viewingStep) {
       case 'step_1_dial':
@@ -658,7 +692,7 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
           body: (
             <div className="space-y-1.5">
               <p>
-                No <strong>topo</strong> da barra esquerda você vê os <strong>Tiers liberados</strong> nesta rodada — cartas só podem ser invocadas quando o Tier delas estiver livre:
+                No <strong>topo</strong> da barra esquerda você vê os <strong>Tiers liberados</strong> nesta rodada — cartas só podem ser jogadas quando o Tier delas estiver livre:
               </p>
               <div className="grid grid-cols-3 gap-1 text-[10px] font-mono tabular-nums bg-black/45 border border-amber-400/25 rounded-lg p-1.5 text-amber-100">
                 <span>T1: Rodada 1</span>
@@ -672,7 +706,7 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
                 No <strong>centro da esfera</strong> aparece a <strong>Rodada atual</strong> e, nas <strong>bordas</strong> da esfera, o <strong>Turno</strong> dentro da rodada. Logo abaixo, o texto mostra de quem é a vez.
               </p>
               <p className="text-emerald-200/95">
-                <strong>Novidade visual na mesa:</strong> a <strong>borda luminosa da mesa</strong> brilha permanentemente até a metade do lado de quem possui a vez! Ao trocar de turno, o brilho percorre toda a borda e se desloca para o lado do próximo jogador, junto ao aviso central de troca de turno.
+                <strong>Sinal luminoso na mesa:</strong> a <strong>borda luminosa da mesa</strong> brilha permanentemente no lado de quem possui a vez e percorre a arena ao trocar de turno.
               </p>
             </div>
           ),
@@ -680,13 +714,13 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
           expandContent: (
             <div className="space-y-1.5 text-[11px] text-stone-200 leading-relaxed">
               <p>
-                • Uma <strong>Rodada</strong> representa um ciclo completo do combate. No início de cada rodada, ambos os jogadores compram <strong>1 carta automaticamente</strong> e o limite de invocações é restaurado (até 2 unidades por rodada).
+                • Uma <strong>Rodada</strong> representa um ciclo completo do combate. No início de cada rodada, ambos compram <strong>1 carta automaticamente</strong>, restauram o limite de invocações e recarregam os <strong>Fractais de Mana</strong>.
               </p>
               <p>
-                • Dentro da rodada, os jogadores alternam <strong>Turnos</strong> um de cada vez. Cada ação lenta (invocar unidade, usar habilidade lenta ou atacar) encerra seu turno e passa a vez ao oponente.
+                • Dentro da rodada, os jogadores alternam <strong>Turnos</strong> um de cada vez. Cada ação lenta (invocar unidade/estrutura, usar habilidade lenta ou atacar) passa a vez ao oponente.
               </p>
               <p>
-                • <strong>A rodada termina</strong> quando: (1) o <strong>Atacante passa a vez 2 vezes seguidas</strong> sem agir, ou (2) após o combate ser resolvido e o Defensor finalizar seu <strong>Turno Extra Pós-Ataque</strong>. Ao mudar a rodada, quem atacou vira Defensor e vice-versa!
+                • <strong>A rodada termina</strong> quando o <strong>Atacante passa a vez 2 vezes seguidas</strong> sem agir ou após o Defensor finalizar seu <strong>Turno Extra Pós-Ataque</strong>.
               </p>
               <p className="text-amber-200/90">
                 • <em>Curva Divina:</em> cartas do elemento Divino liberam mais cedo (T1 R1, T2 R2, T3 R4, T4 R5, T5/T6 R7).
@@ -694,9 +728,10 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
             </div>
           ),
           requiresBoardAction: false,
-          actionHint: 'Leia os detalhes e avance para o Passo 1.2.',
-          nextStep: 'step_1_2_role' as TutorialStepId,
-          nextButtonLabel: 'Avançar (1.2)',
+          actionDone: true,
+          actionHint: 'Leia com calma e clique em Confirmar e Avançar quando estiver pronto.',
+          completedHint: '',
+          confirmButtonLabel: 'Confirmar e Avançar',
         };
 
       case 'step_1_2_role':
@@ -717,17 +752,18 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
                 • <strong>Ataque:</strong> Apenas o <strong>Atacante da rodada</strong> pode declarar 1 ataque por rodada. Ele seleciona suas unidades na mesa e pressiona <strong>ATACAR</strong>.
               </p>
               <p>
-                • <strong>Defesa:</strong> Ao sofrer um ataque, o <strong>Defensor</strong> escolhe quais unidades aliadas vão bloquear cada atacante (1 bloqueador por atacante) e confirma em <strong>DEFENDER</strong>. Atacantes sem bloqueador causam <strong>1 de dano direto na Vida do Líder</strong>.
+                • <strong>Defesa:</strong> Ao sofrer um ataque, o <strong>Defensor</strong> escolhe quais unidades aliadas bloqueiam cada atacante (1 bloqueador por atacante) e confirma em <strong>DEFENDER</strong>. Atacantes livres causam <strong>1 de dano direto na Vida do Líder</strong>.
               </p>
               <p>
-                • <strong>Turno Pós-Ataque:</strong> Logo depois que o combate termina, o <strong>Defensor ganha 1 Turno Extra final</strong> nesta rodada para invocar reforços ou usar habilidades antes da rodada encerrar! Quando o Defensor age (ação lenta) ou passa a vez nesse turno extra, a rodada acaba.
+                • <strong>Turno Pós-Ataque:</strong> Logo depois do combate, o <strong>Defensor ganha 1 Turno Extra final</strong> nesta rodada para invocar reforços ou usar habilidades antes da rodada encerrar.
               </p>
             </div>
           ),
           requiresBoardAction: false,
-          actionHint: 'Você pode expandir a explicação ou avançar para o Passo 1.3.',
-          nextStep: 'step_1_3_coin' as TutorialStepId,
-          nextButtonLabel: 'Avançar (1.3)',
+          actionDone: true,
+          actionHint: 'Você pode expandir os detalhes acima ou confirmar para seguir adiante.',
+          completedHint: '',
+          confirmButtonLabel: 'Confirmar e Avançar',
         };
 
       case 'step_1_3_coin':
@@ -736,15 +772,16 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
           title: 'A Moeda de Sorteio Inicial (Sol e Lua)',
           body: (
             <p>
-              Na parte inferior da barra esquerda fica a <strong>Moeda de Sorteio</strong> da partida. Antes da Rodada 1 começar, a moeda é lançada entre <strong>Sol</strong> e <strong>Lua</strong> para sortear quem inicia a partida como <strong>Atacante</strong>! Neste treinamento você começa atacando para testar o combate primeiro.
+              Na parte inferior da barra esquerda fica a <strong>Moeda de Sorteio</strong> da partida. Antes da Rodada 1 começar, a moeda é lançada entre <strong>Sol</strong> e <strong>Lua</strong> para definir quem inicia como <strong>Atacante</strong>! Neste treinamento você começa atacando para testar o combate primeiro.
             </p>
           ),
           expandLabel: null,
           expandContent: null,
           requiresBoardAction: false,
-          actionHint: 'Avance para conhecer o seu Baralho (Passo 2).',
-          nextStep: 'step_2_deck' as TutorialStepId,
-          nextButtonLabel: 'Baralho (Passo 2)',
+          actionDone: true,
+          actionHint: 'Confirme quando terminar de ler para conhecer o seu Baralho.',
+          completedHint: '',
+          confirmButtonLabel: 'Confirmar e Avançar',
         };
 
       case 'step_2_deck':
@@ -760,40 +797,53 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
                 A compra de cartas é totalmente <strong>AUTOMÁTICA</strong> no início de cada nova rodada — você não precisa clicar no baralho para comprar!
               </p>
               <p className="text-stone-300">
-                O número exibido mostra quantas cartas ainda restam no grimório. Se o baralho acabar, você não perde na hora: continua lutando enquanto tiver ao menos uma unidade viva em campo.
+                O número exibido mostra quantas cartas ainda restam no grimório. Se o baralho acabar, você continua lutando enquanto tiver ao menos uma unidade viva em campo.
               </p>
             </div>
           ),
           expandLabel: null,
           expandContent: null,
           requiresBoardAction: false,
-          actionHint: 'Avance para aprender sobre suas cartas na mão (Passo 3).',
-          nextStep: 'step_3_hand' as TutorialStepId,
-          nextButtonLabel: 'Mão (Passo 3)',
+          actionDone: true,
+          actionHint: 'Confirme quando terminar de ler para conhecer os Tipos de Cartas.',
+          completedHint: '',
+          confirmButtonLabel: 'Confirmar e Avançar',
         };
 
-      case 'step_3_hand':
+      case 'step_3_hand': {
+        const done = Boolean(completedActionSteps.step_3_hand);
         return {
           icon: <Hand size={17} className="text-emerald-300" />,
-          title: 'Cartas na Mão, Invocação e Tipos de Habilidades',
+          title: 'Tipos de Cartas na Mão: Unidades, Estruturas e Habilidades',
           body: (
             <div className="space-y-1.5">
               <p>
-                <strong>Passe o mouse em cima</strong> de qualquer carta (na mão ou na mesa) para abrir ao lado todas as informações essenciais dela: efeito, nível e ícones de passivas! Para jogar, basta <strong>clicar na carta</strong> (ou <strong>arrastar no mobile</strong>) para a mesa no seu turno.
+                <strong>Passe o mouse em cima</strong> de qualquer carta para ver seus detalhes. Para jogar no seu turno, basta <strong>clicar</strong> (ou <strong>arrastar no mobile</strong>) para a arena. Existem <strong>3 tipos de cartas</strong>:
               </p>
-              <p>
-                • <strong>Unidades:</strong> você pode invocar até <strong>2 unidades por rodada</strong> (respeitando os Tiers liberados).
-                <br />• <strong>Habilidades:</strong> têm <strong>uso livre</strong> (não gastam seu limite de 2 unidades!), divididas em 3 tipos:
-              </p>
-              <div className="grid grid-cols-1 gap-1 text-[10.5px] bg-black/45 border border-emerald-400/25 rounded-lg p-2">
+              <div className="space-y-1.5 text-[10.5px] bg-black/45 border border-emerald-400/25 rounded-lg p-2">
                 <div>
-                  <strong className="text-emerald-300">Rápidas:</strong> resolvem na hora e <strong>não consomem sua vez</strong>.
+                  <strong className="text-amber-300">1. Unidades (0 Mana):</strong> combatentes principais. Você pode invocar até <strong>2 unidades por rodada</strong> (respeitando os Tiers liberados).
                 </div>
                 <div>
-                  <strong className="text-amber-300">Lentas:</strong> consomem sua vez e abrem janela de resposta ao oponente.
+                  <strong className="text-teal-300 inline-flex items-center gap-1">
+                    <Landmark size={11} className="inline shrink-0" />
+                    2. Estruturas (0 Mana):
+                  </strong>{' '}
+                  cartas permanentes de suporte que ocupam um <strong>pedestal exclusivo</strong> fora dos 5 espaços de combate (<strong>máx. 1 ativa</strong> e <strong>1 invocação por rodada</strong>). Não atacam nem bloqueiam, só sofrem dano de habilidades ou efeitos em área e recebem apenas buffs globais.
                 </div>
                 <div>
-                  <strong className="text-fuchsia-300">Fugazes:</strong> rápidas e temporárias — não consomem sua vez, mas somem no fim da rodada se não forem usadas.
+                  <strong className="text-sky-300">3. Habilidades (Consomem Mana):</strong> não gastam seu limite de invocações, mas <strong>agora precisam de Fractais de Mana</strong> para serem conjuradas! Dividem-se em:
+                  <div className="mt-1 pl-2 space-y-0.5 text-stone-200">
+                    <div>
+                      • <strong className="text-emerald-300">Rápidas:</strong> resolvem na hora e <strong>não consomem sua vez</strong>.
+                    </div>
+                    <div>
+                      • <strong className="text-amber-300">Lentas:</strong> consomem sua vez e abrem janela de resposta ao oponente.
+                    </div>
+                    <div>
+                      • <strong className="text-fuchsia-300">Fugazes:</strong> rápidas e temporárias — somem no fim da rodada se não usadas.
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -801,92 +851,118 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
           expandLabel: null,
           expandContent: null,
           requiresBoardAction: true,
-          actionHint: 'AÇÃO OBRIGATÓRIA: Clique (ou arraste) em uma UNIDADE da sua mão para invocá-la na mesa agora!',
-          nextStep: null,
-          nextButtonLabel: null,
+          actionDone: done,
+          actionHint:
+            'AÇÃO NA MESA: Clique (ou arraste) em uma UNIDADE da sua mão para invocá-la na mesa. Depois clique em Confirmar e Avançar.',
+          completedHint:
+            'Unidade invocada com sucesso! Termine de ler os 3 tipos de cartas com calma e clique em Confirmar e Avançar.',
+          confirmButtonLabel: 'Confirmar e Avançar',
+        };
+      }
+
+      case 'step_3_2_mana':
+        return {
+          icon: <Gem size={17} className="text-cyan-300" />,
+          title: 'Novo Sistema de Mana: Fractais de Mana',
+          body: (
+            <div className="space-y-1.5">
+              <p>
+                Ao redor do botão central fica o <strong>Anel de Fractais de Mana</strong>, usado <strong>exclusivamente para conjurar Cartas de Habilidade</strong> (Unidades e Estruturas sempre custam <strong>0 Mana</strong>).
+              </p>
+              <div className="grid grid-cols-2 gap-1 text-[10px] font-mono tabular-nums bg-black/45 border border-cyan-400/30 rounded-lg p-1.5 text-cyan-100">
+                <span>R1–R2: 1 Princ. · 0 Res.</span>
+                <span>R3–R4: 2 Princ. · 1 Res.</span>
+                <span>R5–R6: 3 Princ. · 2 Res.</span>
+                <span>R7+: 4 Princ. · 2 Res.</span>
+              </div>
+              <p>
+                • <strong className="text-cyan-300">Anel Interno (Principal · até 4):</strong> recarrega 100% no início de cada rodada.
+                <br />• <strong className="text-amber-300">Arco Externo (Reserva · até 2 base):</strong> guarda automaticamente a Mana Principal que sobrou da rodada anterior!
+              </p>
+              <p className="text-stone-300">
+                Ao usar uma Habilidade, o jogo consome primeiro a <strong>Reserva</strong> e depois a <strong>Mana Principal</strong>.
+              </p>
+            </div>
+          ),
+          expandLabel: 'Quanto custa cada Habilidade em Mana?',
+          expandContent: (
+            <div className="space-y-1.5 text-[11px] text-stone-200 leading-relaxed">
+              <p>
+                • <strong>Custo por Tier:</strong> Habilidades comuns custam o valor do seu Tier (<strong>Tier 1 = 1◆</strong>, <strong>Tier 2 = 2◆</strong>, <strong>Tier 3 = 3◆</strong>, <strong>Tier 4 = 4◆</strong>, <strong>Tier 5 = 5◆</strong>).
+              </p>
+              <p>
+                • <strong>Habilidades Geradas por Unidades:</strong> custam sempre <strong>1◆ de Mana</strong>.
+              </p>
+              <p>
+                • <strong>Armas Míticas (Forja Primordial):</strong> custam sempre <strong>0◆ de Mana</strong>.
+              </p>
+              <p className="text-cyan-200/95">
+                • <strong>Prévia Visual:</strong> ao passar o mouse sobre uma Habilidade na mão, os fractais que serão gastos piscam no anel para você planejar sua jogada! Algumas cartas (como <em>Árbitro do Cósmos</em>) ainda expandem sua Reserva ou reduzem custos.
+              </p>
+            </div>
+          ),
+          requiresBoardAction: false,
+          actionDone: true,
+          actionHint: 'Leia o sistema de Fractais de Mana e clique em Confirmar e Avançar para praticar o Ataque.',
+          completedHint: '',
+          confirmButtonLabel: 'Confirmar e Avançar',
         };
 
-      case 'step_4_board': {
-        const attackedOnce = playerAttackCompletedCount >= 1;
-        if (isReviewingPastStep) {
-          return {
-            icon: <Swords size={17} className="text-amber-300" />,
-            title: 'A Mesa · Ataque e Defesa',
-            body: (
-              <p>
-                Na <strong>Mesa de Combate</strong>, clicar em uma unidade aliada designa ela para <strong>Ataque</strong> (quando você for o Atacante) ou para <strong>Defesa/Bloqueio</strong> (quando você for o Defensor). Depois basta confirmar no botão central.
-              </p>
-            ),
-            expandLabel: null,
-            expandContent: null,
-            requiresBoardAction: false,
-            actionHint: 'Você já concluiu a prática de ataque e defesa.',
-            nextStep: null,
-            nextButtonLabel: null,
-          };
-        }
-
-        if (isDefendingPhase) {
-          return {
-            icon: <Shield size={17} className="text-sky-300" />,
-            title: 'Prática na Mesa · Fase de Defesa!',
-            body: (
-              <p>
-                Agora é a <strong>simulação de Defesa</strong>! O Instrutor atacou você. Para designar uma carta sua para defender, <strong>basta clicar nela na mesa</strong> (e no atacante inimigo) e depois confirmar em <strong>DEFENDER</strong> no botão central!
-              </p>
-            ),
-            expandLabel: null,
-            expandContent: null,
-            requiresBoardAction: true,
-            actionHint:
-              assignedBlocksCount > 0 || playerBoardCount === 0
-                ? 'AÇÃO OBRIGATÓRIA: Agora clique no botão DEFENDER para confirmar o bloqueio!'
-                : 'AÇÃO OBRIGATÓRIA: Clique na sua unidade na mesa para designá-la como bloqueadora!',
-            nextStep: null,
-            nextButtonLabel: null,
-          };
-        }
-
-        if (!attackedOnce) {
-          return {
-            icon: <Swords size={17} className="text-amber-300" />,
-            title: 'A Mesa · Prática de Ataque e Defesa',
-            body: (
-              <p>
-                Esta é a <strong>Mesa de Combate</strong>. Para designar uma carta sua para <strong>Ataque</strong>, basta <strong>clicar nela</strong> — e para <strong>Defesa</strong> funciona exatamente da mesma forma! Vamos praticar um ataque real agora: clique na unidade que você invocou e confirme o ataque.
-              </p>
-            ),
-            expandLabel: null,
-            expandContent: null,
-            requiresBoardAction: true,
-            actionHint:
-              selectedAttackerCount > 0
-                ? 'AÇÃO OBRIGATÓRIA: Unidade marcada! Clique em ATACAR no botão central agora.'
-                : turnPlayer === 'player'
-                ? 'AÇÃO OBRIGATÓRIA: Clique na sua unidade na mesa para designá-la para o ataque!'
-                : 'Aguarde o Instrutor concluir o turno dele...',
-            nextStep: null,
-            nextButtonLabel: null,
-          };
-        }
-
+      case 'step_4_attack': {
+        const done = Boolean(completedActionSteps.step_4_attack);
         return {
-          icon: <Shield size={17} className="text-sky-300" />,
-          title: 'Excelente Ataque! Prepare-se para Defender',
+          icon: <Swords size={17} className="text-amber-300" />,
+          title: 'A Mesa · Prática de Ataque',
           body: (
             <p>
-              Você concluiu o cenário de <strong>Ataque</strong>! Agora vamos para o cenário de <strong>Defesa</strong> na Rodada 2, onde o Instrutor Celentia irá atacar você.
+              Esta é a <strong>Mesa de Combate</strong>. Quando você for o <strong>Atacante</strong> da rodada, basta <strong>clicar nas unidades aliadas</strong> na mesa para selecioná-las e depois pressionar <strong>ATACAR</strong> no botão central. Vamos praticar um ataque real agora!
             </p>
           ),
           expandLabel: null,
           expandContent: null,
           requiresBoardAction: true,
+          actionDone: done,
           actionHint:
-            turnPlayer === 'player'
-              ? 'AÇÃO OBRIGATÓRIA: Clique em PASSAR A VEZ (ou invoque mais uma unidade) para avançar à Rodada 2 e receber o ataque do Instrutor!'
-              : 'Aguarde o Instrutor preparar e declarar o ataque dele...',
-          nextStep: null,
-          nextButtonLabel: null,
+            selectedAttackerCount > 0
+              ? 'AÇÃO NA MESA: Unidade marcada! Agora clique em ATACAR no botão central.'
+              : turnPlayer === 'player'
+              ? 'AÇÃO NA MESA: Clique na sua unidade na mesa para marcá-la para o ataque!'
+              : 'Aguarde o Instrutor concluir o turno dele...',
+          completedHint:
+            'Excelente ataque! Você concluiu a prática de ataque. Clique em Confirmar e Avançar para aprender a Defender.',
+          confirmButtonLabel: 'Confirmar e Avançar',
+        };
+      }
+
+      case 'step_4_2_defense': {
+        const done = Boolean(completedActionSteps.step_4_2_defense);
+        return {
+          icon: <Shield size={17} className="text-sky-300" />,
+          title: 'A Mesa · Prática de Defesa e Bloqueio',
+          body: (
+            <div className="space-y-1.5">
+              <p>
+                Na rodada seguinte, os papéis invertem e o <strong>Instrutor Celentia</strong> atacará você! Para <strong>Defender</strong>, clique na sua unidade na mesa, clique no atacante inimigo que deseja bloquear e confirme em <strong>DEFENDER</strong> no botão central.
+              </p>
+              <p className="text-stone-300">
+                Cada atacante não bloqueado causa <strong>1 de dano direto</strong> na sua Vida de Líder.
+              </p>
+            </div>
+          ),
+          expandLabel: null,
+          expandContent: null,
+          requiresBoardAction: true,
+          actionDone: done,
+          actionHint: isDefendingPhase
+            ? assignedBlocksCount > 0 || playerBoardCount === 0
+              ? 'AÇÃO NA MESA: Agora clique em DEFENDER no botão central para resolver o bloqueio!'
+              : 'AÇÃO NA MESA: Clique na sua unidade na mesa (e no atacante inimigo) para bloquear!'
+            : turnPlayer === 'player'
+            ? 'AÇÃO NA MESA: Clique em PASSAR A VEZ (ou invoque reforços) para avançar à Rodada 2 e receber o ataque do Instrutor!'
+            : 'Aguarde o Instrutor declarar o ataque dele...',
+          completedHint:
+            'Defesa concluída! Você dominou o bloqueio na mesa. Clique em Confirmar e Avançar quando estiver pronto.',
+          confirmButtonLabel: 'Confirmar e Avançar',
         };
       }
 
@@ -907,33 +983,35 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
           expandLabel: null,
           expandContent: null,
           requiresBoardAction: false,
-          actionHint: 'Avance para o Passo 6 e domine o Botão de Passar a Vez!',
-          nextStep: 'step_6_orb' as TutorialStepId,
-          nextButtonLabel: 'Botão de Ação (6)',
+          actionDone: true,
+          actionHint: 'Confirme quando terminar de ler para conhecer o Botão Central de Ação.',
+          completedHint: '',
+          confirmButtonLabel: 'Confirmar e Avançar',
         };
 
       case 'step_6_orb':
-      default:
+      default: {
+        const done = Boolean(completedActionSteps.step_6_orb);
         return {
           icon: <Zap size={17} className="text-amber-300" />,
           title: 'O Botão Central: Atacar, Defender e Passar a Vez',
           body: (
             <div className="space-y-1.5">
               <p>
-                É <strong>neste botão</strong> que toda decisão se concretiza: ao atacar você pressiona <strong>ATACAR</strong>; ao defender você precisa confirmar em <strong>DEFENDER</strong>.
+                É <strong>neste botão</strong> que toda decisão se concretiza: ao atacar você pressiona <strong>ATACAR</strong>; ao defender você confirma em <strong>DEFENDER</strong>.
               </p>
               <p className="text-rose-200 bg-rose-950/55 border border-rose-500/40 rounded-lg px-2 py-1">
-                <strong>Atenção na Defesa:</strong> clicar em <strong>DEFENDER</strong> sem designar nenhuma carta bloqueadora resulta em <strong>dano direto na sua Vida</strong>!
+                <strong>Atenção na Defesa:</strong> clicar em <strong>DEFENDER</strong> sem designar bloqueadores causa <strong>dano direto na sua Vida</strong>!
               </p>
               <p>
-                Quando <strong>não houver nenhuma ação</strong> para fazer no turno, clique manualmente em <strong>PASSAR A VEZ</strong>.
+                Quando <strong>não houver ações</strong> para fazer no turno, clique manualmente em <strong>PASSAR A VEZ</strong>.
               </p>
               <div className="bg-black/45 border border-amber-400/25 rounded-lg p-2 text-[10.5px] space-y-1 text-stone-200">
                 <div>
-                  • <strong className="text-amber-300">Como Atacante:</strong> passar a vez <strong>1 vez</strong> entrega o turno ao Defensor (1/2). Passar pela <strong>2ª vez seguida</strong> sem agir encerra a rodada (2/2)!
+                  • <strong className="text-amber-300">Como Atacante:</strong> passar <strong>1 vez</strong> entrega o turno ao Defensor (1/2). Passar pela <strong>2ª vez seguida</strong> sem agir encerra a rodada (2/2)!
                 </div>
                 <div>
-                  • <strong className="text-sky-300">Como Defensor:</strong> passar a vez <strong>nunca</strong> encerra a rodada (sempre devolve ao Atacante) — <strong>exceto</strong> no <em>Turno Extra Pós-Ataque</em>, onde passar encerra a rodada.
+                  • <strong className="text-sky-300">Como Defensor:</strong> passar <strong>nunca</strong> encerra a rodada — <strong>exceto</strong> no <em>Turno Extra Pós-Ataque</em>.
                 </div>
               </div>
             </div>
@@ -941,25 +1019,33 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
           expandLabel: null,
           expandContent: null,
           requiresBoardAction: true,
+          actionDone: done,
           actionHint:
             turnPlayer === 'player'
-              ? `AÇÃO OBRIGATÓRIA: Pressione o botão central agora (${
+              ? `AÇÃO NA MESA: Pressione o botão central agora (${
                   isDefendingPhase
                     ? 'DEFENDER'
                     : selectedAttackerCount > 0
                     ? 'ATACAR'
                     : 'PASSAR A VEZ'
                 }) para confirmar que dominou o comando!${
-                  attackerConsecutivePasses === 1 && attackerRole === 'player' ? ' (Passar agora encerra a rodada 2/2)' : ''
+                  attackerConsecutivePasses === 1 && attackerRole === 'player'
+                    ? ' (Passar agora encerra a rodada 2/2)'
+                    : ''
                 }`
               : 'Aguarde o Instrutor finalizar o turno dele para você pressionar o botão central!',
-          nextStep: null,
-          nextButtonLabel: null,
+          completedHint:
+            'Comando dominado! Quando terminar de ler, clique em Iniciar Combate Livre para vencer o Instrutor e ganhar +250 Ouro.',
+          confirmButtonLabel: 'Iniciar Combate Livre',
         };
+      }
     }
   })();
 
-  const isBoardInteractionEnabled = stepMeta.requiresBoardAction && !isReviewingPastStep;
+  // Allow direct board interaction ONLY when viewing the active frontier step AND its required board action is still pending
+  const isWaitingForBoardAction =
+    !isReviewingPastStep && stepMeta.requiresBoardAction && !stepMeta.actionDone;
+  const isBoardInteractionEnabled = isWaitingForBoardAction;
 
   // Smart coach panel placement so it never hides the spotlighted element
   const coachPositionClass = (() => {
@@ -971,8 +1057,11 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
       case 'step_2_deck':
         return 'top-16 left-3 sm:left-24';
       case 'step_3_hand':
-        return 'top-14 left-1/2 -translate-x-1/2';
-      case 'step_4_board':
+        return 'top-2 sm:top-3 left-1/2 -translate-x-1/2';
+      case 'step_3_2_mana':
+        return 'top-16 left-3 sm:left-24';
+      case 'step_4_attack':
+      case 'step_4_2_defense':
         return 'top-12 right-3 sm:right-5';
       case 'step_5_hp':
         return 'top-1/2 -translate-y-1/2 right-3 sm:right-6';
@@ -983,9 +1072,13 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
     }
   })();
 
+  const isActionCompletedReadyToConfirm =
+    !isReviewingPastStep && stepMeta.requiresBoardAction && stepMeta.actionDone;
+  const shouldDimForCardHover = Boolean(isHoveringCard && isBoardInteractionEnabled);
+
   return (
     <>
-      {/* Transparent click-blocker during reading/review steps — ZERO blur so focused elements stay 100% razor-sharp! */}
+      {/* Transparent click-blocker during reading/review/confirm steps — ZERO blur so focused elements stay 100% razor-sharp */}
       {!isBoardInteractionEnabled && (
         <div
           aria-hidden="true"
@@ -993,11 +1086,15 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
         />
       )}
 
-      {/* Crisp Cutout Spotlight Ring: darkens ONLY outside the target rectangle, with zero blur on the highlighted element */}
+      {/* Crisp Cutout Spotlight Ring */}
       {spotlightRect && (
         <div
           aria-hidden="true"
-          className="fixed z-[88] pointer-events-none rounded-2xl border-2 border-emerald-300 shadow-[0_0_0_9999px_rgba(2,6,23,0.62),0_0_26px_rgba(52,211,153,0.85)] transition-all duration-300 ease-out"
+          className={`fixed z-[88] pointer-events-none rounded-2xl border-2 transition-all duration-300 ease-out ${
+            viewingStep === 'step_3_2_mana'
+              ? 'border-cyan-300 shadow-[0_0_0_9999px_rgba(2,6,23,0.62),0_0_28px_rgba(34,211,238,0.85)]'
+              : 'border-emerald-300 shadow-[0_0_0_9999px_rgba(2,6,23,0.62),0_0_26px_rgba(52,211,153,0.85)]'
+          }`}
           style={{
             top: spotlightRect.top,
             left: spotlightRect.left,
@@ -1005,7 +1102,11 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
             height: spotlightRect.height,
           }}
         >
-          <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-emerald-400 text-stone-950 text-[9px] font-mono font-black uppercase tracking-wider shadow-lg whitespace-nowrap">
+          <span
+            className={`absolute -top-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full text-stone-950 text-[9px] font-mono font-black uppercase tracking-wider shadow-lg whitespace-nowrap ${
+              viewingStep === 'step_3_2_mana' ? 'bg-cyan-300' : 'bg-emerald-400'
+            }`}
+          >
             {isBoardInteractionEnabled
               ? 'Interaja Aqui'
               : isReviewingPastStep
@@ -1015,9 +1116,13 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
         </div>
       )}
 
-      {/* Mandatory Tutorial Coach Card — ZERO Skip / ZERO Close buttons, WITH Back & Resume Re-read Navigation */}
+      {/* Mandatory Tutorial Coach Card — Manual Confirm Progression + Reliable 1-by-1 Back/Forward Navigation */}
       <div
-        className={`fixed z-[96] w-[min(92vw,430px)] max-h-[82dvh] overflow-y-auto rounded-2xl border-2 border-emerald-400/80 bg-gradient-to-b from-[#0a211b]/98 via-[#09121e]/98 to-[#050912]/98 p-3.5 sm:p-4 text-stone-100 shadow-[0_20px_60px_rgba(0,0,0,0.92),0_0_32px_rgba(16,185,129,0.28)] ${coachPositionClass}`}
+        className={`fixed z-[96] w-[min(92vw,445px)] ${
+          viewingStep === 'step_3_hand' ? 'max-h-[58dvh]' : 'max-h-[82dvh]'
+        } overflow-y-auto rounded-2xl border-2 border-emerald-400/80 bg-gradient-to-b from-[#0a211b]/98 via-[#09121e]/98 to-[#050912]/98 p-3.5 sm:p-4 text-stone-100 shadow-[0_20px_60px_rgba(0,0,0,0.92),0_0_32px_rgba(16,185,129,0.28)] transition-opacity duration-150 ${
+          shouldDimForCardHover ? 'opacity-20 pointer-events-none' : 'opacity-100'
+        } ${coachPositionClass}`}
       >
         {/* Top Progress Header */}
         <div className="flex items-center justify-between gap-2 mb-2">
@@ -1026,12 +1131,12 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
               {stepMeta.icon}
             </div>
             <div className="min-w-0">
-              <span className="block text-[10px] font-mono font-black uppercase tracking-wider text-emerald-300">
-                {TUTORIAL_STEP_LABEL[viewingStep]}
+              <span className="block text-[10px] font-mono font-black uppercase tracking-wider text-emerald-300 tabular-nums">
+                {getStepProgressText(viewingStep)}
                 {' · '}
-                {isReviewingPastStep ? 'Modo de Releitura' : 'Treinamento'}
+                {isReviewingPastStep ? 'Releitura' : 'Treinamento'}
               </span>
-              <div className="w-28 h-1.5 rounded-full bg-stone-800 overflow-hidden mt-0.5">
+              <div className="w-32 h-1.5 rounded-full bg-stone-800 overflow-hidden mt-0.5">
                 <div
                   className="h-full bg-gradient-to-r from-emerald-400 to-amber-300 transition-all duration-300"
                   style={{ width: `${progressPct}%` }}
@@ -1052,7 +1157,7 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
           {stepMeta.body}
         </div>
 
-        {/* Optional Expandable Deep-Dive Rule Button (Steps 1 & 1.2) */}
+        {/* Optional Expandable Deep-Dive Rule Button */}
         {stepMeta.expandLabel && stepMeta.expandContent && (
           <div className="mt-2.5">
             <button
@@ -1081,13 +1186,15 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
           </div>
         )}
 
-        {/* Action Callout OR Re-read Status Banner */}
+        {/* Action / Completion / Re-read Status Callout */}
         <div
           className={`mt-3 px-2.5 py-2 rounded-xl border text-[11px] font-semibold leading-snug flex items-start gap-2 ${
             isReviewingPastStep
               ? 'bg-sky-950/60 border-sky-400/45 text-sky-100'
-              : stepMeta.requiresBoardAction
-              ? 'bg-emerald-950/75 border-emerald-400/60 text-emerald-100'
+              : isActionCompletedReadyToConfirm
+              ? 'bg-emerald-950/85 border-emerald-400/80 text-emerald-100'
+              : isWaitingForBoardAction
+              ? 'bg-amber-950/65 border-amber-400/60 text-amber-100'
               : 'bg-stone-900/80 border-white/10 text-stone-300'
           }`}
         >
@@ -1096,25 +1203,29 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
             className={`shrink-0 mt-0.5 ${
               isReviewingPastStep
                 ? 'text-sky-300'
-                : stepMeta.requiresBoardAction
-                ? 'text-emerald-300 animate-pulse'
+                : isActionCompletedReadyToConfirm
+                ? 'text-emerald-300'
+                : isWaitingForBoardAction
+                ? 'text-amber-300'
                 : 'text-amber-300'
             }`}
           />
           <span>
             {isReviewingPastStep
-              ? `Você está relendo este passo sem precisar repetir ações. Seu passo ativo é ${TUTORIAL_STEP_LABEL[progressStep]}.`
+              ? `Releitura livre sem perder progresso nem repetir ações. Use Voltar ou Próximo para navegar um a um (seu passo ativo é ${getStepProgressText(progressStep)}).`
+              : isActionCompletedReadyToConfirm
+              ? stepMeta.completedHint
               : stepMeta.actionHint}
           </span>
         </div>
 
-        {/* Footer Controls: Back (Re-read) + Forward / Resume Current Step */}
+        {/* Footer Controls: 1-by-1 Back / Forward & Explicit Manual Progression Confirmation */}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           {viewingIndex > 0 ? (
             <button
               type="button"
               onClick={handleGoBack}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-stone-900/95 hover:bg-stone-800 border border-stone-600/80 text-stone-200 hover:text-amber-100 font-serif font-bold text-xs cursor-pointer flex items-center gap-1 whitespace-nowrap transition-colors"
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-stone-900/95 hover:bg-stone-800 border border-stone-600/80 text-stone-200 hover:text-amber-100 font-serif font-bold text-xs cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
             >
               <ChevronLeft size={14} />
               <span>Voltar</span>
@@ -1123,40 +1234,53 @@ export const CombatTutorialOverlay: React.FC<CombatTutorialOverlayProps> = ({
             <div />
           )}
 
-          <div className="flex items-center gap-2 ml-auto">
+          <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
             {isReviewingPastStep ? (
               <>
-                {viewingIndex + 1 < progressIndex && (
+                {highestUnlockedIndex - viewingIndex >= 2 && (
                   <button
                     type="button"
-                    onClick={handleStepForwardInReview}
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-stone-900/95 hover:bg-stone-800 border border-stone-600/80 text-stone-200 hover:text-emerald-200 font-serif font-bold text-xs cursor-pointer flex items-center gap-1 whitespace-nowrap transition-colors"
+                    onClick={handleJumpToActiveStep}
+                    className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-stone-900/95 hover:bg-stone-800 border border-emerald-500/45 text-emerald-200 font-serif font-bold text-[11px] cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+                    title="Saltar diretamente para o passo mais recente alcançado"
                   >
-                    <span>Próximo</span>
-                    <ChevronRight size={14} />
+                    <RotateCcw size={12} />
+                    <span>
+                      {highestUnlockedIndex === TOTAL_TUTORIAL_STEPS - 1
+                        ? 'Voltar à Partida'
+                        : 'Passo Atual'}
+                    </span>
                   </button>
                 )}
                 <button
                   type="button"
-                  onClick={handleResumeCurrentStep}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 via-teal-400 to-amber-400 hover:brightness-110 text-stone-950 font-serif font-black text-xs uppercase tracking-wider shadow-[0_6px_18px_rgba(16,185,129,0.38)] cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+                  onClick={handleStepForwardOne}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 via-teal-400 to-amber-400 hover:brightness-110 text-stone-950 font-serif font-black text-xs uppercase tracking-wider shadow-[0_6px_18px_rgba(16,185,129,0.38)] cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
-                  <RotateCcw size={13} />
-                  <span>Retomar passo atual</span>
-                </button>
-              </>
-            ) : (
-              !stepMeta.requiresBoardAction &&
-              stepMeta.nextStep && (
-                <button
-                  type="button"
-                  onClick={() => handleAdvanceReadingStep(stepMeta.nextStep!)}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 via-teal-400 to-amber-400 hover:brightness-110 text-stone-950 font-serif font-black text-xs uppercase tracking-wider shadow-[0_6px_20px_rgba(16,185,129,0.4)] cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
-                >
-                  <span>{stepMeta.nextButtonLabel}</span>
+                  <span>Próximo</span>
                   <ChevronRight size={15} />
                 </button>
-              )
+              </>
+            ) : isWaitingForBoardAction ? (
+              <button
+                type="button"
+                disabled
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-stone-900/85 border border-stone-700/80 text-stone-400 font-serif font-bold text-xs flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-not-allowed"
+                title="Complete a ação destacada na mesa para liberar o botão de confirmação"
+              >
+                <Clock size={13} />
+                <span>Aguardando Ação na Mesa</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleConfirmAndAdvance}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 via-teal-400 to-amber-400 hover:brightness-110 text-stone-950 font-serif font-black text-xs uppercase tracking-wider shadow-[0_6px_20px_rgba(16,185,129,0.42)] cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <CheckCircle2 size={14} />
+                <span>{stepMeta.confirmButtonLabel}</span>
+                <ChevronRight size={15} />
+              </button>
             )}
           </div>
         </div>

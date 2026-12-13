@@ -1,4 +1,4 @@
-import { CardInstance, ConditionEffect, ConditionOriginKind, ConditionSourceInfo } from '../types/game';
+import type { CardInstance, ConditionEffect, ConditionOriginKind, ConditionSourceInfo } from '../types/game.ts';
 
 export type ConditionCategory = 'protecao' | 'negativo' | 'combate' | 'situacional';
 
@@ -1052,10 +1052,10 @@ const UNIQUE_CARD_CONDITIONS: Record<string, string[]> = {
   token_arma_gelo: ['barreira', 'congelado'],
   token_arma_telurico: ['escudo', 'tenacidade'],
   token_arma_eletrico: ['ataque_duplo', 'eletrificado'],
-  token_arma_cosmico: ['critico'],
+  token_arma_cosmico: ['barreira', 'revelar'],
   token_arma_divino: ['imunidade', 'ressurreicao'],
-  token_arma_sombrio: ['furtividade', 'corrosao', 'sangramento'],
-  token_arma_neutro: ['bravura', 'enfrentar'],
+  token_arma_sombrio: ['critico', 'berserker', 'corrosao', 'sangramento'],
+  token_arma_neutro: ['bravura', 'enfrentar', 'furtividade', 'etereo', 'critico', 'roubo_de_vida', 'ataque_duplo', 'berserker'],
 };
 
 /**

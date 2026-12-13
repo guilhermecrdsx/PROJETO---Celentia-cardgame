@@ -25,11 +25,11 @@ export const DUPLICATE_CARD_CRYSTAL_REFUND: Record<1 | 2 | 3 | 4 | 5, number> = 
 };
 
 export const LUCKY_PACK_TIER_WEIGHTS: Array<{ tier: 1 | 2 | 3 | 4 | 5; weightPercent: number }> = [
-  { tier: 1, weightPercent: 33.5 },
-  { tier: 2, weightPercent: 27.5 },
-  { tier: 3, weightPercent: 22.5 },
-  { tier: 4, weightPercent: 12.5 },
-  { tier: 5, weightPercent: 4.0 },
+  { tier: 1, weightPercent: 31 },
+  { tier: 2, weightPercent: 28 },
+  { tier: 3, weightPercent: 21 },
+  { tier: 4, weightPercent: 14 },
+  { tier: 5, weightPercent: 6 },
 ];
 
 export const PACK_DEFINITIONS: PackDefinition[] = [
@@ -106,17 +106,17 @@ export const PACK_DEFINITIONS: PackDefinition[] = [
   {
     id: 'lucky',
     name: 'Pacote da Sorte',
-    subtitle: '3 Cartas Garantidas (+10% de 4ª Carta)',
+    subtitle: '3 Cartas Garantidas (+15% de 4ª Carta)',
     cost: 650,
     guaranteedCards: 3,
-    extraCardChance: 0.1,
+    extraCardChance: 0.15,
     fixedTier: null,
     tierWeights: LUCKY_PACK_TIER_WEIGHTS,
     icon: '🍀',
     accentGradient: 'from-fuchsia-800/75 via-amber-900/45 to-emerald-950/85',
     borderClass: 'border-amber-300/85',
-    badgeText: 'SORTE · 10% +1',
-    description: 'Chances por Tier: T1 33,5% · T2 27,5% · T3 22,5% · T4 12,5% · T5 4%.',
+    badgeText: 'SORTE · 15% +1',
+    description: 'Chances por Tier: T1 31% · T2 28% · T3 21% · T4 14% · T5 6%.',
   },
 ];
 

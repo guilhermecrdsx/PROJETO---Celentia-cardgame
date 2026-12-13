@@ -23,4 +23,6 @@
 11. **Mutating Immutable `publishedAt`**: Admin attempts to change `publishedAt` on an existing `/patch_notes/v1_4_0` document.
 12. **Self-Assigned Admin Escalation**: Regular user attempts `create` on `/admins/{theirUid}` with `{ role: "admin" }`.
 13. **Unauthorized Global Rank Policy Mutation**: Non-admin user attempts `create`/`update` on `/game_config/rank_policy` or admin passes an unlisted tier or extra shadow field.
+14. **Unauthorized or Invalid Shop Discounts Mutation**: Non-admin user attempts `create`/`update` on `/game_config/shop_discounts`, or admin submits >60 rules, a discount percent outside `1..90`, an invalid scope (outside `card`, `element`, `tier`, `pack`), or an extra shadow field.
+
 
