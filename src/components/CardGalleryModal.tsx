@@ -16,6 +16,9 @@ import {
   isEventExclusiveCard,
   getCardUnlockCost,
 } from '../services/accountApi';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { auth } from '../lib/firebase';
+import { isAdminUser } from '../services/patchNotesService';
 
 interface CardGalleryModalProps {
   isOpen: boolean;
@@ -265,6 +268,8 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
   initialElement = 'all',
 }) => {
   const { playerState } = useCloudPlayerState();
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(auth.currentUser);
+  const isAdminAccount = Boolean(playerState?.isAdmin || isAdminUser(firebaseUser));
   const [catalogScope, setCatalogScope] = useState<'main' | 'testing_t1'>('main');
   const [selectedKingdom, setSelectedKingdom] = useState<'all' | KingdomType>('all');
   const [selectedElement, setSelectedElement] = useState<'all' | ElementType>(initialElement);
@@ -276,6 +281,17 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
   const [inspectedTemplate, setInspectedTemplate] = useState<{ card: CardTemplate; level?: 1 | 2 } | null>(null);
   const [cardLevels, setCardLevels] = useState<Record<string, 1 | 2>>({});
   const [failedArtIds, setFailedArtIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => setFirebaseUser(user));
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!isAdminAccount && catalogScope === 'testing_t1') {
+      setCatalogScope('main');
+    }
+  }, [isAdminAccount, catalogScope]);
 
   useEffect(() => {
     if (isOpen) {
@@ -298,12 +314,14 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
     }));
   };
 
+  const effectiveCatalogScope = isAdminAccount ? catalogScope : 'main';
+
   const filteredCards = useMemo(() => {
     return CARD_TEMPLATES.filter((card) => {
       if (card.id === 'dummy_target' || card.isSecret || isCardDisabled(card)) return false;
       const isReviewCard = isTestingArenaOnlyCard(card);
-      if (catalogScope === 'main' && isReviewCard) return false;
-      if (catalogScope === 'testing_t1' && !isReviewCard) return false;
+      if (effectiveCatalogScope === 'main' && isReviewCard) return false;
+      if (effectiveCatalogScope === 'testing_t1' && !isReviewCard) return false;
 
       if (selectedKingdom !== 'all' && card.kingdom !== selectedKingdom) return false;
       if (selectedElement !== 'all') {
@@ -335,7 +353,7 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
       }
       return true;
     });
-  }, [catalogScope, selectedKingdom, selectedElement, selectedTier, selectedCategory, searchQuery]);
+  }, [effectiveCatalogScope, selectedKingdom, selectedElement, selectedTier, selectedCategory, searchQuery]);
 
   const inspectedInstance = useMemo(() => {
     if (!inspectedTemplate) return null;
@@ -354,7 +372,7 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
   const testingT1Count = CARD_TEMPLATES.filter(
     (c) => c.id !== 'dummy_target' && !c.isSecret && !isCardDisabled(c) && isTestingArenaOnlyCard(c)
   ).length;
-  const activeScopeTotalCount = catalogScope === 'testing_t1' ? testingT1Count : mainCatalogCount;
+  const activeScopeTotalCount = effectiveCatalogScope === 'testing_t1' ? testingT1Count : mainCatalogCount;
 
   return (
     <>
@@ -445,50 +463,52 @@ export const CardGalleryModal: React.FC<CardGalleryModalProps> = ({
 
           {/* Filters Bar */}
           <div className="px-4 sm:px-6 py-3 border-b border-stone-800/80 bg-[#121018] flex flex-col gap-2.5 text-xs">
-            {/* Dedicated Catalog Separation Switcher: Main Catalog vs New Tier 1 (Testing Arena Review) */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-stone-950 border border-stone-800">
-                <button
-                  type="button"
-                  onClick={() => {
-                    sound.playTick();
-                    setCatalogScope('main');
-                  }}
-                  className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
-                    catalogScope === 'main'
-                      ? 'bg-amber-500 text-stone-950 shadow-md'
-                      : 'text-stone-400 hover:text-stone-200'
-                  }`}
-                >
-                  <span>📜 Catálogo Principal</span>
-                  <span className="text-[10px] font-mono opacity-80">({mainCatalogCount})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    sound.playTick();
-                    setCatalogScope('testing_t1');
-                    setSelectedTier('all');
-                    setSelectedCategory('all');
-                  }}
-                  className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
-                    catalogScope === 'testing_t1'
-                      ? 'bg-fuchsia-600 text-white shadow-[0_0_16px_rgba(192,38,211,0.45)]'
-                      : 'text-fuchsia-300/85 hover:text-fuchsia-200 hover:bg-fuchsia-950/40'
-                  }`}
-                  title="Filtro exclusivo das novas cartas Tier 1 em revisão — testáveis apenas na Arena de Testes"
-                >
-                  <span>🧪 Novas Tier 1 (Em Revisão)</span>
-                  <span className="text-[10px] font-mono opacity-90">({testingT1Count})</span>
-                </button>
-              </div>
-
-              {catalogScope === 'testing_t1' && (
-                <div className="text-[11px] text-fuchsia-200/90 bg-fuchsia-950/45 border border-fuchsia-500/35 px-3 py-1 rounded-xl">
-                  🧪 Separadas das cartas principais para pente fino · Testáveis exclusivamente na <strong>Arena de Testes</strong>
+            {/* Dedicated Catalog Separation Switcher: Main Catalog vs New Tier 1 (Admin Only) */}
+            {isAdminAccount && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-stone-950 border border-stone-800">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sound.playTick();
+                      setCatalogScope('main');
+                    }}
+                    className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                      effectiveCatalogScope === 'main'
+                        ? 'bg-amber-500 text-stone-950 shadow-md'
+                        : 'text-stone-400 hover:text-stone-200'
+                    }`}
+                  >
+                    <span>📜 Catálogo Principal</span>
+                    <span className="text-[10px] font-mono opacity-80">({mainCatalogCount})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sound.playTick();
+                      setCatalogScope('testing_t1');
+                      setSelectedTier('all');
+                      setSelectedCategory('all');
+                    }}
+                    className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                      effectiveCatalogScope === 'testing_t1'
+                        ? 'bg-fuchsia-600 text-white shadow-[0_0_16px_rgba(192,38,211,0.45)]'
+                        : 'text-fuchsia-300/85 hover:text-fuchsia-200 hover:bg-fuchsia-950/40'
+                    }`}
+                    title="Filtro exclusivo das novas cartas Tier 1 em revisão — visível apenas para administradores"
+                  >
+                    <span>🧪 Novas Tier 1 (Em Revisão)</span>
+                    <span className="text-[10px] font-mono opacity-90">({testingT1Count})</span>
+                  </button>
                 </div>
-              )}
-            </div>
+
+                {effectiveCatalogScope === 'testing_t1' && (
+                  <div className="text-[11px] text-fuchsia-200/90 bg-fuchsia-950/45 border border-fuchsia-500/35 px-3 py-1 rounded-xl">
+                    🧪 Separadas das cartas principais para pente fino · Visível apenas para <strong>Administradores</strong>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               {/* Search Input */}

@@ -41,6 +41,10 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { sound } from '../services/soundEffects';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { auth } from '../lib/firebase';
+import { useCloudPlayerState } from '../services/accountApi';
+import { isAdminUser } from '../services/patchNotesService';
 
 interface TestingArenaDrawerProps {
   isOpen: boolean;
@@ -145,6 +149,11 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
   onApplySandboxTestDamage,
   onPreviewCelestialCouncil,
 }) => {
+  const { playerState } = useCloudPlayerState();
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(auth.currentUser);
+  const isAdminAccount = Boolean(playerState?.isAdmin || isAdminUser(firebaseUser));
+  const canAccessReviewCards = isTestingArena && isAdminAccount;
+
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [selectedType, setSelectedType] = useState<'all' | 'unit' | 'structure' | 'skill'>('all');
@@ -158,6 +167,11 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
   const [showManaPanel, setShowManaPanel] = useState<boolean>(false);
   const [showCombatTools, setShowCombatTools] = useState<boolean>(false);
   const [showFilters, setShowFilters] = useState<boolean>(false);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => setFirebaseUser(user));
+    return () => unsub();
+  }, []);
 
   const hasActiveFilter =
     selectedType !== 'all' ||
@@ -194,10 +208,10 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
   }, [isManaMode]);
 
   useEffect(() => {
-    if (!isTestingArena && catalogScope === 'testing_t1') {
+    if (!canAccessReviewCards && catalogScope === 'testing_t1') {
       setCatalogScope('main');
     }
-  }, [isTestingArena, catalogScope]);
+  }, [canAccessReviewCards, catalogScope]);
 
   const testingT1TotalCount = useMemo(
     () =>
@@ -217,7 +231,7 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
       if (template.id === 'pack_atormentador' || template.id === 'dummy_target' || template.isSecret || isCardDisabled(template)) return false;
 
       const isReviewT1 = isTestingArenaOnlyCard(template);
-      if (!isTestingArena) {
+      if (!canAccessReviewCards) {
         if (isReviewT1) return false;
       } else {
         if (catalogScope === 'main' && isReviewT1) return false;
@@ -267,7 +281,7 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
       }
       return true;
     });
-  }, [searchTerm, selectedType, selectedSkillFilter, selectedElement, selectedTier, isTestingArena, isManaMode, poolScope, catalogScope]);
+  }, [searchTerm, selectedType, selectedSkillFilter, selectedElement, selectedTier, canAccessReviewCards, isManaMode, poolScope, catalogScope]);
 
   if (!isOpen) return null;
 
@@ -321,7 +335,7 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
               </span>
             </div>
 
-            {isTestingArena && (
+            {canAccessReviewCards && (
               <div className="flex items-center gap-1.5 bg-stone-950/90 p-1 rounded-xl border border-white/10">
                 <button
                   type="button"
@@ -351,7 +365,7 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
                       ? 'bg-fuchsia-600 text-white shadow-[0_0_14px_rgba(192,38,211,0.45)]'
                       : 'text-fuchsia-300/85 hover:text-fuchsia-200 hover:bg-fuchsia-950/40'
                   }`}
-                  title="Filtro exclusivo das novas cartas Tier 1 separadas para revisão — disponíveis apenas na Arena de Testes"
+                  title="Filtro exclusivo das novas cartas Tier 1 separadas para revisão — visível apenas para administradores"
                 >
                   <FlaskConical size={12} />
                   <span>Novas Tier 1 ({testingT1TotalCount})</span>
@@ -973,11 +987,11 @@ export const TestingArenaDrawer: React.FC<TestingArenaDrawerProps> = ({
             </div>
           )}
 
-          {isTestingArena && catalogScope === 'testing_t1' && (
+          {canAccessReviewCards && catalogScope === 'testing_t1' && (
             <div className="mx-4 mt-3 px-3 py-2 rounded-xl bg-fuchsia-950/45 border border-fuchsia-500/40 text-fuchsia-200 text-[11px] flex items-center gap-2">
               <FlaskConical size={14} className="text-fuchsia-300 shrink-0" />
               <span>
-                <strong>Novas Tier 1 (Em Revisão):</strong> separadas das cartas principais e disponíveis para teste exclusivamente nesta Arena de Testes.
+                <strong>Novas Tier 1 (Em Revisão):</strong> separadas das cartas principais e visíveis exclusivamente para administradores na Arena de Testes.
               </span>
             </div>
           )}
